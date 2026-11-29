@@ -14,6 +14,7 @@ from minemydinner.agent.edits import (
     Restore,
     apply_edit,
     locked_ids,
+    recheck,
 )
 from minemydinner.agent.plan_card import build_dishes_card, card_base, meal_constraints
 from minemydinner.models import Diner
@@ -739,3 +740,44 @@ def test_restore_of_a_no_plan_version_has_no_locked_key_error(env):
     assert after["current_plan"]["locked"] == [env.veg.id]
     outcome, _, _ = run(env, after, Restore())
     assert outcome.plan == values["plan_versions"][0]
+
+
+def _recheck(env, values: dict):
+    ctx = load_planning_context(env.session, meal_constraints(values))
+    return recheck(env.session, ctx, values, "zh")
+
+
+def test_recheck_marks_only_uncovered(env):
+    # 红烧肉 was kept against 小王's rule; a new rule then hits 番茄炒蛋.
+    _, _, after = _confirmed_meat(env)
+    rule(env.session, env.wang.id, "allergy", allergen="egg")
+    conflicts, update = _recheck(env, after)
+    assert [(c.recipe_id, c.kind) for c in conflicts] == [(env.egg.id, "allergen")]
+    reply_id = after["_reply_id"]
+    card = update["reply_plans"][reply_id]
+    assert update["current_plan"] == card
+    assert [c["recipe_id"] for c in card["edit"]["conflicts"]] == [env.egg.id]
+    assert card["passed"] is False and card["edited"] is True
+    # The edited card keeps its overrides, locks and log; its manual version is replaced.
+    assert card["edit"]["overrides"] == after["current_plan"]["edit"]["overrides"]
+    assert card["edit"]["log"] == after["current_plan"]["edit"]["log"]
+    assert card["locked"] == after["current_plan"]["locked"]
+    assert update["plan_versions"][-1] == card
+    assert len(update["plan_versions"]) == len(after["plan_versions"])
+
+
+def test_recheck_passing_card_returns_no_update(env):
+    _, _, after = _confirmed_meat(env)
+    assert _recheck(env, after) == ([], {})
+
+
+def test_recheck_model_card_is_restored(env):
+    values = model_state(env, [env.veg.id, env.egg.id])
+    rule(env.session, env.wang.id, "allergy", allergen="egg")
+    conflicts, update = _recheck(env, values)
+    assert [c.recipe_id for c in conflicts] == [env.egg.id]
+    card = update["reply_plans"][values["_reply_id"]]
+    assert card["edited"] is False and card["passed"] is False
+    assert ids(card) == [env.veg.id, env.egg.id]
+    # A model card is rewritten in place: no manual version is added.
+    assert update["plan_versions"] == values["plan_versions"]

@@ -16,6 +16,7 @@ from minemydinner.api import (
     plan_edits,
     preferences,
     recipes,
+    saved_plans,
 )
 from minemydinner.api.deps import ERROR_HANDLERS, get_llm_client
 from minemydinner.db import SessionFactory, configure_engine
@@ -57,6 +58,7 @@ app.include_router(diners.router)
 app.include_router(preferences.router)
 app.include_router(chat.router)
 app.include_router(plan_edits.router)
+app.include_router(saved_plans.router)
 
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}

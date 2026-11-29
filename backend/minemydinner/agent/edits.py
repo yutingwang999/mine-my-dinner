@@ -543,6 +543,48 @@ def _update(values: dict, reply_id: str, versions: list[dict], card: dict) -> di
     }
 
 
+def recheck(
+    session: Session, ctx: PlanningContext, values: dict, locale: str
+) -> tuple[list[Conflict], dict]:
+    """The newest card checked again against today's data before a save (plan 3c spec 6.1),
+    with its overrides. Returns the H2 conflicts no override covers and, when there are any
+    or a dish left the library, the state update that writes the card back (an edited card
+    rebuilt with the same dishes, overrides, locks and log; a model card as `_restored_card`
+    of itself); else `{}`. A card that passes is never rewritten: that would drop the
+    server-only fields a revised card carries."""
+    reply_id = newest_reply_id(values)
+    card = values["reply_plans"][reply_id]
+    titles = {r["id"]: r["title"] for r in card["recipes"]}
+    carried = [H2Override(**o) for o in (card.get("edit") or {}).get("overrides", [])]
+    ids, overrides, notes, result = _check(session, ctx, values, list(titles), carried, titles)
+    conflicts = _conflicts(session, values, result.violations, locale)
+    if not conflicts and not notes:
+        return [], {}
+    versions = list(values.get("plan_versions") or [])
+    if card.get("edited"):
+        rebuilt = _edited_card(
+            session,
+            ctx,
+            values,
+            recipe_ids=ids,
+            result=result,
+            conflicts=conflicts,
+            overrides=overrides,
+            locked=[i for i in card.get("locked") or [] if i in ids],
+            log=list(card["edit"]["log"]),
+            notes=notes,
+            model_index=card["model_version"],
+            locale=locale,
+        )
+        versions[-1] = rebuilt
+    else:
+        index = card.get("model_version")
+        if index is None:
+            index = latest_model_index(versions)
+        rebuilt = _restored_card(session, ctx, values, card, index, locale)
+    return conflicts, _update(values, reply_id, versions, rebuilt)
+
+
 def apply_edit(
     session: Session,
     ctx: PlanningContext,

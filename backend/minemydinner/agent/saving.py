@@ -4,10 +4,11 @@ save, with one `meal_plan_items` row per dish."""
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from minemydinner.models import MealPlan, MealPlanItem
+from minemydinner.models import MealPlan, MealPlanItem, ShoppingList
+from minemydinner.planning.shopping import ShoppingDraft
 
 
 def card_fingerprint(card: dict) -> str:
@@ -68,3 +69,25 @@ def write_saved_plan(
     session.flush()
     session.refresh(plan)
     return plan.id
+
+
+def list_view(session: Session, plan_id: int) -> dict | None:
+    """A saved plan's list as the client gets it, or None when the plan or its list is gone:
+    `saved_at` is the plan's last save, `titles` its dishes in order."""
+    plan = session.get(MealPlan, plan_id)
+    row = session.scalar(select(ShoppingList).where(ShoppingList.plan_id == plan_id))
+    if plan is None or row is None:
+        return None
+    draft = ShoppingDraft.model_validate(row.items).model_dump(mode="json")
+    titles = session.scalars(
+        select(MealPlanItem.recipe_title)
+        .where(MealPlanItem.plan_id == plan_id)
+        .order_by(MealPlanItem.id)
+    )
+    return {
+        "plan_id": plan_id,
+        "confirmed": row.confirmed,
+        "saved_at": plan.confirmed_at.isoformat(),
+        "titles": list(titles),
+        **draft,
+    }

@@ -59,7 +59,8 @@ class ShoppingList(Base):
     plan_id: Mapped[int] = mapped_column(
         ForeignKey("meal_plans.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
     )
-    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    # A dumped `ShoppingDraft`: `items`, `removed_keys` and `servings_notes`.
+    items: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     confirmed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )

@@ -128,6 +128,8 @@ def test_create_thread_returns_uuid_and_empty_history(client, chat_env):
         "current_plan": None,
         "pending": None,
         "editable": False,
+        "saved_plan_id": None,
+        "lists": {},
     }
 
 
@@ -391,6 +393,8 @@ def test_thread_existence_with_the_postgres_checkpointer(
                 "current_plan": None,
                 "pending": None,
                 "editable": False,
+                "saved_plan_id": None,
+                "lists": {},
             }
         finally:
             for thread_id in created:
