@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh, unmet_for_user
 from minemydinner.agent.plan_card import build_dishes_card, card_base
+from minemydinner.agent.saving import card_version
 from minemydinner.models import Diner, Ingredient, Recipe
 from minemydinner.planning.composition import (
     SPLIT_CATEGORIES,
@@ -62,7 +63,7 @@ COUNT_NOTE_FIELDS = (
 
 class EditError(Exception):
     """An edit that cannot apply: `code` is already_in_plan, not_in_plan, not_found,
-    not_edited, or no_plan."""
+    not_edited, no_plan, or stale_card."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -146,6 +147,17 @@ def newest_reply_id(values: dict) -> str:
         if message_id in plans:
             return message_id
     raise EditError("no_plan")
+
+
+def check_reply(values: dict, reply_id: str, version: str | None) -> None:
+    """Refuse an action aimed at a card that is no longer the newest, or, when `version` is
+    given, at a version of the newest card it no longer is: an edit made elsewhere (another
+    tab) rewrites the card under the same reply id."""
+    newest = newest_reply_id(values)
+    if reply_id != newest:
+        raise EditError("stale_card")
+    if version is not None and version != card_version(values["reply_plans"][newest]):
+        raise EditError("stale_card")
 
 
 def latest_model_index(versions: list[dict]) -> int:
@@ -535,6 +547,48 @@ def _update(values: dict, reply_id: str, versions: list[dict], card: dict) -> di
         "plan_versions": versions,
         "reply_plans": {**(values.get("reply_plans") or {}), reply_id: card},
     }
+
+
+def recheck(
+    session: Session, ctx: PlanningContext, values: dict, locale: str
+) -> tuple[list[Conflict], dict]:
+    """The newest card checked again against today's data before a save (plan 3c spec 6.1),
+    with its overrides. Returns the H2 conflicts no override covers and, when there are any
+    or a dish left the library, the state update that writes the card back (an edited card
+    rebuilt with the same dishes, overrides, locks and log; a model card as `_restored_card`
+    of itself); else `{}`. A card that passes is never rewritten: that would drop the
+    server-only fields a revised card carries."""
+    reply_id = newest_reply_id(values)
+    card = values["reply_plans"][reply_id]
+    titles = {r["id"]: r["title"] for r in card["recipes"]}
+    carried = [H2Override(**o) for o in (card.get("edit") or {}).get("overrides", [])]
+    ids, overrides, notes, result = _check(session, ctx, values, list(titles), carried, titles)
+    conflicts = _conflicts(session, values, result.violations, locale)
+    if not conflicts and not notes:
+        return [], {}
+    versions = list(values.get("plan_versions") or [])
+    if card.get("edited"):
+        rebuilt = _edited_card(
+            session,
+            ctx,
+            values,
+            recipe_ids=ids,
+            result=result,
+            conflicts=conflicts,
+            overrides=overrides,
+            locked=[i for i in card.get("locked") or [] if i in ids],
+            log=list(card["edit"]["log"]),
+            notes=notes,
+            model_index=card["model_version"],
+            locale=locale,
+        )
+        versions[-1] = rebuilt
+    else:
+        index = card.get("model_version")
+        if index is None:
+            index = latest_model_index(versions)
+        rebuilt = _restored_card(session, ctx, values, card, index, locale)
+    return conflicts, _update(values, reply_id, versions, rebuilt)
 
 
 def apply_edit(

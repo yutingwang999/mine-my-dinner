@@ -29,6 +29,7 @@ import {
   storeThreadId,
   type ThreadItem,
 } from "@/lib/chat";
+import type { ListView, SaveResult } from "@/lib/shopping";
 
 /** The actions that are buttons sending a fixed message; the others are links. */
 type FixedAction = Exclude<NextAction, "update_inventory" | "register_cookware" | "import_recipes">;
@@ -40,6 +41,8 @@ type Seen = {
   plan: boolean;
   pending: boolean;
   failed: boolean;
+  /** The stream was turned away as `thread_busy`: the thread is unchanged. */
+  busy: boolean;
   /** The assistant item this run appended last; a `plan` event attaches to it. */
   assistant: ThreadItem | null;
 };
@@ -61,6 +64,16 @@ export function ChatPage() {
   const [error, setError] = useState<unknown>(null);
   // Whether the newest card takes manual edits: from the thread read, then from how each run ended.
   const [editable, setEditable] = useState(false);
+  // The saved plan of the current meal, and every saved plan's shopping list by plan id (plan 3c).
+  const [savedPlanId, setSavedPlanId] = useState<number | null>(null);
+  const [lists, setLists] = useState<Record<string, ListView>>({});
+  // Per plan: a revision bumped when a list write starts and ends, and the writes in flight. A thread
+  // read that began before a write finished must not overwrite that write's list.
+  const listRevs = useRef<Record<string, number>>({});
+  const listWrites = useRef<Record<string, number>>({});
+  const touchList = (planId: number) => {
+    listRevs.current[planId] = (listRevs.current[planId] ?? 0) + 1;
+  };
   // An edit request is in flight: sending, a new conversation, and next actions wait for it.
   const [editing, setEditing] = useState(false);
   // Counts runs, so an edit response that arrives after a newer run started is dropped.
@@ -118,6 +131,8 @@ export function ChatPage() {
         setItems(state.items);
         setPending(state.pending);
         setEditable(state.editable);
+        setSavedPlanId(state.savedPlanId);
+        setLists(state.lists);
       })
       .catch((caught) => {
         if (!active) return;
@@ -169,12 +184,12 @@ export function ChatPage() {
         break;
       case "plan": {
         seen.plan = true;
-        const plan = event.data;
+        const { reply_id: replyId, ...plan } = event.data;
         const old = seen.assistant;
         const next: ThreadItem =
           old?.type === "assistant"
-            ? { ...old, plan }
-            : { type: "assistant", id: null, text: "", plan };
+            ? { ...old, id: replyId, plan }
+            : { type: "assistant", id: replyId, text: "", plan };
         seen.assistant = next;
         setItems((current) =>
           old && current.includes(old) ? current.map((item) => (item === old ? next : item)) : [...current, next],
@@ -187,6 +202,7 @@ export function ChatPage() {
         break;
       case "error":
         seen.failed = true;
+        if (event.data.code === "thread_busy") seen.busy = true;
         setError(new ApiError(0, event.data.code));
         break;
     }
@@ -197,7 +213,7 @@ export function ChatPage() {
     start: (threadId: string) => Promise<Response>,
     answered: ThreadItem | null = null,
   ): Promise<boolean> {
-    const seen: Seen = { plan: false, pending: false, failed: false, assistant: null };
+    const seen: Seen = { plan: false, pending: false, failed: false, busy: false, assistant: null };
     const previous = { pending };
     runCount.current += 1;
     setBusy(true);
@@ -225,7 +241,11 @@ export function ChatPage() {
         }
       }
       // A failed run leaves the thread mid-way, so the backend refuses edits until the next message.
+      // A message turned away as busy changed nothing: the thread is read again instead.
       setEditable(!seen.failed);
+      if (seen.busy) reloadThread();
+      // A new plan may have started a new meal, which clears the saved plan of the meal.
+      else if (seen.plan) refreshSaved();
       setBusy(false);
       setStep(null);
       setStreaming("");
@@ -282,6 +302,8 @@ export function ChatPage() {
     setDinerDraft(null);
     setError(null);
     setEditable(false);
+    setSavedPlanId(null);
+    setLists({});
     setDraft("");
   }
 
@@ -292,16 +314,90 @@ export function ChatPage() {
     setItems((current) => {
       const index = current.findLastIndex((item) => item.type === "assistant" && item.plan !== null);
       if (index === -1) return current;
-      return current.map((item, i) => (i === index && item.type === "assistant" ? { ...item, plan } : item));
+      // The saved plan is now an earlier version of this card.
+      return current.map((item, i) =>
+        i === index && item.type === "assistant"
+          ? { ...item, plan, saved: item.saved ? { ...item.saved, current: false } : item.saved }
+          : item,
+      );
     });
   }
 
-  /** An edit was refused as busy: read the thread again so the card shows whether it takes edits. */
-  function editRefused() {
+  /** The newest card was saved: it is marked, and its list shows under it (the list moves with a re-save). */
+  function saved(replyId: string, result: SaveResult) {
+    if (runCount.current !== editStartedAt.current) return;
+    setSavedPlanId(result.plan_id);
+    touchList(result.plan_id);
+    setLists((current) => ({ ...current, [String(result.plan_id)]: result.list }));
+    setItems((current) =>
+      current.map((item) => {
+        if (item.type !== "assistant") return item;
+        if (item.id === replyId) {
+          return { ...item, plan: result.plan ?? item.plan, saved: { plan_id: result.plan_id, current: true } };
+        }
+        return item.saved?.plan_id === result.plan_id ? { ...item, saved: null } : item;
+      }),
+    );
+  }
+
+  function listWriting(planId: number, writing: boolean) {
+    listWrites.current[planId] = (listWrites.current[planId] ?? 0) + (writing ? 1 : -1);
+    touchList(planId);
+  }
+
+  /** Takes the lists of a thread read begun at `started`; a plan written since keeps its own list. */
+  function takeLists(fresh: Record<string, ListView>, started: Record<string, number>) {
+    const skip = (id: string) =>
+      (listWrites.current[id] ?? 0) > 0 || (listRevs.current[id] ?? 0) !== (started[id] ?? 0);
+    setLists((current) => {
+      const next: Record<string, ListView> = {};
+      for (const [id, list] of Object.entries(fresh)) next[id] = skip(id) && current[id] ? current[id] : list;
+      for (const id of Object.keys(current)) if (!(id in fresh) && skip(id)) next[id] = current[id];
+      return next;
+    });
+  }
+
+  function listChanged(list: ListView) {
+    touchList(list.plan_id);
+    setLists((current) => ({ ...current, [String(list.plan_id)]: list }));
+  }
+
+  /** Reads which plan the current meal saved, leaving the rest of the page as it is. */
+  function refreshSaved() {
     const id = threadRef.current;
     if (id === null) return;
+    const started = { ...listRevs.current };
     loadThread(id)
-      .then((state) => setEditable(state.editable))
+      .then((state) => {
+        setSavedPlanId(state.savedPlanId);
+        takeLists(state.lists, started);
+      })
+      .catch(() => undefined);
+  }
+
+  /**
+   * An edit was refused as busy or as a stale card: read the whole thread again, so the card
+   * shows whether it takes edits and a newer card replaces the one that was edited.
+   */
+  function editRefused(code: string) {
+    // The card the error showed on is gone or no longer takes edits: say so on the page.
+    reloadThread(code === "stale_card" ? new ApiError(409, "stale_card") : null);
+  }
+
+  /** Reads the thread again: its items, pending question and whether the newest card takes edits. */
+  function reloadThread(notice: ApiError | null = null) {
+    const id = threadRef.current;
+    if (id === null) return;
+    const started = { ...listRevs.current };
+    loadThread(id)
+      .then((state) => {
+        setItems(state.items);
+        setPending(state.pending);
+        setEditable(state.editable);
+        setSavedPlanId(state.savedPlanId);
+        takeLists(state.lists, started);
+        if (notice !== null) setError(notice);
+      })
       .catch(() => setEditable(false));
   }
 
@@ -346,6 +442,11 @@ export function ChatPage() {
           onEdited={edited}
           onEditRefused={editRefused}
           onEditing={editingChanged}
+          savedPlanId={savedPlanId}
+          lists={lists}
+          onSaved={saved}
+          onListChange={listChanged}
+          onListWrite={listWriting}
         />
       </div>
       <div className="chat-bottom">

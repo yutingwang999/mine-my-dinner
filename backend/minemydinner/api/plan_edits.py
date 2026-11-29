@@ -7,7 +7,6 @@ call), and writes the result back as if `present_plan` had produced it, so the t
 step stays the end. No chat message is added, and the planning record is not touched.
 """
 
-import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated, Any, Literal
@@ -25,6 +24,7 @@ from minemydinner.agent.edits import (
     Remove,
     Restore,
     apply_edit,
+    check_reply,
     newest_reply_id,
     search_markers,
 )
@@ -33,6 +33,7 @@ from minemydinner.agent.plan_card import client_card, meal_constraints
 from minemydinner.api.chat import RuntimeDep, _snapshot, edit_refusal
 from minemydinner.api.deps import ApiError
 from minemydinner.api.recipe_match import recipe_text_match, title_contains
+from minemydinner.api.thread_locks import thread_lock
 from minemydinner.db import get_session
 from minemydinner.models import Diner, Recipe
 from minemydinner.planning.context import load_planning_context
@@ -53,15 +54,20 @@ ERROR_STATUS = {
     "not_edited": 409,
     "no_plan": 409,
     "thread_busy": 409,
+    "stale_card": 409,
     "not_found": 404,
 }
 
-# An edit reads the state and writes it back; two edits of one thread must not interleave,
-# or the later write would drop the earlier edit. Edits are short, so one lock serves all.
-_edit_lock = threading.Lock()
+# The card the action was made on (the reply's id): refused as `stale_card` when a newer
+# card exists.
+ReplyId = Annotated[str, Field(min_length=1, max_length=200)]
+# The version of that card the client showed (`client_card`'s `version`): a dish edit or a
+# save is refused as `stale_card` when the card changed since, as another tab's edit does.
+CardVersion = Annotated[str, Field(min_length=1, max_length=64)]
 
 
 class SearchBody(BaseModel):
+    reply_id: ReplyId
     query: str = Field(min_length=1, max_length=200)
     locale: Locale
 
@@ -75,27 +81,41 @@ class SearchBody(BaseModel):
 
 
 class RemoveBody(BaseModel):
+    reply_id: ReplyId
+    card_version: CardVersion
     recipe_id: int
     locale: Locale
 
 
 class ConfirmBody(BaseModel):
+    reply_id: ReplyId
+    card_version: CardVersion
     recipe_id: int
     confirm: list[Conflict] = Field(default_factory=list, max_length=100)
     locale: Locale
 
 
 class RestoreBody(BaseModel):
+    reply_id: ReplyId
+    card_version: CardVersion
     locale: Locale
 
 
-def _editable(runtime, thread_id: str) -> tuple[dict, Any, dict]:
+def _editable(
+    runtime, thread_id: str, reply_id: str, version: str | None
+) -> tuple[dict, Any, dict]:
     """The thread's config, state and newest plan card; refused by `edit_refusal`'s rule
-    (the same one `GET /threads/{id}` reports as `editable`)."""
+    (the same one `GET /threads/{id}` reports as `editable`), and as `stale_card` when
+    `reply_id` is not the newest card's or `version` is not its current version (None for
+    a search, which changes nothing). Called with the thread's lock held."""
     config, state = _snapshot(runtime, thread_id)
     refusal = edit_refusal(state)
     if refusal is not None:
         raise ApiError(ERROR_STATUS[refusal], refusal)
+    try:
+        check_reply(state.values, reply_id, version)
+    except EditError as error:
+        raise ApiError(ERROR_STATUS[error.code], error.code) from None
     return config, state, state.values["reply_plans"][newest_reply_id(state.values)]
 
 
@@ -109,16 +129,16 @@ def _thread_labels(session: Session, values: dict, locale: str) -> Iterator[None
         yield
 
 
-def _edit(
-    runtime, session: Session, thread_id: str, action: Any, locale: str
-) -> dict[str, Any]:
-    with _edit_lock:
-        config, state, _ = _editable(runtime, thread_id)
+def _edit(runtime, session: Session, thread_id: str, body: Any, action: Any) -> dict[str, Any]:
+    # An edit reads the state and writes it back, so it holds the thread's lock: neither
+    # another edit nor a run may interleave, or one write would drop the other.
+    with thread_lock(thread_id):
+        config, state, _ = _editable(runtime, thread_id, body.reply_id, body.card_version)
         values = state.values
         try:
-            with _thread_labels(session, values, locale):
+            with _thread_labels(session, values, body.locale):
                 ctx = load_planning_context(session, meal_constraints(values))
-                outcome, update = apply_edit(session, ctx, values, action, locale)
+                outcome, update = apply_edit(session, ctx, values, action, body.locale)
         except EditError as error:
             raise ApiError(ERROR_STATUS[error.code], error.code) from None
         if outcome.plan is None:
@@ -135,8 +155,12 @@ def search(
 ) -> dict[str, Any]:
     """A plain text match, as on the library page (no model call): only recipes whose title,
     tags, lines, or ingredient names contain the query. Title matches first, then by title."""
-    _, state, plan = _editable(runtime, thread_id)
-    values = state.values
+    with thread_lock(thread_id):
+        _, state, plan = _editable(runtime, thread_id, body.reply_id, None)
+        return _search(session, state.values, plan, body)
+
+
+def _search(session: Session, values: dict, plan: dict, body: SearchBody) -> dict[str, Any]:
     in_plan = {r["id"] for r in plan.get("recipes") or []}
     matched = list(
         session.scalars(
@@ -179,7 +203,7 @@ def search(
 def remove(
     thread_id: str, body: RemoveBody, runtime: RuntimeDep, session: SessionDep
 ) -> dict[str, Any]:
-    return _edit(runtime, session, thread_id, Remove(recipe_id=body.recipe_id), body.locale)
+    return _edit(runtime, session, thread_id, body, Remove(recipe_id=body.recipe_id))
 
 
 @router.post("/threads/{thread_id}/plan/add")
@@ -187,7 +211,7 @@ def add(
     thread_id: str, body: ConfirmBody, runtime: RuntimeDep, session: SessionDep
 ) -> dict[str, Any]:
     action = Add(recipe_id=body.recipe_id, confirm=body.confirm)
-    return _edit(runtime, session, thread_id, action, body.locale)
+    return _edit(runtime, session, thread_id, body, action)
 
 
 @router.post("/threads/{thread_id}/plan/keep")
@@ -195,11 +219,11 @@ def keep(
     thread_id: str, body: ConfirmBody, runtime: RuntimeDep, session: SessionDep
 ) -> dict[str, Any]:
     action = Keep(recipe_id=body.recipe_id, confirm=body.confirm)
-    return _edit(runtime, session, thread_id, action, body.locale)
+    return _edit(runtime, session, thread_id, body, action)
 
 
 @router.post("/threads/{thread_id}/plan/restore")
 def restore(
     thread_id: str, body: RestoreBody, runtime: RuntimeDep, session: SessionDep
 ) -> dict[str, Any]:
-    return _edit(runtime, session, thread_id, Restore(), body.locale)
+    return _edit(runtime, session, thread_id, body, Restore())

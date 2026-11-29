@@ -17,7 +17,7 @@ const BASE = "/api/chat/threads/t1/plan";
 /** The newest card of thread t1, keeping the card each edit returns. */
 function Editable({ initial, onRefused }: { initial: ChatPlan; onRefused?: () => void }) {
   const [current, setCurrent] = useState(initial);
-  return <PlanCard plan={current} editable threadId="t1" onEdited={setCurrent} onEditRefused={onRefused} />;
+  return <PlanCard plan={current} editable threadId="t1" replyId="r1" onEdited={setCurrent} onEditRefused={onRefused} />;
 }
 
 function conflict(fields: Partial<Conflict> = {}): Conflict {
@@ -90,7 +90,7 @@ describe("PlanEditor search", () => {
     renderWithProviders(<Editable initial={plan()} />);
     await searchFor("小白菜");
     const results = await screen.findByRole("list", { name: "Search results" });
-    expect(callsTo(calls, "POST", `${BASE}/search`)[0].body).toEqual({ query: "小白菜", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/search`)[0].body).toEqual({ query: "小白菜", reply_id: "r1", locale: "en" });
     const [inPlan, soup] = within(results).getAllByRole("listitem");
     expect(within(inPlan).getByText("Already in the plan")).toBeInTheDocument();
     expect(within(inPlan).queryByRole("button", { name: "Add" })).toBeNull();
@@ -177,7 +177,7 @@ describe("PlanEditor search", () => {
     await searchFor("小白菜");
     await userEvent.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/add`)[0].body).toEqual({ recipe_id: 7, confirm: [], locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/add`)[0].body).toEqual({ recipe_id: 7, confirm: [], reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
     expect(screen.getAllByText("小白菜豆腐汤").length).toBeGreaterThan(0);
   });
@@ -202,7 +202,7 @@ describe("PlanEditor search", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Add anyway" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(2));
-    expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: asked, locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: asked, reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull();
   });
@@ -250,7 +250,7 @@ describe("PlanEditor search", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Confirm it contains none" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save allergens" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(2));
-    expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: [], locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: [], reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
   });
 
@@ -271,5 +271,19 @@ describe("PlanEditor search", () => {
     expect(await screen.findByText("一位客人：忌口 豆腐")).toBeInTheDocument();
     expect(screen.getByText("小王：过敏 花生")).toBeInTheDocument();
     expect(screen.getByText("缺：小白菜")).toBeInTheDocument();
+  });
+
+  it("sends the card's reply id", async () => {
+    const calls = mockFetch({ [`POST ${BASE}/remove`]: () => ({ plan: plan({ recipes: [], edited: true }) }) });
+    renderWithProviders(<Editable initial={plan()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove 葱花蛋" }));
+    await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/remove`)).toHaveLength(1));
+    const recipeId = plan().recipes[0].id;
+    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({
+      recipe_id: recipeId,
+      reply_id: "r1",
+      card_version: "v1",
+      locale: "en",
+    });
   });
 });

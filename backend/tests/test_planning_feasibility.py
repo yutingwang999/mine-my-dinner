@@ -1,3 +1,4 @@
+from minemydinner.models import MealPlan, MealPlanItem
 from minemydinner.planning.feasibility import REASONS, Shortfall, check_feasibility
 from minemydinner.planning.validate import PlanSpec
 from tests.planningfakes import (
@@ -378,3 +379,18 @@ def test_recipe_left_out_for_unknown_allergens_is_not_available(session, seeded)
     make_recipe(session, "神秘肉", dish_type="meat dish", lines=[L("某种酱", linked=False)])
     found = check_feasibility(session, ctx_for(session, me.id), spec(dishes=1, meat_dishes=1))
     assert Shortfall("not_enough_in_library", "meat_dishes", 1, 0) in found
+
+
+def test_feasibility_honours_exclude_recent(session, seeded):
+    cooked = make_recipe(session, "炒青菜", dish_type="vegetable dish")
+    make_recipe(session, "拌黄瓜", dish_type="vegetable dish")
+    plan = MealPlan(thread_id="t", constraints={})
+    session.add(plan)
+    session.flush()
+    session.add(MealPlanItem(plan_id=plan.id, recipe_id=cooked.id, recipe_title=cooked.title))
+    session.flush()
+    request = spec(dishes=2)
+    ctx = ctx_for(session)
+    assert check_feasibility(session, ctx, request) == []
+    found = check_feasibility(session, ctx, request, exclude_recent_days=3)
+    assert reasons(found) == ["not_enough_in_library"]

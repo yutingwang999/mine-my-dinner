@@ -454,7 +454,7 @@ def test_named_ingredient_name_goes_through_prepare_text_in_the_event(
 def test_feasibility_is_rechecked_before_a_retry(graph_env, veg, monkeypatch):
     calls = []
 
-    def fake_check(session, ctx, spec):
+    def fake_check(session, ctx, spec, exclude_recent_days=None):
         calls.append(1)
         return [] if len(calls) == 1 else [Shortfall("time_limit", None, None, None)]
 
@@ -6208,3 +6208,75 @@ def test_kept_plan_lead_is_replaced_by_the_who_eats_sentence(revise_env, monkeyp
     reply = out["messages"][-1].content
     assert reply.startswith("现在是 3 个人吃。")
     assert unchanged_note("zh") not in reply
+
+
+def _saved_id(env) -> int | None:
+    return env.graph.get_state(env.config).values.get("saved_plan_id")
+
+
+def test_new_meal_clears_saved_plan_id(revise_env):
+    """Plan 3c spec 6.1: a new meal is not the saved one; a change to the meal, "plan again"
+    and a next-action button keep the saved plan."""
+    env = revise_env
+    first_meal(env)
+    env.graph.update_state(env.config, {"saved_plan_id": 7})
+    cabbage, beans = dish_ids(env, "清炒小白菜", "干煸豆角")
+    swap = {"kind": "change", "remove": [{"id": cabbage, "mode": "replace", "quote": "白菜"}]}
+    read(env, "白菜换掉", swap, replies=[pick(slots=[(0, beans)])])
+    assert _saved_id(env) == 7
+    env.graph.invoke({"messages": [HumanMessage(REPLAN_MESSAGE["zh"])], "locale": "zh"}, env.config)
+    assert _saved_id(env) == 7
+    env.graph.invoke(
+        {"messages": [HumanMessage(ACTION_MESSAGES["zh"]["fewer_dishes"])], "locale": "zh"},
+        env.config,
+    )
+    assert _saved_id(env) == 7
+    ids = dish_ids(env, "青椒炒肉", "清炒小白菜", "紫菜蛋花汤")
+    read(
+        env,
+        "明天中午也帮我配一顿",
+        {"kind": "new_meal"},
+        parse={"dishes": 2, "soups": 1, "mode": "shopping"},
+        replies=[final_proposal(ids)],
+    )
+    assert _saved_id(env) is None
+
+
+def test_route_plan_clears_saved_plan_id_and_revise_keeps_it(graph_env, session):
+    _early_stop_env(graph_env, session)
+    out = plan(graph_env, "dinner from the fridge", parse={"mode": "fridge_only", "dishes": 1})
+    assert out["current_plan"]["recipes"] == []
+    graph_env.graph.update_state(graph_env.config, {"saved_plan_id": 7})
+    graph_env.model.structured["Intent"] = [{"intent": "revise"}]
+    plan(graph_env, "something lighter then", parse={"query": "light"})
+    assert _saved_id(graph_env) == 7
+    graph_env.model.structured["Intent"] = [{"intent": "plan"}]
+    plan(graph_env, "dinner again", parse={"mode": "fridge_only", "dishes": 1})
+    assert _saved_id(graph_env) is None
+
+
+def test_change_after_save_keeps_own_dishes_searchable(revise_env):
+    """Plan 3c spec 6.7: "recently cooked" never counts the meal's own saved plan, so a
+    change may still pick a dish that plan holds; another saved plan's dishes stay out."""
+    from minemydinner.models import MealPlan, MealPlanItem
+
+    env = revise_env
+    first_meal(
+        env, parse={"dishes": 2, "soups": 1, "mode": "shopping", "exclude_recent_days": 3}
+    )
+    cabbage, beans, cucumber = dish_ids(env, "清炒小白菜", "干煸豆角", "凉拌黄瓜")
+    beef, soup = dish_ids(env, "土豆炖牛肉", "紫菜蛋花汤")
+    own = MealPlan(thread_id="route-3", constraints={})
+    other = MealPlan(thread_id="elsewhere", constraints={})
+    env.session.add_all([own, other])
+    env.session.flush()
+    for plan, recipe_id in ((own, beef), (own, cabbage), (own, beans), (other, cucumber)):
+        env.session.add(MealPlanItem(plan_id=plan.id, recipe_id=recipe_id, recipe_title="x"))
+    env.session.flush()
+    env.graph.update_state(env.config, {"saved_plan_id": own.id})
+    swap = {"kind": "change", "remove": [{"id": cabbage, "mode": "replace", "quote": "白菜"}]}
+    read(env, "白菜换一个", swap, replies=[pick(slots=[(0, beans)])])
+    shortlist = shortlist_of(picker_input(env))
+    offered = {c["id"] for group in shortlist.values() for c in group["candidates"]}
+    assert beans in offered
+    assert cucumber not in offered

@@ -43,6 +43,7 @@ export function plan(fields: Partial<ChatPlan> = {}): ChatPlan {
     others: 0,
     semantic_paused: false,
     passed: true,
+    version: "v1",
     ...fields,
   };
 }

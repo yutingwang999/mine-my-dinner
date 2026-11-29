@@ -10,11 +10,13 @@ from sqlalchemy import delete, select
 from minemydinner.agent.graph import OTHER_REPLY_EN, GraphDeps, build_graph
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import get_request_style, set_request_style
+from minemydinner.agent.saving import card_version
 from langchain_core.messages import AIMessage, HumanMessage
 
 from minemydinner.agent.checkpoint import open_checkpointer
 from minemydinner.api import chat as chat_module
 from minemydinner.api.chat import ChatRuntime, get_chat_runtime
+from minemydinner.api.thread_locks import acquire_thread, release_thread
 from minemydinner.llm.client import AllModelsFailed
 from minemydinner.main import app
 from minemydinner.models import AppPreference, PlanningRun
@@ -127,6 +129,8 @@ def test_create_thread_returns_uuid_and_empty_history(client, chat_env):
         "current_plan": None,
         "pending": None,
         "editable": False,
+        "saved_plan_id": None,
+        "lists": {},
     }
 
 
@@ -349,7 +353,7 @@ def test_client_disconnect_mid_run_finishes_the_record(client, chat_env):
     tid = new_thread(client)
     config = {"configurable": {"thread_id": tid}}
     stream = chat_module._stream(
-        runtime, {"messages": [HumanMessage("hi")], "locale": "en"}, config
+        runtime, {"messages": [HumanMessage("hi")], "locale": "en"}, config, tid
     )
     chunks = []
     for chunk in stream:
@@ -366,6 +370,9 @@ def test_client_disconnect_mid_run_finishes_the_record(client, chat_env):
     run = chat_env.session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
     assert run.final_passed is False and run.final_plan is None
     assert not any("done" in c for c in chunks)
+    # The thread's lock is free again.
+    assert acquire_thread(tid, 0)
+    release_thread(tid)
 
 
 def test_thread_existence_with_the_postgres_checkpointer(
@@ -387,6 +394,8 @@ def test_thread_existence_with_the_postgres_checkpointer(
                 "current_plan": None,
                 "pending": None,
                 "editable": False,
+                "saved_plan_id": None,
+                "lists": {},
             }
         finally:
             for thread_id in created:
@@ -464,7 +473,8 @@ def test_old_thread_without_reply_plans_reads(client, chat_env):
         as_node="__start__",
     )
     body = client.get(f"/api/chat/threads/{tid}").json()
-    assert body["current_plan"] == old_plan
+    # The card's version is computed on read.
+    assert body["current_plan"] == {**old_plan, "version": card_version(old_plan)}
     assert [i["type"] for i in body["items"]] == ["user", "assistant"]
     assert all(i["plan"] is None for i in body["items"] if i["type"] == "assistant")
 
@@ -729,3 +739,25 @@ def test_friend_rule_code_never_reaches_the_client(client, tmp_path, session, re
     stored = values["reply_plans"][values["messages"][-1].id]
     assert stored["request"]["friend_rules"][0]["code"] == "Diner 2"
     assert values["current_plan"]["request"]["friend_rules"][0]["code"] == "Diner 2"
+
+
+def test_message_while_locked_gives_busy_error(client, chat_env, monkeypatch):
+    tid = new_thread(client)
+    monkeypatch.setattr(chat_module, "LOCK_WAIT_SECONDS", 0.05)
+    assert acquire_thread(tid, 0)
+    try:
+        events = sse(post_message(client, tid))
+    finally:
+        release_thread(tid)
+    assert of(events, "error") == [{"code": "thread_busy"}]
+    assert names(events) == ["error", "done"]
+    assert client.get(f"/api/chat/threads/{tid}").json()["items"] == []
+
+
+def test_plan_event_carries_the_reply_id(client, chat_env):
+    tid = new_thread(client)
+    events = sse(post_message(client, tid))
+    [card] = of(events, "plan")
+    [item] = [i for i in client.get(f"/api/chat/threads/{tid}").json()["items"] if i.get("plan")]
+    assert card["reply_id"] == item["id"]
+    assert {k: v for k, v in card.items() if k != "reply_id"} == item["plan"]

@@ -8,6 +8,7 @@ import {
   type TimeSource,
 } from "@/lib/api";
 import type { Conflict } from "@/lib/planEdits";
+import type { ListView } from "@/lib/shopping";
 
 export type Locale = "zh" | "en";
 export type NextAction =
@@ -98,6 +99,11 @@ export type ChatPlan = {
   others: number;
   semantic_paused: boolean;
   passed: boolean;
+  /**
+   * The card's version token (backend `card_version`): a save or a dish edit sends it back, and
+   * is refused as 409 `stale_card` when the card changed since (another tab edited it).
+   */
+  version: string;
   /** True on a manual version (plan 3a); a model card omits it. */
   edited?: boolean;
   /** The index of the model version this card edits or restores. */
@@ -181,7 +187,7 @@ export type Pending =
 export type ChatEvent =
   | { event: "progress"; data: { step: string } }
   | { event: "message"; data: { role: "assistant"; text: string } }
-  | { event: "plan"; data: ChatPlan }
+  | { event: "plan"; data: ChatPlan & { reply_id: string } }
   | { event: "interrupt"; data: Pending }
   | { event: "error"; data: { code: string } }
   | { event: "token"; data: { text: string } }
@@ -190,7 +196,14 @@ export type ChatEvent =
 /** One entry of the conversation as shown: a user line, an assistant reply (with its plan), or a question. */
 export type ThreadItem =
   | { type: "user"; text: string }
-  | { type: "assistant"; id: string | null; text: string; plan: ChatPlan | null }
+  | {
+      type: "assistant";
+      id: string | null;
+      text: string;
+      plan: ChatPlan | null;
+      /** Set on the reply whose card was saved; `current` is false once that card changed. */
+      saved?: SavedMark | null;
+    }
   | { type: "question"; value: AskedQuestion };
 
 /** A question as the history records it; the diner card keeps only a summary (null when skipped). */
@@ -198,17 +211,26 @@ export type AskedQuestion =
   | Exclude<Pending, { kind: "diners" }>
   | { kind: "diners"; summary: DinerSummary | null };
 
+/** The saved plan a reply's card went into (backend api/chat.py `saved`). */
+export type SavedMark = { plan_id: number; current: boolean };
+
 export type ThreadState = {
   items: ThreadItem[];
   pending: Pending | null;
   /** Whether the newest card takes manual edits now (no run in progress, nothing pending). */
   editable: boolean;
+  /** The saved plan of the thread's current meal, or null. */
+  savedPlanId: number | null;
+  /** Every saved plan's shopping list, by plan id. */
+  lists: Record<string, ListView>;
 };
 
 type RawThread = {
   items: ThreadItem[];
   pending: Pending | null;
   editable: boolean;
+  saved_plan_id: number | null;
+  lists: Record<string, ListView>;
 };
 
 export const THREAD_KEY = "mmd.chat.thread";
@@ -288,11 +310,23 @@ async function call(path: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
+export function get(path: string): Promise<Response> {
+  return call(path, { method: "GET" });
+}
+
 export function post(path: string, data?: unknown): Promise<Response> {
   return call(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: data === undefined ? undefined : JSON.stringify(data),
+  });
+}
+
+export function put(path: string, data: unknown): Promise<Response> {
+  return call(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
   });
 }
 
@@ -316,8 +350,14 @@ export function resume(
 }
 
 export async function loadThread(threadId: string): Promise<ThreadState> {
-  const raw = (await (await call(`/api/chat/threads/${threadId}`, { method: "GET" })).json()) as RawThread;
-  return { items: raw.items, pending: raw.pending, editable: raw.editable };
+  const raw = (await (await get(`/api/chat/threads/${threadId}`)).json()) as RawThread;
+  return {
+    items: raw.items,
+    pending: raw.pending,
+    editable: raw.editable,
+    savedPlanId: raw.saved_plan_id,
+    lists: raw.lists,
+  };
 }
 
 /** The history summary of a confirmed card, built as the backend's answer_summary builds it. */

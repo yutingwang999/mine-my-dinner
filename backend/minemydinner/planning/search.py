@@ -207,6 +207,9 @@ def search_recipes(
             .join(MealPlan, MealPlan.id == MealPlanItem.plan_id)
             .where(MealPlan.confirmed_at >= since, MealPlanItem.recipe_id.is_not(None))
         )
+        own_plan_id = ctx.constraints.own_plan_id
+        if own_plan_id is not None:
+            recent = recent.where(MealPlan.id != own_plan_id)
         candidates = candidates.where(Recipe.id.not_in(recent))
     by_id = {row.id: row for row in session.execute(candidates)}
     # Rating, then recency: the last tie-breaker.

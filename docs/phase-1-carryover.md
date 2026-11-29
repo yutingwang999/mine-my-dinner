@@ -28,25 +28,26 @@ Counts per section (2026-11-29; the earlier sections were counted 2026-11-24):
 | Before making the repository public (T1.11 checklist additions) | 4 | 0 | 0 | 1 |
 | Evaluation gaps to fix before Phase 2 model comparisons | 3 | 2 | 0 | 0 |
 | Found while trying the first planning slice (Phase 1 plan 1, checkpoint) | 0 | 0 | 0 | 10 |
-| Deferred from Phase 1 plan 1 | 32 | 3 | 0 | 8 |
-| Deferred from Phase 1 plan 2a | 25 | 10 | 0 | 1 |
+| Deferred from Phase 1 plan 1 | 29 | 3 | 0 | 11 |
+| Deferred from Phase 1 plan 2a | 24 | 10 | 0 | 2 |
 | Deferred from the import and dictionary plan | 19 | 0 | 0 | 1 |
 | Minor findings from the final Phase 0 review, deferred | 3 | 0 | 0 | 4 |
 | Deferred from Phase 1 plan 2b | 15 | 0 | 0 | 2 |
-| Deferred from Phase 1 plan 3a | 6 | 0 | 0 | 2 |
+| Deferred from Phase 1 plan 3a | 5 | 0 | 0 | 3 |
 | Deferred from Phase 1 plan 3b-1 | 7 | 0 | 0 | 16 |
 | Deferred from Phase 1 plan 3b-1b | 11 | 0 | 0 | 15 |
 | Deferred from Phase 1 plan 3b-2 (one) | 13 | 1 | 0 | 13 |
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
 | Deferred from Phase 1 plan 3b-2 (two) | 13 | 4 | 4 | 1 |
-| **Total** | **161** | **24** | **5** | **80** |
+| Deferred from Phase 1 plan 3c | 24 | 5 | 0 | 1 |
+| **Total** | **180** | **29** | **5** | **86** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
 - `Open` **T1.6:** when a recipe is deleted, also delete its notes in the LangGraph Store (which does not exist in Phase 0). When a friend is deleted, clean up saved plans per design 7.6.
-  - Status (2026-11-24): T1.6; saved plans arrive in 3c.
+  - Status (2026-11-29): T1.6. Saved plans exist since plan 3c; until the cleanup, a saved plan's `constraints` keeps the deleted friend's `diner_id` (see "Deferred from Phase 1 plan 3c").
 - `Open` **T1.9:** add the delete-friend warning about conversations to the dialog built in Phase 0 Task 7. Also decide where the "Phase 0 page usability" work lands: the design has no task for it, T1.9 covers only the new chat and plan pages, and the open issues are listed in `phase-0-import-feedback.md`.
-  - Status (2026-11-24): the delete-friend notice says saved menus are not affected and says nothing about conversations. The page-usability question was settled by the chat page redesign and the import and dictionary plan.
+  - Status (2026-11-29): the delete-friend notice says saved menus are not affected and says nothing about conversations. Conversation deletion, the conversation history list and the saved-plans page also land in T1.9 (see "Deferred from Phase 1 plan 3c"). The page-usability question was settled by the chat page redesign and the import and dictionary plan.
 
 <details>
 <summary>Closed items (3)</summary>
@@ -152,11 +153,7 @@ Task-review and final-review findings that were judged safe to defer. None block
 ### Shopping list (T1.5)
 
 - `Open` **Household measures on the list (to discuss when planning T1.5).** A household-measure line stores only a number (unit null, type `spoon`), so a list would read "面粉 1" or "1 家用量具" instead of "面粉 1 大碗". Discuss: whether to add a measure-word field (the word from the source, such as 碗, 大碗, 一小把) filled by a new extraction prompt version; whether to rename the stored values at the same time (amount type `spoon` → for example `household`, and how the unit is stored), since that also needs a prompt version and a migration; and how existing lines are handled (left empty with the source text shown, filled by a one-off pass over `raw`, or re-extracted). `extraction_logs` hold `spoon` in their samples, so the extraction evaluation must accept old and new values.
-  - Status (2026-11-24): 3c.
-- `Open` **Merge one ingredient across dishes into one line.** Design 5.1 and 7.5 do not say whether two dishes that both lack spring onion give one line or two. Merge them, listing each dish's stated amount.
-  - Status (2026-11-24): 3c.
-- `Open` **"In stock but not enough" belongs on the list.** H1 only asks whether an ingredient is in stock, so 3 eggs in stock against two dishes needing 2 each puts nothing on the list today. Reuse plan 2a's per-ingredient summing (the S1 change): where amounts sum exactly (grams, pieces), list the shortfall ("eggs: 1 more"); where they do not (vague, spoon, or level-mode stock), list each dish's stated amount and let the user judge. Never estimate an amount the recipe does not state (design 5.1, Phase 1 design 6.4).
-  - Status (2026-11-24): 3c.
+  - Status (2026-11-29): scoped down in plan 3c: the list shows the recipe line's source text (`raw`) for a household-measure line ("面粉 1大碗"), so the list is usable without an extraction change. The measure-word field, the renamed stored values and the handling of existing lines stay open (→ later extraction work).
 - `Open` **Choice-group semantics:** a group mixing optional and required lines is undocumented and untested; a parent line whose child has level `none` reports `not_in_stock` rather than `level_none`.
 - `Open` **`update_inventory` can report `tool_failed` after a successful commit** if shaping the result fails, and has no direct rollback test. It is not among the planner's tools yet; fix before adding it.
   - Status (2026-11-24): no planner tool updates the inventory yet.
@@ -164,8 +161,12 @@ Task-review and final-review findings that were judged safe to defer. None block
 - `Open` **Duplicate dietary rules produce duplicate conflicts; no NFKC folding** in dietary matching, search, or the extraction guard (all fail safe).
 
 <details>
-<summary>Closed items (3)</summary>
+<summary>Closed items (5)</summary>
 
+- `Done` **Merge one ingredient across dishes into one line.** Design 5.1 and 7.5 do not say whether two dishes that both lack spring onion give one line or two. Merge them, listing each dish's stated amount.
+  - Status (2026-11-29): plan 3c Task 4: `build_list` (`planning/shopping.py`) gives one line per ingredient (keyed by ingredient id, or by name for an unrecognized one) with each dish's stated amount as a part; a choice group missing every option is one "A 或 B" line.
+- `Done` **"In stock but not enough" belongs on the list.** H1 only asks whether an ingredient is in stock, so 3 eggs in stock against two dishes needing 2 each puts nothing on the list today. Reuse plan 2a's per-ingredient summing (the S1 change): where amounts sum exactly (grams, pieces), list the shortfall ("eggs: 1 more"); where they do not (vague, spoon, or level-mode stock), list each dish's stated amount and let the user judge. Never estimate an amount the recipe does not state (design 5.1, Phase 1 design 6.4).
+  - Status (2026-11-29): plan 3c Task 4: a shortfall is listed only for plain (not choice-group), non-optional lines whose amounts sum exactly in one unit, when no line of the ingredient is missing; `ListPart.in_sum` marks the parts of the sum, and the text shows them, then the stock, then "另外 …" for the other parts. Where amounts do not sum, the line lists each dish's amount and no shortfall. The choice-group sum in S1 and two stock-rule gaps are open in "Deferred from Phase 1 plan 3c".
 - `Done` **The no-valid-plan next actions** offer "switch to shopping" for an H5-only failure, where it does not help (see also the cookware item above).
   - Status (2026-11-24): `switch_to_shopping` is no longer offered for H5 (`next_actions` in `agent/card_text.py`).
 - `Done` **`agent/graph.py` is about 500 lines.** Move the plain-words helpers to their own module when it next grows.
@@ -180,8 +181,6 @@ Task-review and final-review findings that were judged safe to defer. None block
 - `Open` **Recipe detail page edge cases (chat page redesign, Task 3b review).** After saving an edit, the detail view may show the pre-edit values for a moment until the reload returns; if that reload fails, the page shows the load-failed notice with no retry button (refreshing recovers); the edit flow is tested in `recipe.test.tsx`, except that cancel returning to the detail is not.
 - `Open` **Where the language switch lives (T1.9b, decided with the user to postpone).** Today "中文 / English" sits in the top navigation on every page; switching mid-conversation makes later replies use the new language while earlier ones stay, so a conversation can mix languages. Language is a set-once preference, so options for the site-wide pass: (A) keep it on every page but quieter (a small "中 / EN" in a corner or the footer); (B) move it into a settings menu (for example ⚙ top right, which could also hold the request style). A chat note "later replies will be in English" after a mid-conversation switch was considered and not added for now.
 - `Open` **Typing while the request-style choice is pending drops the question** (found in the chat page redesign, Task 2 review; pre-existing). When the first-use "ask first / plan then adjust" choice waits and the user types a message instead of pressing a button, the run clears the pending question and no item records it. Either keep the choice visible until answered, or record it like other questions.
-- `Open` **No guard against concurrent requests on one thread** (two messages, or a message and a resume). Acceptable for one user; add a per-thread lock before anything multi-user.
-  - Status (2026-11-24): see also plan 3a's "Edits and messages are not serialised on the server".
 - `Open` **A new message while a question is pending starts a fresh run** and drops the pending question. Decide whether to block it (409) or keep allowing it.
 - `Open` **Progress events fire when a node finishes,** so nothing shows during the first model call. A start-of-node signal would need another stream mode.
 - `Open` **The chat runtime is built lazily** on the first request and could be built twice by two concurrent first requests; build it in `lifespan`.
@@ -197,6 +196,14 @@ Task-review and final-review findings that were judged safe to defer. None block
   - Status (2026-11-24): the schema still says one or two sentences; `planner_v5` says one.
 - `Open` **The first-use request-style question has no visible answer in the history.** After "ask first" or "plan, then adjust" is answered, the history shows the question with no answer, both in the session and after a reload. A short user-side item (or "chose: ask first") would fix it; a UI decision for the user.
   - Status (2026-11-24): the history still shows only the question's title.
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **No guard against concurrent requests on one thread** (two messages, or a message and a resume). Acceptable for one user; add a per-thread lock before anything multi-user.
+  - Status (2026-11-29): plan 3c Task 1: `api/thread_locks.py` holds one lock per thread, taken by card actions and by a whole run, so a second message or resume while a run goes on gets `thread_busy`. It is process-local, so one backend worker is assumed.
+
+</details>
 
 ### Evaluation (T1.10)
 
@@ -250,9 +257,16 @@ Findings judged safe to defer during plan 2a's task reviews. The final whole-bra
 - `Open` **`uses_expiring` lists optional lines** in search hits and the shortlist.
 - `Open` **Mixed units for one ingredient** (grams on one line, pieces on another) are not summed together by S1; the later unit is skipped, as before.
 - `Open` **Short unknown names under "must use"** match more widely now that the original line text is searched too (as the design allows).
-- `Open` **The feasibility check ignores "exclude recently cooked"** while the shortlist and search apply it; it has no effect until saved plans exist (T1.5), then align them.
 - `Open` **"Any mix of meat and vegetable dishes" is not offered for a combined dish shortfall**; that case only arises when no split was named, so it does not matter today.
 - `Open` **Variety within one meal is not guided.** In the Task 10 evaluation (plan2a set, with vectors), "8 dishes, 2 of them meat" got 4 egg dishes (鸡蛋饼, 白煮蛋, 嫩滑蒸蛋, 煎荷包蛋). The plan is valid; the shortlist spreads main ingredients only within one dish type, and nothing asks the planner to vary main ingredients across the whole meal. Consider a soft rule or a prompt line when variety comes up again.
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **The feasibility check ignores "exclude recently cooked"** while the shortlist and search apply it; it has no effect until saved plans exist (T1.5), then align them.
+  - Status (2026-11-29): plan 3c Task 3: the shortlist, search and the feasibility check all read saved plans for `exclude_recent_days` (recent means `confirmed_at`), leaving out the current meal's own saved plan (`MealConstraints.own_plan_id`); the check falls short with the reason `not_enough_in_library`.
+
+</details>
 
 ### Parsing and wording
 
@@ -423,17 +437,17 @@ Each item's title or first sentence ends with where it goes next, such as "(→ 
 Findings judged safe to defer during plan 3a's task reviews (manual plan edits). Each ends with where it goes next.
 
 - `Open` **Plan-card builder tests (Task 1 review) (→ code health, any step).** `tests/test_plan_card.py` imports pytest fixtures (`graph_env`, `veg`, `meat`) from `tests/test_agent_graph.py` (`# noqa`, and pyflakes reports redefinitions); a shared `conftest.py` or fakes module would be sturdier. Its hand-built H4 violation repeats the graph's violation shape, so it would not catch drift in that shape.
-- `Open` **Plan edit endpoints (Task 3 review) (→ T1.9b, except where marked).** Edit requests carry no reply id: with two tabs open, an edit lands on the thread's newest card even if the user is looking at another one (accept the card's reply id and refuse a stale one). A run that failed mid-way leaves the thread non-editable until the next message (`editable` false on GET /threads, edits refused with `thread_busy`), by design: the failed run may already have written new constraints.
-  - Status (2026-11-24): before 3c.
+- `Open` **Plan edit endpoints (Task 3 review) (→ T1.9b, except where marked).** A run that failed mid-way leaves the thread non-editable until the next message (`editable` false on GET /threads, edits refused with `thread_busy`), by design: the failed run may already have written new constraints.
+  - Status (2026-11-29): the reply-id part is done in plan 3c Task 1: every edit, the save and the SSE `plan` event carry the card's `reply_id`, and a stale one is refused with 409 `stale_card`. What stays open is the non-editable thread after a failed run (by design).
 - `Open` **Plan card editing UI (Task 4 review) (→ T1.9b).** The red conflict edge and the confirmation box use the fixed colour `#dc2626`, as the existing notices do, with no dark-mode variant. After a live run the page sets `editable` from whether the run failed instead of reading the thread again; it corrects itself on the first `thread_busy` refusal (→ code health, any step).
 - `Open` **Inventory add entry is hard to find (browser check, Task 5) (→ T1.9b).** The inventory tab's add form is only a dictionary search box under the list; the quantity fields and the "Add to inventory" button appear only after an entry is chosen. With no heading or button saying "add", the user took the add button to be missing. Give the search a visible label (for example "Add an ingredient") or a button that opens it. Not a regression: the page has worked this way since the inventory tabs were added.
 - `Open` **Plan card at phone width not checked in a browser (browser check, Task 5) (→ T1.9b).** Resizing the browser window had no effect during the check, so the edited card (the add row, the in-card search, the merged notes block) was seen only at desktop width. The CSS wraps every row, but look at it on a phone-width window.
-- `Open` **Edits and messages are not serialised on the server (final review) (→ before 3c saves plans, with the reply-id item above).** `post_message` and `resume` do not take the edit lock, so with two tabs a message whose run starts between an edit's check and its `update_state` can leave the edit beside the run's checkpoints; the visible effect is an older card showing its pre-edit version. The single-tab UI blocks it. Fix with a per-thread lock taken by edits and by the write of a run's input. The edit lock is process-local, so this assumes one backend worker.
-  - Status (2026-11-24): before 3c.
 
 <details>
-<summary>Closed items (2)</summary>
+<summary>Closed items (3)</summary>
 
+- `Done` **Edits and messages are not serialised on the server (final review) (→ before 3c saves plans, with the reply-id item above).** `post_message` and `resume` did not take the edit lock, so with two tabs a message whose run started between an edit's check and its `update_state` could leave the edit beside the run's checkpoints; the visible effect was an older card showing its pre-edit version. Fixed with a per-thread lock taken by edits and by the write of a run's input. The lock is process-local, so this assumes one backend worker.
+  - Status (2026-11-29): plan 3c Task 1: `api/thread_locks.py` holds one lock per thread; card actions take it for their read-check-write and `post_message` and `resume` hold it for the whole run, so a message sent while it is held gets `thread_busy`.
 - `Record` **Library page search now also matches ingredient aliases (browser check, Task 5) (→ none; recorded).** The card search and the library page share one text match, so the library search finds a dish through an alias of its ingredients too. Judged an improvement; noted so a changed result there is not mistaken for a bug.
 - `Done` **The quiet count note reads the newest parse (final review) (→ 3b-1b; plan 3b-1 did not touch `_count_notes`, so it is still open).** `_count_notes` in `agent/edits.py` reads `values["request"]`, which a later turn that ends `unclear` rewrites while the card's `spec` stays; a stated-zero note can then appear or vanish wrongly. Decide stated counts from the card's own run (for example `spec` plus `defaults_used`) when 3b reworks how edits carry into the next turn. Closed in plan 3b-1b Task 4. **Closed in code by plan 3b-1b Task 4 (`_count_notes` reads the card's own `plan_request`).**
   - Status (2026-11-24): plan 3b-1b Task 4.
@@ -738,5 +752,48 @@ Findings judged safe to defer during plan 3b-2 (two)'s task reviews, development
 
 - `Done` **`parsed_headcount` is stale on a button or plan-again card (Task 6 review) (→ code health, any step).** `parsed_headcount` was set by every parse and kept across turns, so a turn with no parse (a button, or "plan again") carried an older message's number. A button turn that shows the card (a settled friend deleted since) did read it: the follow-up card's total started from that number.
   - Status (2026-11-29): whole-branch review fix: `_fresh_turn` resets it to None on every new message, so a turn with no parse starts the card from the set's headcount (`test_graph_button_card_does_not_use_an_earlier_stated_headcount`).
+
+</details>
+
+## Deferred from Phase 1 plan 3c
+
+Findings judged safe to defer during plan 3c's task reviews (saving plans and the shopping list), and the user's decisions of 2026-11-29 that move work to later steps. Each ends with where it goes next. The browser check on the test database is reported in the plan's ledger, not here.
+
+- `Open` **T1.9: the conversation history list (user, 2026-11-29) (→ T1.9).** Today "new conversation" hides the old one, and its shopping list with it; the copied text is what the user takes to the supermarket. T1.9 adds a list of conversations to reopen or pick from, shipped with conversation deletion and the saved-plans page (a saved plan can link back to its conversation). Added to the T1.9 row in `design.md`.
+- `Open` **T1.9: conversation deletion keeps saved plans and confirmed lists, and deletes drafts (user, 2026-11-29) (→ T1.9).** Deleting a conversation removes its checkpoints and its unconfirmed `shopping_lists` rows, and keeps its `meal_plans`, `meal_plan_items` and confirmed lists: they hold no names and feed "recently cooked". Until the saved-plans page exists they are reachable only from the chat, which is why deletion and that page ship together.
+- `Open` **T1.6: friend deletion leaves the deleted friend's `diner_id` in saved `constraints` (→ T1.6, with the friend-deletion cleanup).** A saved plan's `constraints` holds `diner_id` values and no names, so nothing leaks, but the id outlives the person until the cleanup of design 7.6 removes it from `meal_plans.constraints` and `meal_plans.edits`.
+- `Open` **Plan 3b-3: saving by typed words (user, 2026-11-29) (→ plan 3b-3).** "就这个了" typed in the chat is not read as a save; only the card's button saves. Plan 3b-3 reads it with the model and calls the same save function (`agent/saving.py`) through the same rechecks, with no new path to the database.
+- `Open` **A total line for a missing ingredient (user, 2026-11-29: not now) (→ later, if wanted).** A missing ingredient's line lists each dish's stated amount and no total, because a total across dishes would need the amounts to be comparable (grams with grams); the user chose to leave it out for now. Revisit when the list is used for real shopping.
+- `Open` **Stream lock release on client disconnect relies on generator garbage collection (Task 1 review) (→ code health, any step).** A run's stream releases the thread's lock in its generator's `finally`; when the client disconnects, the release waits for the generator to be collected, the same path the planning record already depends on. Worth a test or an explicit close.
+- `Open` **`editRefused` drops a pending diner draft without a `runCount` guard (Task 1 review) (→ code health, any step).** The refusal handler clears the pending diner draft without checking that no run started since (found in review, not yet reproduced).
+- `Open` **`PlanCard`'s `Editable` `onRefused` type is still `() => void` (Task 1 review) (→ code health, any step).** It should carry the refusal code, as the page's own handler does.
+- `Open` **Tests to tighten (Task 2 and Task 3 reviews) (→ code health, any step).** The no-names test of `write_saved_plan` is weak (it would pass with a name in a field it does not look at), and `confirmed_at` ordering is noted but not pinned; the feasibility test for `not_enough_in_library` could pin the shortfall counts.
+- `Open` **`planning/shopping.py` code shape (Task 4 review) (→ code health, any step).** A lambda is assigned to a name; `_held` is imported from `planning/stock.py` although private (expose it as `is_held`); `_plain_sums` repeats `sum_exact_amounts` with different rules (plain, non-optional lines only).
+- `Open` **S1 and the stock rules: the choice-group sum, a seasoning count-0 row, a parent count too small while its child is held (Task 4 review, out of scope) (→ the next plan that touches S1 or the stock rules).** `sum_exact_amounts` (S1) still sums lines of a choice group, which the list's own sum avoids; a seasoning row with count 0 and a parent line whose count is too small while a child is held both need a rule (the list guards against the second so that a held child gives no false shortfall).
+- `Open` **Save endpoint small gaps (Task 5 review) (→ code health, any step).** A process crash between `update_state` and `commit` leaves the reply marked saved with no row (an exception rolls back and restores the state; a hard crash cannot); the group endpoint ignores the thread it is called under; the headcount fallback of `build_list` (`constraints.headcount`, then the diner count, then 1) can differ from the card's.
+- `Open` **An older card with `saved.current` false shows the text of the earlier version (Task 6 review) (→ T1.9b).** The card shows the earlier text of the saved plan, not the version now saved; found in review and not yet judged.
+- `Open` **English unit plurals on the list (Task 6 review) (→ T1.9b).** "2 piece" reads wrong in the English UI; the frontend does not inflect units.
+- `Open` **Clearing a line's amount marks it edited (Task 6 review) (→ T1.9b).** An emptied amount counts as a user edit (`edited`) although nothing was typed in its place.
+- `Open` **A refusal shows twice (Task 1 and Task 6 reviews) (→ T1.9b).** A stale card shows its error in the card and as a page notice; a save refused as `thread_busy` shows the refusal twice.
+- `Open` **`listRevs` is never reset per thread (Task 6 review) (→ code health, any step).** The page's per-list revision counters outlive a thread switch; harmless while list ids are unique, but they are never cleared.
+- `Open` **The shopping list at phone width (spec 7) (→ T1.9b).** The list's layout was not required to work at phone width in plan 3c (it leaves the app as copied text) and was checked only at desktop width.
+- `Open` **The feasibility reason for a must-use ingredient can state a false fact (browser check, plan 3c; pre-existing) (→ code health, or plan 3b-3).** With the library holding a tomato dish but not of the requested type, the reason reads "你的菜谱库里没有用到番茄的菜" (seen when the parse read "做番茄炒蛋和一个肉菜" as one meat dish with must_use 番茄/鸡蛋). The reason should name the dish type it was checked for, so the stated fact is true.
+- `Open` **"番茄炒蛋换一个素菜" is read as a named replacement "素菜" (browser check, plan 3c) (→ plan 3b-3).** A dish type said as a name, so the change is not made. Covered by the dish-pointer versus food rule table input (plan 3b-2 (two) section).
+- `Open` **A change turn that keeps the plan unchanged shows "已保存的是之前的版本" on the new card (browser check, plan 3c) (→ T1.9b).** The new card's dishes equal the saved card's, but the new reply is not the saved reply, so the line and the "保存这一版" button appear. Compare fingerprints, not reply ids, for that line.
+  - Also (final review, plan 3c): after a save refused as 409 `unresolved_conflicts`, the client marks the saved card not current (`edited` sets `saved.current` false), while the server's fingerprint still says current, so the two disagree until the thread is read again. Fix both with one rule: the client takes "current" from the fingerprint (or from the card's `version`) the server reports.
+- `Open` **"有未确认的修改" versus "还没有确认" is client-only (final review) (→ T1.9b).** The list's status line tells a once-confirmed list that was edited from one never confirmed by `wasConfirmed`, a client state lost on reload, so after a reload an edited confirmed list reads "还没有确认". If the status line is kept (the user said not to change it for now), persist an `ever_confirmed` flag on the list row and return it in the list view.
+- `Open` **A confirm queued behind an edit refused as `stale_list` confirms the refreshed list (final-review re-review) (→ T1.9b).** If the user clicks "确认并复制" while their own edit is in flight and that edit is refused because another tab changed the list, `run()` re-reads the list and the queued confirm then confirms and copies the other tab's list, which the user did not see. Fix: a stale-generation counter that drops tasks (at least the confirm) queued before a `stale_list` refusal. Needs two tabs and a click during an in-flight write.
+- `Open` **Tick off bought items on the list (user 2026-11-29) (→ with phone access, Phase 3 or a LAN option).** A checkbox per line with a "bought" flag stored in the list row; only useful once the list can be opened on the phone in the shop (today it is copied out as text; some notes apps can turn pasted lines into a checklist). Style B (the two-line row) leaves room for a leading checkbox.
+- `Note` **Name edits do not carry over on a second save (Task 5 report).** `carry_over` keeps a hand-added line, a removal, and a note or amount edit; an edited name is rebuilt (spec 6.6 names only an amount edit).
+- `Note` **A removed generated line returns only by saving again (Task 5 report).** After a removal the server no longer has that line's facts in the client's hands, so there is no undo until the next save rebuilds the draft.
+- `Note` **The names of an "A 或 B" line are read-only (Task 6 report).** Editing them would collapse the options; the line's amount text, note and removal still work. A deviation accepted when the list was built.
+- `Note` **A rewritten card drops server-only fields (Task 5 report).** When `recheck` rewrites a card (a new conflict, or a dish that left the library), the rewrite drops fields such as a revised card's `unfinished` parts, as every edit does.
+- `Note` **One list row per plan: a re-save replaces a confirmed list with a draft at once (final review; deviation from spec 6.2).** Spec 6.2 said the confirmed list is replaced when the new one is confirmed; the code keeps one `shopping_lists` row per plan, so saving the plan again rebuilds that row as an unconfirmed draft (with the user's work carried over) at once. Consequence for T1.9: "deletion keeps confirmed lists" must decide what to do with a list that was confirmed and then edited or re-saved (it is unconfirmed now, but was confirmed once).
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **List endpoints: an omitted `u:` line is dropped, and `u:` keys in `removed_keys` are ignored (Task 5 review) (→ code health, any step).** A hand-added line leaves by omission, so a stale PUT built in another tab can drop a line added since; a generated line, by contrast, leaves only through `removed_keys`. Last write wins for a hand-added line.
+  - Status (2026-11-29): closed by the plan 3c final review fix: every list write sends the list revision (`rev`) it was built on and is refused as 409 `stale_list` when the list moved on, so a body from another tab never reaches the merge. Removal by omission stays for hand-added lines, which is now safe; the client reads the list again on `stale_list` and says so.
 
 </details>

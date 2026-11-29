@@ -57,9 +57,20 @@ class ShoppingList(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     plan_id: Mapped[int] = mapped_column(
-        ForeignKey("meal_plans.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("meal_plans.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
     )
-    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    # A dumped `ShoppingDraft`: `items`, `removed_keys` and `servings_notes`.
+    items: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    confirmed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    # Set on every write, as `rev` moves.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # The list's revision: every write adds one, and a write names the revision it was built
+    # on, so one made on a list changed since is refused (plan 3c, two tabs).
+    rev: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
 
 class ExtractionLog(Base):

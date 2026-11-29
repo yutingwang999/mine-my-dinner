@@ -832,8 +832,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         # A "revise" after an early stop or a no-plan reply (no dishes) is parsed as a
         # follow-up: the plan line, the plan's conditions carried (`carry_unstated`), no
         # ask-first question; `after_parse` then plans from that parse.
+        # A new meal is not the saved one (plan 3c spec 6.1).
+        cleared = {"saved_plan_id": None} if intent == "plan" else {}
         return {
             **fresh,
+            **cleared,
             "intent": intent,
             # A new turn starts the buffer fresh, so events left by a turn that failed
             # before load_context are never recorded under this run.
@@ -868,7 +871,12 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # The people's rules only: this meal's avoidance is a condition, not a diner, so
             # it is taken out of the constraints and gives no rule line.
             people = with_meal_avoid(session, constraints, [])
-            ctx = load_planning_context(session, meal_constraints({"constraints": people}))
+            ctx = load_planning_context(
+                session,
+                meal_constraints(
+                    {"constraints": people, "saved_plan_id": state.get("saved_plan_id")}
+                ),
+            )
             table = current_labels.get().table
             settled = state.get("settled_diners")
             headcount = constraints.get("headcount")
@@ -918,8 +926,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             result = deps.client.invoke_structured(deps.task, messages, FollowUpReading)
             reading = result.parsed
             events.append(_model_call_event(deps.client, "read_follow_up", messages, result))
+        # A new meal is not the saved one (plan 3c spec 6.1).
+        cleared = {"saved_plan_id": None} if reading.kind == "new_meal" else {}
         return {
             **_fresh_turn(state),
+            **cleared,
             "intent": READING_INTENTS[reading.kind],
             "reading": reading.model_dump(),
             "model_calls": events,
@@ -1262,7 +1273,9 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         spec = PlanSpec.model_validate(state["spec"])
         with deps.session_factory() as session:
             ctx = load_planning_context(session, meal_constraints(state))
-            found: list[Shortfall] = check_feasibility(session, ctx, spec)
+            found: list[Shortfall] = check_feasibility(
+                session, ctx, spec, state["request"].get("exclude_recent_days")
+            )
             # The planner never searches on a stop, so the reply names the dishes left out
             # for unknown allergens among the types the request needs.
             notes = (
@@ -1750,7 +1763,12 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         named: dict[str, int] = {}
         with deps.session_factory() as session:
             constraints = with_meal_avoid(session, people_set, meal_avoid)
-            ctx = load_planning_context(session, meal_constraints({"constraints": constraints}))
+            ctx = load_planning_context(
+                session,
+                meal_constraints(
+                    {"constraints": constraints, "saved_plan_id": state.get("saved_plan_id")}
+                ),
+            )
             found = validate_plan(session, ctx, spec, ids, carried_overrides(plan, ids))
             breaking = breaking_from(found)
             locked = locked_ids(plan) - open_conflict_ids(plan)

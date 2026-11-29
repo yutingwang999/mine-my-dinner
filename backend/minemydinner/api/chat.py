@@ -17,14 +17,17 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from minemydinner.agent.diners import CardOutOfDate, DinerAnswer
 from minemydinner.agent.edits import EditError, newest_reply_id
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
+from minemydinner.agent.saving import card_fingerprint, list_view
 from minemydinner.api.deps import ApiError, get_llm_client
-from minemydinner.db import SessionFactory
+from minemydinner.api.thread_locks import LOCK_WAIT_SECONDS, acquire_thread, release_thread
+from minemydinner.db import SessionFactory, get_session
 from minemydinner.llm.client import AllModelsFailed
 
 logger = logging.getLogger(__name__)
@@ -145,13 +148,28 @@ def _visible_messages(messages: list) -> list[dict[str, str]]:
     return shown
 
 
+def _saved_replies(values: dict) -> dict[str, dict[str, Any]]:
+    """Per reply a saved plan names (plan 3c spec 6.2): the plan's id, and whether the reply's
+    card is still the version saved (`current`)."""
+    reply_plans = values.get("reply_plans") or {}
+    saved: dict[str, dict[str, Any]] = {}
+    for plan_id, entry in (values.get("saved_plans") or {}).items():
+        card = reply_plans.get(entry["reply_id"])
+        if card is not None:
+            current = card_fingerprint(card) == entry["fingerprint"]
+            saved[entry["reply_id"]] = {"plan_id": int(plan_id), "current": current}
+    return saved
+
+
 def _items(values: dict) -> list[dict[str, Any]]:
-    """The conversation in order for display: messages, each reply's plan, and the questions.
+    """The conversation in order for display: messages, each reply's plan and saved state,
+    and the questions.
 
     Old checkpoints lack reply_plans and questions, so both read as empty.
     """
     messages = values.get("messages") or []
     reply_plans = values.get("reply_plans") or {}
+    saved = _saved_replies(values)
     questions = list(values.get("questions") or [])
     items: list[dict[str, Any]] = []
     next_question = 0
@@ -172,7 +190,13 @@ def _items(values: dict) -> list[dict[str, Any]]:
             plan = client_card(reply_plans.get(message.id)) if message.id else None
             if message.content or plan is not None:
                 items.append(
-                    {"type": "assistant", "id": message.id, "text": message.content, "plan": plan}
+                    {
+                        "type": "assistant",
+                        "id": message.id,
+                        "text": message.content,
+                        "plan": plan,
+                        "saved": saved.get(message.id),
+                    }
                 )
     add_questions_through(len(messages))
     return items
@@ -210,7 +234,8 @@ def _events_for_update(namespace: tuple, node: str, update: Any) -> Iterator[str
         if message.content:
             yield event("message", {"role": "assistant", "text": message.content})
         if message.id is not None and message.id in reply_plans:
-            yield event("plan", client_card(reply_plans[message.id]))
+            # The reply's id rides with its card: card actions name it (plan 3c spec 5.1).
+            yield event("plan", {**client_card(reply_plans[message.id]), "reply_id": message.id})
 
 
 def _fail_record(runtime: ChatRuntime, config: dict) -> None:
@@ -223,7 +248,23 @@ def _fail_record(runtime: ChatRuntime, config: dict) -> None:
         logger.exception("Finishing the planning record failed")
 
 
-def _stream(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
+def _stream(
+    runtime: ChatRuntime, graph_input: Any, config: dict, thread_id: str
+) -> Iterator[str]:
+    # The thread's lock is held for the whole run, so a card action never lands between two
+    # of its checkpoints. It is released in the finally block, also when the client
+    # disconnects (the lock may be released from another worker thread).
+    if not acquire_thread(thread_id, LOCK_WAIT_SECONDS):
+        yield event("error", {"code": "thread_busy"})
+        yield event("done", {})
+        return
+    try:
+        yield from _run(runtime, graph_input, config)
+    finally:
+        release_thread(thread_id)
+
+
+def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
     # False until the run ends normally or its failure is handled. A client that
     # disconnects closes this generator (GeneratorExit at a yield); the finally block then
     # closes the planning record, and nothing is yielded afterwards.
@@ -276,7 +317,7 @@ def create_thread(runtime: RuntimeDep) -> dict[str, str]:
 def post_message(thread_id: str, body: MessageBody, runtime: RuntimeDep) -> StreamingResponse:
     config, _ = _snapshot(runtime, thread_id)
     graph_input = {"messages": [HumanMessage(body.text)], "locale": body.locale}
-    return _response(_stream(runtime, graph_input, config))
+    return _response(_stream(runtime, graph_input, config, thread_id))
 
 
 @router.post("/threads/{thread_id}/resume")
@@ -297,11 +338,23 @@ def resume(thread_id: str, body: ResumeBody, runtime: RuntimeDep) -> StreamingRe
         value = value.model_dump(mode="json")
     # LangGraph ignores a bare resume of None, so answer by interrupt id (None means skip).
     command = Command(resume={pending[0].id: value}, update={"locale": body.locale})
-    return _response(_stream(runtime, command, config))
+    return _response(_stream(runtime, command, config, thread_id))
+
+
+def thread_lists(session: Session, values: dict) -> dict[str, dict[str, Any]]:
+    """The list of every saved plan of the thread, by plan id; a plan gone since is left out."""
+    lists = {}
+    for plan_id in values.get("saved_plans") or {}:
+        view = list_view(session, int(plan_id))
+        if view is not None:
+            lists[plan_id] = view
+    return lists
 
 
 @router.get("/threads/{thread_id}")
-def read_thread(thread_id: str, runtime: RuntimeDep) -> dict[str, Any]:
+def read_thread(
+    thread_id: str, runtime: RuntimeDep, session: Annotated[Session, Depends(get_session)]
+) -> dict[str, Any]:
     _, state = _snapshot(runtime, thread_id)
     pending = _pending(state)
     return {
@@ -312,4 +365,7 @@ def read_thread(thread_id: str, runtime: RuntimeDep) -> dict[str, Any]:
         "pending": pending[0].value if pending else None,
         # Whether the newest plan card takes edits now: the edit endpoints' own rule.
         "editable": edit_refusal(state) is None,
+        # The current meal's saved plan, and each saved plan's list (plan 3c spec 6.2).
+        "saved_plan_id": state.values.get("saved_plan_id"),
+        "lists": thread_lists(session, state.values),
     }

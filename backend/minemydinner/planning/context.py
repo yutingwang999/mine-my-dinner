@@ -44,6 +44,8 @@ class MealConstraints:
     # The one-meal avoidance as the user said it ("肉"); its rules are in guest_rules under
     # MEAL_KEY, one per ingredient for a group word, so models are told these words instead.
     meal_avoid: tuple[str, ...] = ()
+    # The meal's own saved plan: "recently cooked" never counts it (plan 3c spec 6.7).
+    own_plan_id: int | None = None
 
 
 @dataclass(frozen=True)

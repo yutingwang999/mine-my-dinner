@@ -100,3 +100,8 @@ class ChatState(TypedDict):
     # version even when no dish changes, so its diners line shows the new set. Reset by every
     # new message.
     diners_changed: bool
+    # Plan 3c spec 6.1: the saved plan of the current meal (`meal_plans.id`), cleared by a new
+    # meal; and, by that id as a string, the reply card each save came from and its
+    # fingerprint (`{"reply_id", "fingerprint"}`).
+    saved_plan_id: int | None
+    saved_plans: dict[str, dict]
