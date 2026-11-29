@@ -240,3 +240,6 @@ private/
 # Frontend dependencies and build output
 node_modules/
 .next/
+
+# Superpowers working files (execution ledgers, mockup previews)
+.superpowers/
