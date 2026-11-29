@@ -1235,3 +1235,110 @@ describe("PlanCard manual edits", () => {
     await waitFor(() => expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull());
   });
 });
+
+describe("PlanCard saving", () => {
+  const SAVE = "/api/chat/threads/t1/plan/save";
+  const conflict: Conflict = {
+    recipe_id: 1,
+    diner_key: "diner:2",
+    diner_name: "小王",
+    is_self: false,
+    kind: "ingredient",
+    allergen: null,
+    ingredient_id: 40,
+    ingredient_name: "牛肉",
+    text: null,
+    rule_type: "dietary restriction",
+    lines: ["牛肉"],
+  };
+  const props = { actionable: true, threadId: "t1", replyId: "r1", onEdited: vi.fn(), onSaved: vi.fn() };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows 就这个了 on the newest card with dishes", () => {
+    renderWithProviders(<PlanCard plan={plan()} {...props} />);
+    expect(screen.getByRole("button", { name: "Use this plan" })).toBeEnabled();
+  });
+
+  it("is disabled with the reason when a conflict is open", () => {
+    const blocked = plan({ edited: true, model_version: 0, edit: { overrides: [], log: [], conflicts: [conflict] } });
+    renderWithProviders(<PlanCard plan={blocked} {...props} />);
+    expect(screen.getByRole("button", { name: "Use this plan" })).toBeDisabled();
+    expect(screen.getByText(/Resolve the conflicts first/)).toBeInTheDocument();
+  });
+
+  it("is disabled while busy", () => {
+    renderWithProviders(<PlanCard plan={plan()} {...props} busy />);
+    expect(screen.getByRole("button", { name: "Use this plan" })).toBeDisabled();
+  });
+
+  it("shows 已保存 when the card is saved and current", () => {
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: true }} savedPlanId={7} />);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+  });
+
+  it("offers 保存这一版 when the saved card changed", () => {
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: false }} savedPlanId={7} />);
+    expect(screen.getByText("The saved plan is an earlier version")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save this version" })).toBeEnabled();
+  });
+
+  it("offers 保存这一版 when the meal saved another card", () => {
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={null} savedPlanId={7} />);
+    expect(screen.getByText("The saved plan is an earlier version")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save this version" })).toBeInTheDocument();
+  });
+
+  it("has no save button on an older card, but still says it is saved", () => {
+    const { unmount } = renderWithProviders(<PlanCard plan={plan()} {...props} actionable={false} />);
+    expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
+    unmount();
+    renderWithProviders(
+      <PlanCard plan={plan()} {...props} actionable={false} saved={{ plan_id: 7, current: true }} savedPlanId={7} />,
+    );
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+  });
+
+  it("has no save button on a card without dishes", () => {
+    renderWithProviders(<PlanCard plan={plan({ recipes: [] })} {...props} />);
+    expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
+  });
+
+  it("saves with the reply id and hands the result up", async () => {
+    const onSaved = vi.fn();
+    const result = { plan_id: 7, list: { plan_id: 7 }, plan: null };
+    const calls = mockFetch({ [`POST ${SAVE}`]: () => result });
+    renderWithProviders(<PlanCard plan={plan()} {...props} onSaved={onSaved} />);
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("r1", result));
+    expect(callsTo(calls, "POST", SAVE)[0].body).toEqual({ reply_id: "r1", locale: "en" });
+  });
+
+  it("shows the marked card a refused save returns", async () => {
+    const onEdited = vi.fn();
+    const marked = plan({ edited: true, model_version: 0, edit: { overrides: [], log: [], conflicts: [conflict] } });
+    mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "unresolved_conflicts", plan: marked }) });
+    renderWithProviders(<PlanCard plan={plan()} {...props} onEdited={onEdited} />);
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    await waitFor(() => expect(onEdited).toHaveBeenCalledWith(marked));
+  });
+
+  it("does not repeat a refusal the page already shows", async () => {
+    const onRefused = vi.fn();
+    mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "stale_card" }) });
+    renderWithProviders(<PlanCard plan={plan()} {...props} onEditRefused={onRefused} />);
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    await waitFor(() => expect(onRefused).toHaveBeenCalledWith("stale_card"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows its own error when the refusal carries no card", async () => {
+    mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "unresolved_conflicts" }) });
+    renderWithProviders(<PlanCard plan={plan()} {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+});

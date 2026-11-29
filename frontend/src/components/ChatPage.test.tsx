@@ -8,6 +8,7 @@ import en from "../../messages/en.json";
 import { ChatPage } from "@/components/ChatPage";
 import { type NextAction, THREAD_KEY } from "@/lib/chat";
 import { plan } from "@/test/chatFixtures";
+import { exampleList } from "@/test/shoppingFixtures";
 import { type Call, callsTo, mockFetch, renderWithProviders, reply } from "@/test/helpers";
 
 function frame(event: string, data: unknown): string {
@@ -339,6 +340,8 @@ describe("ChatPage", () => {
       "GET /api/chat/threads/t9": () => ({
         items: [{ type: "assistant", id: "a1", text: "Old reply.", plan: null }],
         pending: null,
+        saved_plan_id: null,
+        lists: {},
       }),
     });
     expect(await screen.findByText("Old reply.")).toBeInTheDocument();
@@ -442,6 +445,8 @@ describe("ChatPage", () => {
           { type: "user", text: "yes" },
         ],
         pending: null,
+        saved_plan_id: null,
+        lists: {},
       }),
     });
     await screen.findByText(/whether to cook only from the fridge/);
@@ -557,6 +562,8 @@ describe("ChatPage", () => {
       { type: "assistant", id: "a2", text: "Second plan.", plan: plan({ next_actions: ["switch_to_shopping"] }) },
     ],
     pending: null,
+    saved_plan_id: null,
+    lists: {},
   };
 
   it("shows each reply with its own card and only the newest is actionable", async () => {
@@ -708,6 +715,8 @@ describe("ChatPage", () => {
           { type: "question", value: { kind: "diners", summary: null } },
         ],
         pending: null,
+        saved_plan_id: null,
+        lists: {},
       }),
     });
     expect(
@@ -828,7 +837,7 @@ describe("ChatPage", () => {
     setup({
       "POST /api/chat/threads/t1/messages": () => stream(frame("plan", { ...plan(), reply_id: "a9" }), DONE),
       "POST /api/chat/threads/t1/plan/remove": () => reply(409, { code: "stale_card", suggest_paste: false }),
-      "GET /api/chat/threads/t1": () => ({ items: [], pending: null, editable: false }),
+      "GET /api/chat/threads/t1": () => ({ items: [], pending: null, editable: false, saved_plan_id: null, lists: {} }),
     });
     await send("dinner");
     await userEvent.click(await screen.findByRole("button", { name: "Remove 葱花蛋" }));
@@ -867,5 +876,117 @@ describe("ChatPage", () => {
       </NextIntlClientProvider>,
     );
     expect(first).not.toContain("Loading the conversation");
+  });
+});
+
+describe("ChatPage saving", () => {
+  const THREAD = "/api/chat/threads/t1";
+  const flags = { "GET /api/preferences/request-style": () => ({ value: null }) };
+  const unsaved = {
+    items: [{ type: "assistant", id: "r1", text: "Here you go.", plan: plan(), saved: null }],
+    pending: null,
+    editable: true,
+    saved_plan_id: null,
+    lists: {},
+  };
+
+  function setupThread(routes: Parameters<typeof mockFetch>[0]) {
+    window.localStorage.setItem(THREAD_KEY, "t1");
+    calls = mockFetch({ ...flags, [`GET ${THREAD}`]: () => unsaved, ...routes });
+    renderWithProviders(<ChatPage />);
+  }
+
+  it("shows the list under the saved card after saving", async () => {
+    setupThread({
+      [`POST ${THREAD}/plan/save`]: () => ({ plan_id: 7, list: exampleList(), plan: null }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("番茄")).toBeInTheDocument();
+    expect(callsTo(calls, "POST", `${THREAD}/plan/save`)[0].body).toEqual({ reply_id: "r1", locale: "en" });
+  });
+
+  it("shows the list of a saved plan when the thread is read", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true } }],
+        saved_plan_id: 7,
+        lists: { "7": exampleList() },
+      }),
+    });
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
+
+  it("replaces the card with the marked one when a conflict blocks the save", async () => {
+    const marked = plan({
+      edited: true,
+      model_version: 0,
+      recipes: [{ id: 1, title: "牛肉汤", dish_type: "soup", time_min: 30, time_source: "stated", servings: 2 }],
+      edit: {
+        overrides: [],
+        log: [],
+        conflicts: [
+          {
+            recipe_id: 1,
+            diner_key: "diner:2",
+            diner_name: "小王",
+            is_self: false,
+            kind: "ingredient",
+            allergen: null,
+            ingredient_id: 40,
+            ingredient_name: "牛肉",
+            text: null,
+            rule_type: "dietary restriction",
+            lines: ["牛肉"],
+          },
+        ],
+      },
+    });
+    setupThread({
+      [`POST ${THREAD}/plan/save`]: () => reply(409, { code: "unresolved_conflicts", plan: marked }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByText("牛肉汤")).toBeInTheDocument();
+    expect(screen.queryByText("葱花蛋")).toBeNull();
+    expect(screen.getByRole("button", { name: "Use this plan" })).toBeDisabled();
+  });
+
+  it("keeps a list edit that finished while the thread was being read again", async () => {
+    let reads = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const saved = {
+      ...unsaved,
+      items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true } }],
+      saved_plan_id: 7,
+      lists: { "7": exampleList() },
+    };
+    setupThread({
+      [`GET ${THREAD}`]: async () => {
+        reads += 1;
+        if (reads === 1) return saved;
+        await gate;
+        return saved;
+      },
+      "PUT /api/chat/threads/t1/shopping-lists/7": (body) => ({
+        ...exampleList(),
+        items: (body as { items: unknown[] }).items,
+      }),
+      [`POST ${THREAD}/messages`]: () => stream(frame("plan", { ...plan(), reply_id: "r2" }), DONE),
+    });
+    await screen.findByDisplayValue("番茄");
+    await send("again");
+    await waitFor(() => expect(reads).toBe(2));
+    await userEvent.click(screen.getByRole("button", { name: "Remove 番茄" }));
+    await waitFor(() => expect(screen.queryByDisplayValue("番茄")).toBeNull());
+    release();
+    await waitFor(() => expect(callsTo(calls, "GET", THREAD)).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByDisplayValue("番茄")).toBeNull();
   });
 });

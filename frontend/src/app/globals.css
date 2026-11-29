@@ -2392,3 +2392,71 @@ button.compact {
   display: inline-flex;
   align-items: center;
 }
+
+/* Saving the plan and its shopping list (plan 3c). */
+.plan-save {
+  margin-top: 0.5rem;
+}
+
+.shopping-list {
+  margin-top: 0.75rem;
+}
+
+.shopping-list > h3,
+.shopping-group > h4 {
+  margin: 0 0 0.35rem;
+}
+
+.shopping-group {
+  margin-top: 0.6rem;
+}
+
+.shopping-group > ul,
+.shopping-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shopping-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.25rem 0;
+}
+
+.shopping-line > input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.shopping-line > .shopping-detail {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.shopping-line > button.plan-remove {
+  color: var(--danger);
+}
+
+.shopping-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.shopping-add > input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.shopping-list > textarea {
+  width: 100%;
+}
+
+.shopping-notes {
+  margin-top: 0.6rem;
+}

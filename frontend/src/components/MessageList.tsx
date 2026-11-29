@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { DinerCard, type DinerDraft } from "@/components/DinerCard";
 import { PlanCard } from "@/components/PlanCard";
 import { RequestStylePrompt } from "@/components/RequestStylePrompt";
+import { ShoppingList } from "@/components/ShoppingList";
 import type {
   AskedQuestion,
   ChatPlan,
@@ -15,6 +16,7 @@ import type {
   ThreadItem,
 } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
+import type { ListView, SaveResult } from "@/lib/shopping";
 
 type Props = {
   items: ThreadItem[];
@@ -40,6 +42,13 @@ type Props = {
   onEditRefused?: (code: string) => void;
   /** Hears when a manual edit request starts (true) and ends (false). */
   onEditing?: (saving: boolean) => void;
+  /** The saved plan of the thread's current meal. */
+  savedPlanId?: number | null;
+  /** Every saved plan's shopping list by plan id: each shows under the card that was saved. */
+  lists?: Record<string, ListView>;
+  onSaved?: (replyId: string, result: SaveResult) => void;
+  onListChange?: (list: ListView) => void;
+  onListWrite?: (planId: number, writing: boolean) => void;
 };
 
 /** The assistant's words for a question: the hint that used to sit above the input. A value
@@ -94,6 +103,11 @@ export function MessageList({
   onEdited,
   onEditRefused,
   onEditing,
+  savedPlanId = null,
+  lists = {},
+  onSaved,
+  onListChange,
+  onListWrite,
 }: Props) {
   const t = useTranslations("chat");
   const tEdit = useTranslations("chat.edit");
@@ -163,6 +177,17 @@ export function MessageList({
                   onEdited={onEdited}
                   onEditRefused={onEditRefused}
                   onEditing={onEditing}
+                  saved={item.saved ?? null}
+                  savedPlanId={savedPlanId}
+                  onSaved={onSaved}
+                />
+              )}
+              {item.saved && threadId !== null && lists[String(item.saved.plan_id)] && onListChange && (
+                <ShoppingList
+                  threadId={threadId}
+                  list={lists[String(item.saved.plan_id)]}
+                  onChange={onListChange}
+                  onWrite={onListWrite}
                 />
               )}
             </li>

@@ -8,9 +8,18 @@ import { AllergenNotice } from "@/components/AllergenNotice";
 import { ResolveUnknownName } from "@/components/AllergenResolvePanels";
 import { AddDish, ConfirmConflicts, type PlanEdit, useConflictText, usePlanEdit } from "@/components/PlanEditor";
 import { RecipeToggles } from "@/components/RecipeToggles";
-import { type ChatPlan, KNOWN_ACTIONS, type NextAction, type PlanFinding } from "@/lib/chat";
+import { ApiError } from "@/lib/api";
+import {
+  type ChatPlan,
+  KNOWN_ACTIONS,
+  type Locale,
+  type NextAction,
+  type PlanFinding,
+  type SavedMark,
+} from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
 import { type Conflict, MEAL_KEY } from "@/lib/planEdits";
+import { type SaveResult, savePlan } from "@/lib/shopping";
 
 type Props = {
   plan: ChatPlan;
@@ -33,6 +42,12 @@ type Props = {
   onEditRefused?: (code: string) => void;
   /** Hears when an edit request starts (true) and ends (false). */
   onEditing?: (saving: boolean) => void;
+  /** The saved plan this reply's card went into, if any (plan 3c). */
+  saved?: SavedMark | null;
+  /** The saved plan of the thread's current meal: another reply's card, when this has none. */
+  savedPlanId?: number | null;
+  /** Gets the save result; saving is offered only when this is given. */
+  onSaved?: (replyId: string, result: SaveResult) => void;
 };
 
 const LINK_ACTIONS: Partial<Record<NextAction, string>> = {
@@ -362,8 +377,15 @@ export function PlanCard({
   onEdited,
   onEditRefused,
   onEditing,
+  saved = null,
+  savedPlanId = null,
+  onSaved,
 }: Props) {
   const t = useTranslations("chat.plan");
+  const tShopping = useTranslations("shopping");
+  const locale = useLocale() as Locale;
+  const [savingPlan, setSavingPlan] = useState(false);
+  const [saveError, setSaveError] = useState<unknown>(null);
   const tEdit = useTranslations("chat.edit");
   const errorText = useErrorText();
   const edit = usePlanEdit({
@@ -400,7 +422,6 @@ export function PlanCard({
   const tUnit = useTranslations("unit");
 
   const titles = new Map(plan.recipes.map((recipe) => [recipe.id, recipe.title]));
-  const locale = useLocale();
   const actions = plan.next_actions.filter((action) => KNOWN_ACTIONS.includes(action));
   const reasonTexts = [...new Set(plan.reasons.map((reason) => reason.text))];
   const warnings = plan.warnings.flatMap((finding) => warningText(tWarning, tUnit, finding, titles, tDish));
@@ -458,6 +479,60 @@ export function PlanCard({
     </>
   ) : null;
   const hasDishes = plan.recipes.length > 0;
+
+  // Saving: only the newest card with dishes offers it; the saved state shows on any card.
+  const canSave = actionable && hasDishes && threadId !== null && replyId !== null && onSaved !== undefined;
+  const savedCurrent = saved !== null && saved.current;
+  const savedEarlier = (saved !== null && !saved.current) || (saved === null && savedPlanId !== null);
+  const saveBlocked = conflicts.length > 0;
+  async function save() {
+    setSavingPlan(true);
+    onEditing?.(true);
+    setSaveError(null);
+    try {
+      onSaved?.(replyId as string, await savePlan(threadId as string, replyId as string, locale));
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === "unresolved_conflicts" && caught.body.plan) {
+        // The save found a new conflict: the card comes back with the dish marked red.
+        onEdited?.(caught.body.plan as ChatPlan);
+      } else if (caught instanceof ApiError && (caught.code === "thread_busy" || caught.code === "stale_card")) {
+        onEditRefused?.(caught.code);
+      }
+      // These two refusals are already told on the page; no second message here.
+      const told =
+        caught instanceof ApiError &&
+        (caught.code === "stale_card" || (caught.code === "unresolved_conflicts" && Boolean(caught.body.plan)));
+      if (!told) setSaveError(caught);
+    } finally {
+      setSavingPlan(false);
+      onEditing?.(false);
+    }
+  }
+  const saveRow =
+    saved !== null || canSave ? (
+      <div className="plan-save">
+        {savedCurrent && <p className="hint">{tShopping("saved")}</p>}
+        {!savedCurrent && savedEarlier && <p className="hint">{tShopping("savedEarlier")}</p>}
+        {canSave && !savedCurrent && (
+          <div className="actions">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={busy || savingPlan || saveBlocked}
+              onClick={() => void save()}
+            >
+              {savingPlan ? tShopping("saving") : savedEarlier ? tShopping("saveAgain") : tShopping("save")}
+            </button>
+          </div>
+        )}
+        {canSave && saveBlocked && <p className="hint">{tShopping("blocked")}</p>}
+        {saveError !== null && (
+          <p role="alert" className="notice notice-warning">
+            {errorText(saveError)}
+          </p>
+        )}
+      </div>
+    ) : null;
 
   return (
     <section className="card plan-card">
@@ -534,6 +609,7 @@ export function PlanCard({
       {hasDishes && addRow}
       {showNoDishes && <p className="hint">{t("noDishes")}</p>}
       {conflicts.length > 0 && <p className="notice notice-warning">{tEdit("unresolved")}</p>}
+      {saveRow}
       <EditNotes plan={plan} />
       {reasonTexts.length > 0 && (
         <div className="notice notice-warning">

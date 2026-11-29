@@ -8,6 +8,7 @@ import {
   type TimeSource,
 } from "@/lib/api";
 import type { Conflict } from "@/lib/planEdits";
+import type { ListView } from "@/lib/shopping";
 
 export type Locale = "zh" | "en";
 export type NextAction =
@@ -190,7 +191,14 @@ export type ChatEvent =
 /** One entry of the conversation as shown: a user line, an assistant reply (with its plan), or a question. */
 export type ThreadItem =
   | { type: "user"; text: string }
-  | { type: "assistant"; id: string | null; text: string; plan: ChatPlan | null }
+  | {
+      type: "assistant";
+      id: string | null;
+      text: string;
+      plan: ChatPlan | null;
+      /** Set on the reply whose card was saved; `current` is false once that card changed. */
+      saved?: SavedMark | null;
+    }
   | { type: "question"; value: AskedQuestion };
 
 /** A question as the history records it; the diner card keeps only a summary (null when skipped). */
@@ -198,17 +206,26 @@ export type AskedQuestion =
   | Exclude<Pending, { kind: "diners" }>
   | { kind: "diners"; summary: DinerSummary | null };
 
+/** The saved plan a reply's card went into (backend api/chat.py `saved`). */
+export type SavedMark = { plan_id: number; current: boolean };
+
 export type ThreadState = {
   items: ThreadItem[];
   pending: Pending | null;
   /** Whether the newest card takes manual edits now (no run in progress, nothing pending). */
   editable: boolean;
+  /** The saved plan of the thread's current meal, or null. */
+  savedPlanId: number | null;
+  /** Every saved plan's shopping list, by plan id. */
+  lists: Record<string, ListView>;
 };
 
 type RawThread = {
   items: ThreadItem[];
   pending: Pending | null;
   editable: boolean;
+  saved_plan_id: number | null;
+  lists: Record<string, ListView>;
 };
 
 export const THREAD_KEY = "mmd.chat.thread";
@@ -296,6 +313,14 @@ export function post(path: string, data?: unknown): Promise<Response> {
   });
 }
 
+export function put(path: string, data: unknown): Promise<Response> {
+  return call(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
 export async function startThread(): Promise<string> {
   const body = (await (await post("/api/chat/threads")).json()) as { thread_id: string };
   return body.thread_id;
@@ -317,7 +342,13 @@ export function resume(
 
 export async function loadThread(threadId: string): Promise<ThreadState> {
   const raw = (await (await call(`/api/chat/threads/${threadId}`, { method: "GET" })).json()) as RawThread;
-  return { items: raw.items, pending: raw.pending, editable: raw.editable };
+  return {
+    items: raw.items,
+    pending: raw.pending,
+    editable: raw.editable,
+    savedPlanId: raw.saved_plan_id,
+    lists: raw.lists,
+  };
 }
 
 /** The history summary of a confirmed card, built as the backend's answer_summary builds it. */
