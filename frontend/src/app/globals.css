@@ -2398,17 +2398,47 @@ button.compact {
   margin-top: 0.5rem;
 }
 
+/* Style B: one two-line row per line. All text here is one size; weight and colour set the levels apart. */
+.shopping-list,
+.shopping-list .hint,
+.shopping-list h3,
+.shopping-list h4,
+.shopping-list button,
+.shopping-list input,
+.shopping-list select {
+  font-size: 1rem;
+}
+
 .shopping-list {
   margin-top: 0.75rem;
 }
 
-.shopping-list > h3,
-.shopping-group > h4 {
-  margin: 0 0 0.35rem;
+.shopping-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.shopping-head > h3 {
+  margin: 0;
+  font-weight: 600;
+}
+
+.shopping-head > [role="status"] {
+  white-space: nowrap;
 }
 
 .shopping-group {
-  margin-top: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.shopping-group > h4 {
+  margin: 0 0 0.125rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .shopping-group > ul,
@@ -2419,25 +2449,166 @@ button.compact {
 }
 
 .shopping-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
   padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border);
 }
 
-.shopping-line > input {
-  flex: 1 1 8rem;
+.shopping-body {
   min-width: 0;
 }
 
-.shopping-line > .shopping-detail {
-  flex-basis: 100%;
-  margin: 0;
+.shopping-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
 }
 
+.shopping-name {
+  font-weight: 500;
+}
+
+.shopping-amount {
+  color: var(--accent);
+}
+
+.shopping-line .shopping-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 1.5rem;
+  margin: 0;
+  padding-left: 0;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The read button, the open input and the group select share one box, so opening or closing never moves the row.
+   The input rule repeats the global input selector's :not() terms to out-rank its height and padding. */
+.shopping-list .shopping-line .shopping-field,
+.shopping-list .shopping-line input.shopping-field:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.shopping-list .shopping-line .shopping-detail > button.btn-text,
+.shopping-list .shopping-line .shopping-detail > select {
+  box-sizing: border-box;
+  height: 1.5rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: calc(1.5rem - 2px);
+  text-align: left;
+}
+
+/* The text of a name starts where the group heading starts, in read mode and while editing. */
+.shopping-list .shopping-line .shopping-name.shopping-field {
+  margin-left: calc(-0.25rem - 1px);
+}
+
+.shopping-list .shopping-line .shopping-amount.shopping-field {
+  margin-left: -2px;
+}
+
+.shopping-list .shopping-line .shopping-field {
+  min-width: 3rem;
+}
+
+.shopping-list .shopping-line input.shopping-field:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  field-sizing: content;
+  border-color: var(--control-border);
+  background: var(--control);
+}
+
+.shopping-list .shopping-line .shopping-amount.shopping-field {
+  color: var(--accent);
+}
+
+.shopping-list .shopping-line button.shopping-field {
+  cursor: text;
+}
+
+/* A quiet hover instead of the global accent border. */
+.shopping-list .shopping-line button.shopping-field:hover:not(:disabled),
+.shopping-list .shopping-line .shopping-detail > button.btn-text:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.shopping-add-hint {
+  opacity: 0;
+  color: var(--muted);
+}
+
+.shopping-line:hover .shopping-add-hint,
+.shopping-field:focus-visible .shopping-add-hint {
+  opacity: 0.8;
+}
+
+@media (hover: none) {
+  .shopping-add-hint {
+    opacity: 0.55;
+  }
+}
+
+.shopping-list .shopping-line .shopping-detail > button.btn-text {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  text-decoration: none;
+  line-height: 1.5rem;
+}
+
+.shopping-list .shopping-line .shopping-detail > button.btn-text:hover:not(:disabled) {
+  background: none;
+  color: var(--foreground);
+}
+
+/* The flex row drops the space after the dot, so the gap is explicit: equal on both sides of it. */
+.shopping-list .shopping-line .shopping-detail > button.btn-text,
+.shopping-list .shopping-line .shopping-detail > select {
+  margin-left: 0.35em;
+}
+
+.shopping-list .shopping-line .shopping-detail > select {
+  margin-left: 0.35em;
+  border-color: var(--control-border);
+  background: var(--control);
+}
+
+/* The remove x: a small borderless icon, always visible, level with the first line. */
 .shopping-line > button.plan-remove {
+  min-height: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.shopping-line > button.plan-remove:hover:not(:disabled) {
   color: var(--danger);
+}
+
+.shopping-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+}
+
+.shopping-actions > :only-child {
+  margin-left: auto;
 }
 
 .shopping-add {

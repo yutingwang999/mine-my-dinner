@@ -36,43 +36,163 @@ function newKey(): string {
   return `u:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}${added}`;
 }
 
-/** A text field saved when it loses focus or Enter is pressed, and only if it changed. */
+/**
+ * Plain text that turns into an input on click (or Enter/Space on the focused button).
+ * Enter or leaving the field saves it, only if it changed; Escape drops the edit.
+ * Leaving by keyboard puts focus back on the button.
+ */
 function CommitField({
   label,
   value,
-  placeholder,
+  hint,
   allowEmpty,
-  disabled,
+  className,
   onCommit,
 }: {
   label: string;
+  /** What the server holds: shown in read mode, and what the input starts with. */
   value: string;
-  placeholder?: string;
+  /** Subtle text for an empty field, visible on hover or focus only. */
+  hint?: string;
   /** An amount can be cleared; a name cannot. */
   allowEmpty: boolean;
-  disabled: boolean;
+  className: string;
   onCommit: (value: string) => void;
 }) {
-  // Keyed by the saved value, so the field shows what the server holds after each save.
-  const [version, setVersion] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const cancelled = useRef(false);
+  const viaKeyboard = useRef(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!editing && viaKeyboard.current) {
+      viaKeyboard.current = false;
+      button.current?.focus();
+    }
+  }, [editing]);
+  if (!editing) {
+    return (
+      <button
+        ref={button}
+        type="button"
+        className={`shopping-field ${className}`}
+        aria-label={label}
+        onClick={() => {
+          cancelled.current = false;
+          setEditing(true);
+        }}
+      >
+        {value || (hint ? <span className="shopping-add-hint">{hint}</span> : null)}
+      </button>
+    );
+  }
   return (
     <input
-      key={`${version}:${value}`}
       type="text"
+      className={`shopping-field ${className}`}
       aria-label={label}
       defaultValue={value}
-      placeholder={placeholder}
-      disabled={disabled}
+      // The click that opened the input moves focus into it.
+      autoFocus
       onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Enter") {
+          // Without this, the Enter's keypress lands on the button that takes focus and reopens the field.
+          event.preventDefault();
+          viaKeyboard.current = true;
+          event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+          viaKeyboard.current = true;
+          cancelled.current = true;
+          event.currentTarget.blur();
+        }
       }}
       onBlur={(event) => {
         const next = event.currentTarget.value.trim();
-        if (next === value) return;
-        if (next === "" && !allowEmpty) setVersion((current) => current + 1);
-        else onCommit(next);
+        const dropped = cancelled.current;
+        cancelled.current = false;
+        setEditing(false);
+        if (dropped || next === value) return;
+        if (next === "" && !allowEmpty) return;
+        onCommit(next);
       }}
     />
+  );
+}
+
+/** "Change group" opens a select; the pick is saved when it loses focus or on Enter, Escape drops it. */
+function GroupPicker({
+  label,
+  group,
+  buttonText,
+  optionText,
+  onCommit,
+}: {
+  label: string;
+  group: string;
+  buttonText: string;
+  optionText: (id: string) => string;
+  onCommit: (group: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const pick = useRef(group);
+  const cancelled = useRef(false);
+  const viaKeyboard = useRef(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!open && viaKeyboard.current) {
+      viaKeyboard.current = false;
+      button.current?.focus();
+    }
+  }, [open]);
+  if (!open) {
+    return (
+      <button
+        ref={button}
+        type="button"
+        className="btn-text"
+        onClick={() => {
+          pick.current = group;
+          cancelled.current = false;
+          setOpen(true);
+        }}
+      >
+        {buttonText}
+      </button>
+    );
+  }
+  return (
+    <select
+      aria-label={label}
+      defaultValue={group}
+      // The click that opened the select moves focus into it.
+      autoFocus
+      onChange={(event) => {
+        pick.current = event.target.value;
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          // Without this, the Enter's keypress lands on the button that takes focus and reopens the field.
+          event.preventDefault();
+          viaKeyboard.current = true;
+          event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+          viaKeyboard.current = true;
+          cancelled.current = true;
+          event.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        const dropped = cancelled.current;
+        cancelled.current = false;
+        setOpen(false);
+        if (!dropped && pick.current !== group) onCommit(pick.current);
+      }}
+    >
+      {GROUP_ORDER.map((option) => (
+        <option key={option} value={option}>
+          {optionText(option)}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -97,6 +217,7 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
   // and the write in flight: a confirm waits for it, so one click saves what was typed and confirms.
   const latest = useRef(list);
   const inflight = useRef<Promise<boolean>>(Promise.resolve(true));
+  const pending = useRef(0);
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
     latest.current = list;
@@ -109,9 +230,13 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
     }
   }, [fallback]);
 
+  /** Runs a write after the ones before it, so each builds on the list the last one returned. */
   function run(call: () => Promise<boolean | void>): Promise<boolean> {
+    const before = inflight.current;
+    pending.current += 1;
+    setBusy(true);
     const task = (async () => {
-      setBusy(true);
+      await before;
       setError(null);
       onWrite?.(list.plan_id, true);
       try {
@@ -121,7 +246,8 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
         return false;
       } finally {
         onWrite?.(list.plan_id, false);
-        setBusy(false);
+        pending.current -= 1;
+        if (pending.current === 0) setBusy(false);
       }
     })();
     inflight.current = task;
@@ -137,24 +263,26 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
     onChange(next);
   }
 
-  /** Saves the whole draft; the list is unconfirmed again, so the copied text is stale. */
-  function commit(items: ListItem[], removedKeys: string[] = []) {
+  /** Saves the whole draft, built from the newest list when the write starts; the copied text is then stale. */
+  function commit(update: (items: ListItem[]) => ListItem[], removedKeys: string[] = []) {
     return run(async () => {
-      accept(await putList(threadId, list.plan_id, { items, removed_keys: removedKeys }));
+      accept(
+        await putList(threadId, list.plan_id, {
+          items: update(latest.current.items),
+          removed_keys: removedKeys,
+        }),
+      );
       setCopied(false);
       setFallback(null);
     });
   }
 
   const change = (key: string, fields: Partial<ListItem>) =>
-    commit(list.items.map((item) => (item.key === key ? { ...item, ...fields, edited: true } : item)));
+    commit((items) => items.map((item) => (item.key === key ? { ...item, ...fields, edited: true } : item)));
 
   function remove(item: ListItem) {
     // A generated line is removed by naming its key; a hand-added line by leaving it out.
-    void commit(
-      list.items.filter((other) => other.key !== item.key),
-      item.added ? [] : [item.key],
-    );
+    void commit((items) => items.filter((other) => other.key !== item.key), item.added ? [] : [item.key]);
   }
 
   async function addLine() {
@@ -172,7 +300,12 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
         added: true,
         edited: false,
       };
-      accept(await putList(threadId, list.plan_id, { items: [...list.items, line], removed_keys: [] }));
+      accept(
+        await putList(threadId, list.plan_id, {
+          items: [...latest.current.items, line],
+          removed_keys: [],
+        }),
+      );
       setCopied(false);
       setFallback(null);
     });
@@ -197,7 +330,10 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
 
   function confirmNow() {
     return run(async () => {
-      const saved = await confirmList(threadId, list.plan_id, { items: latest.current.items, removed_keys: [] });
+      const saved = await confirmList(threadId, list.plan_id, {
+        items: latest.current.items,
+        removed_keys: [],
+      });
       accept(saved);
       const text = shoppingText(saved, tr, locale);
       try {
@@ -211,16 +347,22 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
     });
   }
 
-  const groups = GROUP_ORDER.map((id) => ({ id, items: list.items.filter((item) => item.group === id) })).filter(
-    (entry) => entry.items.length > 0,
-  );
+  const groups = GROUP_ORDER.map((id) => ({
+    id,
+    items: list.items.filter((item) => item.group === id),
+  })).filter((entry) => entry.items.length > 0);
   let status: string;
   if (list.confirmed) status = copied ? t("copied") : t("confirmedOnly");
   else status = wasConfirmed ? t("unconfirmed") : t("draft");
 
   return (
     <section className="card shopping-list" aria-label={t("title")}>
-      <h3>{t("title")}</h3>
+      <div className="shopping-head">
+        <h3>{t("title")}</h3>
+        <span className="hint" role="status">
+          {status}
+        </span>
+      </div>
       {list.items.length === 0 && <p className="hint">{t("empty")}</p>}
       {groups.map(({ id, items }) => (
         <section key={id} className="shopping-group">
@@ -231,55 +373,55 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
               const detail = lineDetail(tr, item);
               return (
                 <li key={item.key} className="shopping-line">
-                  {item.names.length > 1 ? (
-                    <span className="shopping-name">{label}</span>
-                  ) : (
-                    <CommitField
-                      label={t("nameOf", { name: label })}
-                      value={item.names[0]}
-                      allowEmpty={false}
-                      disabled={busy}
-                      onCommit={(value) => void change(item.key, { names: [value] })}
-                    />
-                  )}
-                  <CommitField
-                    label={t("amountOf", { name: label })}
-                    value={lineAmount(tr, item)}
-                    placeholder={t("amountPlaceholder")}
-                    allowEmpty
-                    disabled={busy}
-                    onCommit={(value) => void change(item.key, { note: value || null })}
-                  />
-                  {item.added && (
-                    <select
-                      aria-label={t("groupOf", { name: label })}
-                      value={item.group}
-                      disabled={busy}
-                      onChange={(event) =>
-                        void commit(
-                          list.items.map((other) =>
-                            other.key === item.key ? { ...other, group: event.target.value } : other,
-                          ),
-                        )
-                      }
-                    >
-                      {GROUP_ORDER.map((option) => (
-                        <option key={option} value={option}>
-                          {t(`group.${option}`)}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                  <div className="shopping-body">
+                    <span className="shopping-main">
+                      {item.names.length > 1 ? (
+                        <span className="shopping-name">{label}</span>
+                      ) : (
+                        <CommitField
+                          label={t("nameOf", { name: label })}
+                          value={item.names[0]}
+                          className="shopping-name"
+                          allowEmpty={false}
+                          onCommit={(value) => void change(item.key, { names: [value] })}
+                        />
+                      )}
+                      <CommitField
+                        label={t("amountOf", { name: label })}
+                        value={lineAmount(tr, item)}
+                        hint={t("addAmount")}
+                        className="shopping-amount"
+                        allowEmpty
+                        onCommit={(value) => void change(item.key, { note: value || null })}
+                      />
+                    </span>
+                    {(item.added || detail) && (
+                      <span className="shopping-detail">
+                        {item.added ? `${t("addedByYou")} ·` : detail}
+                        {item.added && (
+                          <GroupPicker
+                            label={t("groupOf", { name: label })}
+                            group={item.group}
+                            buttonText={t("changeGroup")}
+                            optionText={(id) => t(`group.${id}`)}
+                            onCommit={(next) =>
+                              void commit((items) =>
+                                items.map((other) => (other.key === item.key ? { ...other, group: next } : other)),
+                              )
+                            }
+                          />
+                        )}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="plan-remove"
                     aria-label={t("removeLine", { name: label })}
-                    disabled={busy}
                     onClick={() => remove(item)}
                   >
                     <span aria-hidden="true">×</span>
                   </button>
-                  {detail && <p className="hint shopping-detail">{detail}</p>}
                 </li>
               );
             })}
@@ -336,18 +478,16 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
             {t("cancel")}
           </button>
         </form>
-      ) : (
-        <button type="button" className="btn-text" disabled={busy} onClick={() => setAdding(true)}>
-          {t("addLine")}
-        </button>
-      )}
-      <div className="actions">
+      ) : null}
+      <div className="actions shopping-actions">
+        {!adding && (
+          <button type="button" className="btn-text" onClick={() => setAdding(true)}>
+            {t("addLine")}
+          </button>
+        )}
         <button type="button" className="btn-primary" disabled={confirming} onClick={() => void confirm()}>
           {t("confirm")}
         </button>
-        <span className="hint" role="status">
-          {status}
-        </span>
       </div>
       {error !== null && (
         <p role="alert" className="notice notice-warning">

@@ -122,8 +122,11 @@ export function lineAmount(t: Translate, item: ListItem): string {
  * The shortfall sums only the parts with `in_sum`; the other parts are plain stated amounts.
  */
 export function lineDetail(t: Translate, item: ListItem): string {
+  const names = [lineName(t, item), ...item.names].map((name) => name.trim().toLowerCase());
   const text = (part: ListPart) => {
     const amount = partAmount(t, part);
+    // A stated amount that only repeats the line's name says nothing: show the dish alone.
+    if (names.includes(amount.trim().toLowerCase())) return part.title;
     return amount ? t("shopping.text.part", { title: part.title, amount }) : part.title;
   };
   const join = t("shopping.text.partsJoin");

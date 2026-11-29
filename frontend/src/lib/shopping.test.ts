@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shoppingText } from "@/lib/shopping";
+import { lineDetail, shoppingText } from "@/lib/shopping";
 import { exampleList, item, part, translator } from "@/test/shoppingFixtures";
 
 const tZh = translator("zh");
@@ -66,6 +66,25 @@ describe("shoppingText", () => {
       items: [item({ group: "staple food", names: ["面粉"], parts: [part({ text: "1大碗" }), part({ title: "葱花蛋" })] })],
     });
     expect(shoppingText(list, tZh, "zh")).toContain("- 面粉（番茄炒蛋：1大碗，葱花蛋）");
+  });
+
+  it("shows only the dish title when a part's text just repeats the name", () => {
+    const list = exampleList({
+      items: [
+        item({
+          group: "seasoning",
+          names: ["味素"],
+          parts: [part({ title: "丸子汤", text: "味素" }), part({ title: "炒饭", text: " 味素 " })],
+        }),
+        item({ key: "i:2", group: "seasoning", names: ["Salt"], parts: [part({ title: "汤", text: "salt" })] }),
+      ],
+    });
+    expect(lineDetail(tZh, list.items[0])).toBe("丸子汤，炒饭");
+    expect(lineDetail(tZh, list.items[1])).toBe("汤");
+    const text = shoppingText(list, tZh, "zh");
+    expect(text).toContain("- 味素（丸子汤，炒饭）");
+    expect(text).not.toContain("丸子汤：味素");
+    expect(text).toContain("- Salt（汤）");
   });
 
   it("leaves out empty groups and adds servings notes last", () => {

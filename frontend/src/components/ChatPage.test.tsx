@@ -903,7 +903,7 @@ describe("ChatPage saving", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
     expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
     expect(screen.getByText("Saved")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("番茄")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Name of 番茄" })).toBeInTheDocument();
     expect(callsTo(calls, "POST", `${THREAD}/plan/save`)[0].body).toEqual({ reply_id: "r1", locale: "en" });
   });
 
@@ -979,14 +979,14 @@ describe("ChatPage saving", () => {
       }),
       [`POST ${THREAD}/messages`]: () => stream(frame("plan", { ...plan(), reply_id: "r2" }), DONE),
     });
-    await screen.findByDisplayValue("番茄");
+    await screen.findByRole("button", { name: "Name of 番茄" });
     await send("again");
     await waitFor(() => expect(reads).toBe(2));
     await userEvent.click(screen.getByRole("button", { name: "Remove 番茄" }));
-    await waitFor(() => expect(screen.queryByDisplayValue("番茄")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Name of 番茄" })).toBeNull());
     release();
     await waitFor(() => expect(callsTo(calls, "GET", THREAD)).toHaveLength(2));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByDisplayValue("番茄")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Name of 番茄" })).toBeNull();
   });
 });

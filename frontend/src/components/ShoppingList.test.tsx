@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ShoppingList } from "@/components/ShoppingList";
 import { type ListView, shoppingText } from "@/lib/shopping";
 import { callsTo, mockFetch, renderWithProviders, reply } from "@/test/helpers";
-import { exampleList, item, translator } from "@/test/shoppingFixtures";
+import { exampleList, item, part, translator } from "@/test/shoppingFixtures";
 
 const PATH = "/api/chat/threads/t1/shopping-lists/7";
 const tEn = translator("en");
@@ -24,7 +24,178 @@ describe("ShoppingList", () => {
     const headings = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
     expect(headings).toEqual(["Vegetables", "Meat", "Eggs and dairy"]);
     expect(screen.getByText("番茄炒蛋: 3 piece, have 2 piece")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("1 piece more")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Amount of 鸡蛋" })).toHaveTextContent("1 piece more");
+  });
+
+  it("reads first: no inputs, one two-line row per line with the x beside it", () => {
+    renderWithProviders(<Harness initial={exampleList()} />);
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+    const rows = document.querySelectorAll("li.shopping-line");
+    expect(rows).toHaveLength(4);
+    for (const row of rows) {
+      expect(row.children).toHaveLength(2);
+      expect(row.children[0].querySelector(".shopping-main")).not.toBeNull();
+      expect(row.children[1].tagName).toBe("BUTTON");
+      expect(row.children[1]).toHaveAccessibleName(/^Remove /);
+    }
+    // The status sits in the header line.
+    const status = within(screen.getByRole("region", { name: "Shopping list" })).getByRole("status");
+    expect(status.closest(".shopping-head")).not.toBeNull();
+  });
+
+  it("opens an input on click, commits on Enter and cancels on Escape", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: (body) => ({ ...exampleList(), items: (body as { items: ListView["items"] }).items }),
+    });
+    renderWithProviders(<Harness initial={exampleList()} />);
+    await user.click(screen.getByRole("button", { name: "Name of 番茄" }));
+    const field = screen.getByRole("textbox", { name: "Name of 番茄" });
+    expect(field).toHaveFocus();
+    await user.type(field, "x{Escape}");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Name of 番茄" })).toBeInTheDocument();
+    expect(callsTo(calls, "PUT", PATH)).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Name of 番茄" }));
+    await user.clear(screen.getByRole("textbox", { name: "Name of 番茄" }));
+    await user.type(screen.getByRole("textbox", { name: "Name of 番茄" }), "西红柿{Enter}");
+    await waitFor(() => expect(callsTo(calls, "PUT", PATH)).toHaveLength(1));
+    const body = callsTo(calls, "PUT", PATH)[0].body as { items: { names: string[] }[] };
+    expect(body.items[0].names).toEqual(["西红柿"]);
+    expect(await screen.findByRole("button", { name: "Name of 西红柿" })).toBeInTheDocument();
+  });
+
+  it("has a second line only when there is a detail, and always names the dish", () => {
+    const list = exampleList({
+      items: [
+        item({ key: "i:1", names: ["味素"], parts: [part({ title: "丸子汤", text: "味素" })] }),
+        item({ key: "i:2", names: ["盐"], parts: [] }),
+      ],
+    });
+    renderWithProviders(<Harness initial={list} />);
+    const rows = document.querySelectorAll("li.shopping-line");
+    expect(rows[0].querySelector(".shopping-detail")).toHaveTextContent("丸子汤");
+    expect(rows[1].querySelector(".shopping-detail")).toBeNull();
+  });
+
+  it("keeps an either line's name read-only", () => {
+    renderWithProviders(<Harness initial={exampleList({ items: [item({ names: ["葱", "洋葱"] })] })} />);
+    expect(screen.queryByRole("button", { name: /Name of/ })).toBeNull();
+    expect(screen.getByText("葱 or 洋葱")).toBeInTheDocument();
+  });
+
+  it("shows an added line as added, with the group select only after Change group", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: (body) => ({ ...exampleList(), items: (body as { items: ListView["items"] }).items }),
+    });
+    const list = exampleList({ items: [item({ key: "u:1", names: ["香菜"], added: true })] });
+    renderWithProviders(<Harness initial={list} />);
+    expect(screen.getByText(/Added by you/)).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Change group" }));
+    const select = screen.getByRole("combobox", { name: "Group of 香菜" });
+    // A change alone (an arrow key on a closed select) neither saves nor hides it.
+    await user.selectOptions(select, "meat");
+    expect(screen.getByRole("combobox", { name: "Group of 香菜" })).toBeInTheDocument();
+    expect(callsTo(calls, "PUT", PATH)).toHaveLength(0);
+    await user.tab();
+    await waitFor(() => expect(callsTo(calls, "PUT", PATH)).toHaveLength(1));
+    const body = callsTo(calls, "PUT", PATH)[0].body as { items: { group: string }[] };
+    expect(body.items[0].group).toBe("meat");
+    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+  });
+
+  it("Escape closes the group select without saving and returns focus", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({});
+    const list = exampleList({ items: [item({ key: "u:1", names: ["香菜"], added: true })] });
+    renderWithProviders(<Harness initial={list} />);
+    await user.click(screen.getByRole("button", { name: "Change group" }));
+    await user.selectOptions(screen.getByRole("combobox"), "meat");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("button", { name: "Change group" })).toHaveFocus();
+    expect(callsTo(calls, "PUT", PATH)).toHaveLength(0);
+  });
+
+  it("returns focus to the field after Enter or Escape", async () => {
+    const user = userEvent.setup();
+    mockFetch({
+      [`PUT ${PATH}`]: (body) => ({ ...exampleList(), items: (body as { items: ListView["items"] }).items }),
+    });
+    renderWithProviders(<Harness initial={exampleList()} />);
+    await user.click(screen.getByRole("button", { name: "Amount of 番茄" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Amount of 番茄" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Amount of 番茄" }));
+    await user.type(screen.getByRole("textbox", { name: "Amount of 番茄" }), "5个{Enter}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Amount of 番茄" })).toHaveFocus());
+  });
+
+  it("queues writes: a field left open saves on top of a slower write, and confirm waits for both", async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let puts = 0;
+    const put = async (body: unknown) => {
+      puts += 1;
+      if (puts === 1) await gate;
+      return { ...exampleList(), items: (body as { items: ListView["items"] }).items };
+    };
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: put,
+      [`POST ${PATH}/confirm`]: (body) => ({ ...exampleList(), confirmed: true, items: (body as { items: ListView["items"] }).items }),
+    });
+    vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    renderWithProviders(<Harness initial={exampleList()} />);
+    await user.click(screen.getByRole("button", { name: "Amount of 番茄" }));
+    await user.type(screen.getByRole("textbox", { name: "Amount of 番茄" }), "5个");
+    // A slow write removes another line while the field is still open.
+    fireEvent.click(screen.getByRole("button", { name: "Remove 大葱" }));
+    await waitFor(() => expect(callsTo(calls, "PUT", PATH)).toHaveLength(1));
+    await user.tab();
+    expect(callsTo(calls, "PUT", PATH)).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Confirm and copy" }));
+    expect(callsTo(calls, "POST", `${PATH}/confirm`)).toHaveLength(0);
+    release();
+    await waitFor(() => expect(callsTo(calls, "POST", `${PATH}/confirm`)).toHaveLength(1));
+    const second = callsTo(calls, "PUT", PATH)[1].body as { items: { key: string; note: string | null }[] };
+    expect(second.items.map((i) => i.key)).toEqual(["i:1", "i:3", "i:4"]);
+    expect(second.items[0].note).toBe("5个");
+    const confirmed = callsTo(calls, "POST", `${PATH}/confirm`)[0].body as { items: { key: string; note: string | null }[] };
+    expect(confirmed.items.map((i) => i.key)).toEqual(["i:1", "i:3", "i:4"]);
+    expect(confirmed.items[0].note).toBe("5个");
+  });
+
+  it("a click on x lands while a field's commit is still in flight", async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let puts = 0;
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: async (body) => {
+        puts += 1;
+        if (puts === 1) await gate;
+        return { ...exampleList(), items: (body as { items: ListView["items"] }).items };
+      },
+    });
+    renderWithProviders(<Harness initial={exampleList()} />);
+    await user.click(screen.getByRole("button", { name: "Amount of 番茄" }));
+    await user.type(screen.getByRole("textbox", { name: "Amount of 番茄" }), "5个");
+    // The mousedown blurs the field and starts its write; the click must still remove the line.
+    await user.click(screen.getByRole("button", { name: "Remove 大葱" }));
+    release();
+    await waitFor(() => expect(callsTo(calls, "PUT", PATH)).toHaveLength(2));
+    const second = callsTo(calls, "PUT", PATH)[1].body as { items: { key: string; note: string | null }[]; removed_keys: string[] };
+    expect(second.items.map((i) => i.key)).toEqual(["i:1", "i:3", "i:4"]);
+    expect(second.items[0].note).toBe("5个");
+    expect(second.removed_keys).toEqual(["i:2"]);
   });
 
   it("removes a generated line by naming its key", async () => {
@@ -36,7 +207,7 @@ describe("ShoppingList", () => {
     });
     renderWithProviders(<Harness initial={exampleList()} />);
     await userEvent.click(screen.getByRole("button", { name: "Remove 番茄" }));
-    await waitFor(() => expect(screen.queryByDisplayValue("番茄")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Name of 番茄" })).toBeNull());
     const body = callsTo(calls, "PUT", PATH)[0].body as { items: { key: string }[]; removed_keys: string[] };
     expect(body.items.map((i) => i.key)).toEqual(["i:2", "i:3", "i:4"]);
     expect(body.removed_keys).toEqual(["i:1"]);
@@ -47,6 +218,7 @@ describe("ShoppingList", () => {
       [`PUT ${PATH}`]: (body) => ({ ...exampleList(), items: (body as { items: ListView["items"] }).items }),
     });
     renderWithProviders(<Harness initial={exampleList()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Amount of 番茄" }));
     const field = screen.getByLabelText("Amount of 番茄");
     await userEvent.clear(field);
     await userEvent.type(field, "5个{Enter}");
@@ -66,7 +238,7 @@ describe("ShoppingList", () => {
     await userEvent.type(screen.getByLabelText("New line name"), "香菜");
     await userEvent.type(screen.getByLabelText("New line amount"), "一把");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
-    await screen.findByLabelText("Amount of 香菜");
+    await screen.findByRole("button", { name: "Amount of 香菜" });
     expect(callsTo(calls, "POST", "/api/chat/threads/t1/shopping-lists/group")[0].body).toEqual({ name: "香菜" });
     const body = callsTo(calls, "PUT", PATH)[0].body as { items: Record<string, unknown>[] };
     const added = body.items.find((i) => (i.names as string[])[0] === "香菜");
@@ -74,7 +246,7 @@ describe("ShoppingList", () => {
     expect(String(added?.key).startsWith("u:")).toBe(true);
     // Under Vegetables, the first group.
     const vegetables = screen.getByRole("heading", { name: "Vegetables" }).closest("section") as HTMLElement;
-    expect(vegetables.querySelector('[aria-label="Amount of 香菜"]')).not.toBeNull();
+    expect(vegetables.querySelector('button[aria-label="Amount of 香菜"]')).not.toBeNull();
   });
 
   it("an empty list says nothing to buy, and can add and confirm", async () => {
@@ -89,7 +261,7 @@ describe("ShoppingList", () => {
     await userEvent.click(screen.getByRole("button", { name: "+ Add a line" }));
     await userEvent.type(screen.getByLabelText("New line name"), "tissues");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
-    await screen.findByLabelText("Amount of tissues");
+    await screen.findByRole("button", { name: "Amount of tissues" });
     expect(screen.queryByText("Nothing to buy")).toBeNull();
     expect(callsTo(calls, "PUT", PATH)).toHaveLength(1);
   });
@@ -155,6 +327,7 @@ describe("ShoppingList", () => {
     });
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     renderWithProviders(<Harness initial={exampleList()} />);
+    await user.click(screen.getByRole("button", { name: "Amount of 番茄" }));
     const field = screen.getByLabelText("Amount of 番茄");
     await user.clear(field);
     await user.type(field, "5个");
