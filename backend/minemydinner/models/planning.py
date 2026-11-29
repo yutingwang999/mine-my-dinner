@@ -57,9 +57,15 @@ class ShoppingList(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     plan_id: Mapped[int] = mapped_column(
-        ForeignKey("meal_plans.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("meal_plans.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
     )
     items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
+    confirmed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class ExtractionLog(Base):

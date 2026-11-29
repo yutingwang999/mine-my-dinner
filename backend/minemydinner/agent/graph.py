@@ -832,8 +832,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         # A "revise" after an early stop or a no-plan reply (no dishes) is parsed as a
         # follow-up: the plan line, the plan's conditions carried (`carry_unstated`), no
         # ask-first question; `after_parse` then plans from that parse.
+        # A new meal is not the saved one (plan 3c spec 6.1).
+        cleared = {"saved_plan_id": None} if intent == "plan" else {}
         return {
             **fresh,
+            **cleared,
             "intent": intent,
             # A new turn starts the buffer fresh, so events left by a turn that failed
             # before load_context are never recorded under this run.
@@ -918,8 +921,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             result = deps.client.invoke_structured(deps.task, messages, FollowUpReading)
             reading = result.parsed
             events.append(_model_call_event(deps.client, "read_follow_up", messages, result))
+        # A new meal is not the saved one (plan 3c spec 6.1).
+        cleared = {"saved_plan_id": None} if reading.kind == "new_meal" else {}
         return {
             **_fresh_turn(state),
+            **cleared,
             "intent": READING_INTENTS[reading.kind],
             "reading": reading.model_dump(),
             "model_calls": events,

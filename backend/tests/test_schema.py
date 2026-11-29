@@ -152,3 +152,20 @@ def test_embedding_dimension_and_hnsw_index(session):
     )
     assert "vector_cosine_ops" in session.execute(query).scalar()
     assert Recipe.__table__.c.embedding.type.dim == 768
+
+
+def test_shopping_lists_hold_one_draft_per_plan(session):
+    columns = {
+        row[0]: row[1]
+        for row in session.execute(
+            text(
+                "SELECT column_name, is_nullable FROM information_schema.columns "
+                "WHERE table_name='shopping_lists'"
+            )
+        )
+    }
+    assert columns["confirmed"] == "NO" and columns["updated_at"] == "NO"
+    indexes = session.execute(
+        text("SELECT indexdef FROM pg_indexes WHERE tablename='shopping_lists'")
+    ).scalars().all()
+    assert any("UNIQUE" in d and "(plan_id)" in d for d in indexes)
