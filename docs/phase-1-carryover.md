@@ -38,9 +38,9 @@ Counts per section (2026-11-29; the earlier sections were counted 2026-11-24):
 | Deferred from Phase 1 plan 3b-1b | 11 | 0 | 0 | 15 |
 | Deferred from Phase 1 plan 3b-2 (one) | 13 | 1 | 0 | 13 |
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
-| Deferred from Phase 1 plan 3b-2 (two) | 13 | 4 | 4 | 1 |
+| Deferred from Phase 1 plan 3b-2 (two) | 12 | 4 | 4 | 2 |
 | Deferred from Phase 1 plan 3c | 24 | 5 | 0 | 1 |
-| **Total** | **180** | **29** | **5** | **86** |
+| **Total** | **179** | **29** | **5** | **87** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -728,7 +728,6 @@ Findings judged safe to defer during plan 3b-2 (two)'s task reviews, development
 - `Open` **The `relax_split` button with no dish change keeps the split (development fix 1) (→ code health, any step).** The typed any-mix on a kept plan now makes a new version without the split, but the button on a plan that needs no dish change still keeps the split. This is rare, and the button and the typed any-mix otherwise share `any_mix_request`.
 - `Open` **The revise regression sets are below round 13 with `follow_up_v7` (round 15) (→ the next reader version).** Averaged over 3 runs, heldout is 15/17 and heldout3 is 13.7/15 (round 13: 17/17 and 14/15); heldout2 is met (19.3/20). Scenarios that recur: `swap_for_a_daikon_dish` (picker variance), `no_porridge`, `too_many_tomatoes_but_the_plan_has_potatoes`, `looks_not_great`, `eaten_too_often_ambiguous`, plus `drop_the_corn_dish_keep_the_rest` (heldout, two runs) and `no_cucumber_dish_asks` (heldout3, three runs).
 - `Open` **The user-approved dish-pointer versus food rule table (round 15) (→ plan 3b-3, after 3c; user 2026-11-29).** As `follow_up_v8` and `follow_up_v9` encoded it: a dish pointer plus not wanted is `drop`; a pointer plus another is `replace`; a food left out is `meal_avoid`; a pointer to an absent dish asks which; a person's rule is people. It includes the dish-type rule ("汤不要了" means drop) and food groups are not dish types. `follow_up_v7` only partly follows it. Use it as the input for the next reader version, together with the 8,000-character reader budget (user decision 2026-11-29). The `follow_up_v9` review's watch on a dish type said as not wanted is covered by the dish-type rule (merged here).
-- `Open` **Run round 13's configuration 3 times before judging the next reader version against round 13 (round 15) (→ plan 3b-3, first step).** Round 13's thresholds come from a single run, so its variance is unknown. This needs a branch or worktree at the round-13 commit, done by the user.
 - `Open` **The neutral re-ask idea from v9 is not shipped (round 15) (→ plan 3b-3).** In v9, `reader_problem` steered the model toward remove or add, which is code steering the understanding. It was not shipped because `follow_up_v7`'s text was restored; the idea comes back with the next reader version.
 - `Open` **A card shown on a plan-again or button turn stores `stated_headcount` None, so the next plan-again asks the card again (final-review fix wave; parked) (→ next plan).**
   - Why it happens: `_fresh_turn` now resets `parsed_headcount`, so a turn with no parse passes `stated=None` to `apply_answer`. That turn is one that shows the diner card because a settled friend was deleted.
@@ -748,10 +747,13 @@ Findings judged safe to defer during plan 3b-2 (two)'s task reviews, development
 - `Watch` **With the shipped `follow_up_v7`, "不要鸡块了"-like words may be read as a dish drop or as a food for `meal_avoid` (`follow_up_v6` review; whole-branch review) (→ the next reader version; the fix is the rule-table item above).** `follow_up_v7` has no rule for a dish title said as not wanted, so the reader may drop the dish (the plan shrinks) or put the food in `meal_avoid` (code replaces the dish). The user-approved dish-pointer rule table, an `Open` item above, is the fix. Merged here: the `follow_up_v8` review's watch that a bare "X not wanted" had no example telling a food from a dish title.
 
 <details>
-<summary>Closed items (1)</summary>
+<summary>Closed items (2)</summary>
 
 - `Done` **`parsed_headcount` is stale on a button or plan-again card (Task 6 review) (→ code health, any step).** `parsed_headcount` was set by every parse and kept across turns, so a turn with no parse (a button, or "plan again") carried an older message's number. A button turn that shows the card (a settled friend deleted since) did read it: the follow-up card's total started from that number.
   - Status (2026-11-29): whole-branch review fix: `_fresh_turn` resets it to None on every new message, so a turn with no parse starts the card from the set's headcount (`test_graph_button_card_does_not_use_an_earlier_stated_headcount`).
+
+- `Done` **Run round 13's configuration 3 times before judging the next reader version against round 13 (round 15) (→ plan 3b-3, first step).** Round 13's thresholds come from a single run, so its variance is unknown. This needs a branch or worktree at the round-13 commit, done by the user.
+  - Status (2026-11-29): round 16 in `docs/planning-evaluation-history.md`: 3 runs each at `cc67559` in a user-made worktree. Averages heldout3 13.0/15, heldout 13.7/17, heldout2 19.3/20, with must-never-be-wrong 1 in two heldout runs; round 13's single run was at the top of its range, and `follow_up_v7` is level or better on every set.
 
 </details>
 

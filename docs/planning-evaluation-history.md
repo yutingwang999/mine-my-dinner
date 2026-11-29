@@ -810,3 +810,22 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 - **Cost:** the 42 runs of this round cost $1.004 cache-aware (v6 $0.228, v7 $0.265, v8 $0.253, v9 $0.258).
 - **Results of record:** round 13 stays the results of record for the revise regression sets; `follow_up_v7` is the shipped reader.
 - **Next:** see the four open items in `docs/phase-1-carryover.md`, section "Deferred from Phase 1 plan 3b-2 (two)": the recurring misses, the dish-pointer rule table, a 3-run baseline of round 13's configuration, and the neutral re-ask.
+
+### Round 16 — plan 3b-3, variance of round 13's configuration (2026-11-29) — measurement only
+
+- **Why:** round 13's thresholds for the revise regression sets came from a single run, so its variance was unknown (carryover, plan 3b-2 (two)). Before setting the standard for the next reader version, the user asked to measure it (2026-11-29).
+- **Runs:** round 13's configuration (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6`) at `cc67559`, in a separate git worktree created by the user, three runs of each revise regression set, test database, deepseek-flash, with embeddings, the scenario and library files as of that commit (the same files round 13 used, by hash). Nothing else changed.
+
+  | Set | Runs | As expected per run | Average | Round 13 (one run) | `follow_up_v7` (round 15, 3 runs) | Must-never-be-wrong per run |
+  |---|---|---|---|---|---|---|
+  | heldout3 | 20261129T125022Z, T125800Z, T130621Z | 13, 12, 14 /15 | 13.0 | 14 | 13.7 | 0, 0, 0 |
+  | heldout | 20261129T125237Z, T130025Z, T130841Z | 13, 14, 14 /17 | 13.7 | 17 | 15.0 | 1, 0, 1 |
+  | heldout2 | 20261129T125506Z, T130313Z, T131106Z | 20, 18, 20 /20 | 19.3 | 19 | 19.3 | 0, 0, 0 |
+
+- **Must-never-be-wrong (scenario names only):** heldout run 1 `wants_mushroom` (stated counts not met); heldout run 3 `add_a_spicy_dish` (a dish removed where the scenario allows none).
+- **Misses that recur:** `another_version_is_a_new_plan` (heldout, all three runs: the follow-up was read as a change, not a new plan), `drop_the_corn_dish_keep_the_rest` (heldout, two runs), `any_mix_typed` and `looks_not_great` (heldout3, two runs each). The other misses happened once each: `add_a_spicy_dish`, `drop_the_meat_dishes`, `no_meat_today_english`, `remove_what_does_not_suit_after_a_kept_egg_dish`, `wants_mushroom`, `another_version_same_counts`, `not_great_another_set`, `not_good_plan_again`, `one_spicy_after_all`.
+- **Calls per change turn:** 1.93-2.31 on average, at most 4. No unnecessary questions.
+- **Reading:** round 13's single run sat at the top of its configuration's range on heldout (17 against an average of 13.7) and heldout3 (14 against 13.0). Averaged over three runs, the shipped `follow_up_v7` is level with or better than round 13's configuration on every set (heldout 15.0 against 13.7, heldout3 13.7 against 13.0, heldout2 19.3 against 19.3), and it had must-never-be-wrong 0 in every run, where round 13's configuration had 1 in two of the three heldout runs.
+- **Cost:** $0.182 cache-aware for the nine runs.
+- **Results of record:** unchanged (round 13 for the per-scenario record; these runs are the 3-run baseline). The new standard for the next reader version is set with the user in plan 3b-3's design.
+- **Standard for the next reader version (user, 2026-11-29):** three runs of each revise regression set; the average total over the three sets at least `follow_up_v7`'s (48.0/52); no set's average more than 1 below `follow_up_v7`'s (heldout >= 14.0/17, heldout3 >= 12.7/15, heldout2 >= 18.3/20); must-never-be-wrong 0 in every run; the development sets at least 90%.
