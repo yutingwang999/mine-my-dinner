@@ -352,6 +352,17 @@ Every change turn is a planning run: the request holds `reading` (`button` on a 
 
 The tools version is `PICK_TOOLS_VERSION`.
 
+### After the plan: saving and the shopping list (since plan 3c)
+
+Saving is not a step of the graph and calls no model. The button "就这个了" on the newest card posts to an endpoint (`api/saved_plans.py`, `agent/saving.py`); typed words are not read as a save yet (plan 3b-3 will route them to the same function).
+
+- **Who may act.** Every card action (the dish edits and the save) carries the `reply_id` of the card it acts on; one that is not the newest card's gets 409 `stale_card`. One lock per thread is held by a card action and by a whole run, so a message sent while the lock is held gets the error `thread_busy`. The SSE `plan` event carries the new card's `reply_id`.
+- **Save.** The save checks the card again against today's data (`recheck`, the same check an edit runs). A new conflict blocks the save (409 `unresolved_conflicts`) and the card is written back with the dish marked red. A card that passes is not rewritten, except that a dish that left the library is dropped: the card is rewritten without it, the save goes ahead, and the 200 returns that card. Open conflicts on the card also block it.
+- **One row per meal.** The state keeps `saved_plan_id` for the current meal and `saved_plans` (per plan id: the reply it was saved from and the card's fingerprint). Saving again in the same meal overwrites that `meal_plans` row and its items; the card then says "已保存", and after a later change it says "已保存的是之前的版本" with a button to save this version.
+- **What a new meal clears.** A new meal (the route reads `plan`, or the reader reads `new_meal`) clears `saved_plan_id`, so its save makes a new row. Change turns, people turns, buttons and "plan again" keep it. The earlier meal's plan stays in `saved_plans`, with its list under its card.
+- **The list.** The save builds a draft in code (`planning/shopping.py`) from the saved dishes and today's inventory and stores it as a `shopping_lists` row with `confirmed` false. It lists each missing line, one line per ingredient across dishes with each dish's amount; an exact shortfall only for plain (not choice-group), non-optional lines whose amounts sum exactly; a choice group missing every option as one "A 或 B" line; groups by dictionary category. Editing a line, adding one, removing one and confirming use the list endpoints, which lock the row, not the thread, so the list stays editable during a run. Saving again in the same meal rebuilds the draft and carries over hand-added lines, removals and note edits.
+- **Recently cooked.** The shortlist, search and the feasibility check read saved plans for `exclude_recent_days`, leaving out the current meal's own saved plan (`MealConstraints.own_plan_id`), so changing a dish after saving does not hide the meal's own dishes. The feasibility check falls short with the reason `not_enough_in_library` when too few dishes remain.
+
 ---
 
 ## 4. Model calls per message
@@ -365,6 +376,7 @@ The tools version is `PICK_TOOLS_VERSION`.
 | On a plan with dishes, read as new_meal | reader 1 (2 when asked again) + parse 1 + the planner's calls per attempt, at most 3 attempts |
 | Plan again | the planner's calls per attempt |
 | A next-action button on a card that keeps its request | no route, reader or parse call; the picker when needed on a card whose plan was kept or changed in part (at most 6), the planner per attempt on any other card |
+| Save, a list edit, confirming a list (since 3c) | no model call; endpoints, not messages |
 
 ---
 
