@@ -12,6 +12,7 @@ from minemydinner.agent.labels import replace_nicknames, restore_labels
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import set_request_style
+from minemydinner.api import plan_edits
 from minemydinner.api.chat import ChatRuntime, get_chat_runtime
 from minemydinner.api.deps import get_llm_client
 from minemydinner.llm.client import AllModelsFailed
@@ -96,7 +97,16 @@ def planned_thread(client, env: Env, with_wang: bool = False) -> str:
     return tid
 
 
+def newest(client, tid) -> str:
+    """The id of the thread's newest reply that carries a plan (a placeholder when none)."""
+    items = client.get(f"/api/chat/threads/{tid}").json().get("items", [])
+    ids_with_plan = [i["id"] for i in items if i["type"] == "assistant" and i["plan"]]
+    return ids_with_plan[-1] if ids_with_plan else "no-reply"
+
+
 def edit(client, tid, action: str, locale: str = "zh", **body):
+    """A card action on the newest card, unless the test names another `reply_id`."""
+    body.setdefault("reply_id", newest(client, tid))
     return client.post(
         f"/api/chat/threads/{tid}/plan/{action}", json={"locale": locale, **body}
     )
@@ -460,3 +470,46 @@ def test_search_rejects_blank_query(client, env):
     for query in ("", "   "):
         assert edit(client, tid, "search", query=query).status_code == 422
     assert edit(client, tid, "search", query="  白菜 ").status_code == 200
+
+
+def test_stale_reply_id_refused(client, env):
+    tid = planned_thread(client, env)
+    first = newest(client, tid)
+    # A second message plans again: the first card is no longer the newest.
+    env.model.replies = [final_proposal([env.veg.id])]
+    assert "plan" in names(sse(post_message(client, tid, "再来一次")))
+    second = newest(client, tid)
+    assert second != first
+    before = values_of(env, tid)
+    r = edit(client, tid, "remove", recipe_id=env.veg.id, reply_id=first)
+    assert r.status_code == 409 and r.json()["code"] == "stale_card"
+    assert values_of(env, tid)["reply_plans"] == before["reply_plans"]
+    r = edit(client, tid, "remove", recipe_id=env.veg.id, reply_id=second)
+    assert r.status_code == 200, r.text
+
+
+def test_edit_waits_for_running_stream(client, env, monkeypatch):
+    tid = planned_thread(client, env)
+    real_lock = plan_edits.thread_lock
+    monkeypatch.setattr(plan_edits, "thread_lock", lambda thread_id: real_lock(thread_id, 0.05))
+    first = newest(client, tid)
+    env.model.replies = [final_proposal([env.veg.id])]
+    during: list[Any] = []
+    real_invoke = env.model.invoke
+
+    def invoke_with_edit(messages, config=None, **kwargs):
+        # The run is mid-way: a card action on the thread is turned away.
+        if not during:
+            during.append(
+                edit(client, tid, "remove", recipe_id=env.veg.id, reply_id=first)
+            )
+        return real_invoke(messages, config, **kwargs)
+
+    monkeypatch.setattr(env.model, "invoke", invoke_with_edit)
+    assert "plan" in names(sse(post_message(client, tid, "再来一次")))
+    [refused] = during
+    assert refused.status_code == 409 and refused.json()["code"] == "thread_busy"
+    body = thread(client, tid)
+    cards = [i for i in body["items"] if i["type"] == "assistant"]
+    assert cards[-1]["id"] != first
+    assert not cards[-1]["plan"].get("edited")

@@ -62,7 +62,7 @@ COUNT_NOTE_FIELDS = (
 
 class EditError(Exception):
     """An edit that cannot apply: `code` is already_in_plan, not_in_plan, not_found,
-    not_edited, or no_plan."""
+    not_edited, no_plan, or stale_card."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -146,6 +146,12 @@ def newest_reply_id(values: dict) -> str:
         if message_id in plans:
             return message_id
     raise EditError("no_plan")
+
+
+def check_reply(values: dict, reply_id: str) -> None:
+    """Refuse an action aimed at a card that is no longer the newest."""
+    if reply_id != newest_reply_id(values):
+        raise EditError("stale_card")
 
 
 def latest_model_index(versions: list[dict]) -> int:

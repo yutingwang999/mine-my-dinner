@@ -78,18 +78,21 @@ export type Asking = { action: "add" | "keep"; recipeId: number; conflicts: Conf
 /**
  * The card's edit calls. Each returns true when the edit applied (the new card is passed to
  * `onEdited`); a 409 `needs_confirmation` opens `asking` instead of an error, and a 409
- * `thread_busy` also calls `onRefused`, so the page can disable editing. `onEditing` hears
+ * `thread_busy` or `stale_card` also calls `onRefused`, so the page can disable editing. `onEditing` hears
  * when a request starts and ends, so the page blocks sending a message meanwhile.
  */
 export function usePlanEdit({
   threadId,
+  replyId,
   onEdited,
   onRefused,
   onEditing,
 }: {
   threadId: string;
+  /** The card the edits are made on: the reply's id. */
+  replyId: string;
   onEdited: (plan: ChatPlan) => void;
-  onRefused?: () => void;
+  onRefused?: (code: string) => void;
   onEditing?: (saving: boolean) => void;
 }) {
   const locale = useLocale() as Locale;
@@ -99,7 +102,9 @@ export function usePlanEdit({
 
   function fail(caught: unknown) {
     setError(caught);
-    if (caught instanceof ApiError && caught.code === "thread_busy") onRefused?.();
+    if (caught instanceof ApiError && (caught.code === "thread_busy" || caught.code === "stale_card")) {
+      onRefused?.(caught.code);
+    }
   }
 
   async function run(call: () => Promise<ChatPlan>, ask?: Omit<Asking, "conflicts">): Promise<boolean> {
@@ -127,20 +132,20 @@ export function usePlanEdit({
   }
 
   const add = (recipeId: number, confirm: Conflict[] = []) =>
-    run(() => addDish(threadId, recipeId, confirm, locale), { action: "add", recipeId });
+    run(() => addDish(threadId, replyId, recipeId, confirm, locale), { action: "add", recipeId });
   const keep = (recipeId: number, confirm: Conflict[]) =>
-    run(() => keepDish(threadId, recipeId, confirm, locale), { action: "keep", recipeId });
+    run(() => keepDish(threadId, replyId, recipeId, confirm, locale), { action: "keep", recipeId });
 
   return {
     saving,
     error,
     asking,
     /** Tells the page the thread refused an edit as busy. */
-    refused: () => onRefused?.(),
-    remove: (recipeId: number) => run(() => removeDish(threadId, recipeId, locale)),
+    refused: (code: string) => onRefused?.(code),
+    remove: (recipeId: number) => run(() => removeDish(threadId, replyId, recipeId, locale)),
     add,
     keep,
-    restore: () => run(() => restorePlan(threadId, locale)),
+    restore: () => run(() => restorePlan(threadId, replyId, locale)),
     /** Sends the asked action again with every conflict it named confirmed. */
     confirm: () =>
       asking === null
@@ -220,12 +225,14 @@ const FIRST_RESULTS = 5;
 /** "+ Add a dish": a search of the library inside the card, each result with its markers. */
 export function AddDish({
   threadId,
+  replyId,
   edit,
   disabled,
   planIds,
   buttonRef,
 }: {
   threadId: string;
+  replyId: string;
   edit: PlanEdit;
   disabled: boolean;
   /** The dishes now in the plan: a result's "already in the plan" mark follows them. */
@@ -277,11 +284,13 @@ export function AddDish({
     setSearching(true);
     setError(null);
     try {
-      setResult({ ...(await searchPlan(threadId, q, locale)), query: q });
+      setResult({ ...(await searchPlan(threadId, replyId, q, locale)), query: q });
       setShowAll(false);
     } catch (caught) {
       setError(caught);
-      if (caught instanceof ApiError && caught.code === "thread_busy") edit.refused();
+      if (caught instanceof ApiError && (caught.code === "thread_busy" || caught.code === "stale_card")) {
+        edit.refused(caught.code);
+      }
     } finally {
       setSearching(false);
     }

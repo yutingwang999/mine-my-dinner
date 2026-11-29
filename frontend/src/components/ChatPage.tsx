@@ -40,6 +40,8 @@ type Seen = {
   plan: boolean;
   pending: boolean;
   failed: boolean;
+  /** The stream was turned away as `thread_busy`: the thread is unchanged. */
+  busy: boolean;
   /** The assistant item this run appended last; a `plan` event attaches to it. */
   assistant: ThreadItem | null;
 };
@@ -169,12 +171,12 @@ export function ChatPage() {
         break;
       case "plan": {
         seen.plan = true;
-        const plan = event.data;
+        const { reply_id: replyId, ...plan } = event.data;
         const old = seen.assistant;
         const next: ThreadItem =
           old?.type === "assistant"
-            ? { ...old, plan }
-            : { type: "assistant", id: null, text: "", plan };
+            ? { ...old, id: replyId, plan }
+            : { type: "assistant", id: replyId, text: "", plan };
         seen.assistant = next;
         setItems((current) =>
           old && current.includes(old) ? current.map((item) => (item === old ? next : item)) : [...current, next],
@@ -187,6 +189,7 @@ export function ChatPage() {
         break;
       case "error":
         seen.failed = true;
+        if (event.data.code === "thread_busy") seen.busy = true;
         setError(new ApiError(0, event.data.code));
         break;
     }
@@ -197,7 +200,7 @@ export function ChatPage() {
     start: (threadId: string) => Promise<Response>,
     answered: ThreadItem | null = null,
   ): Promise<boolean> {
-    const seen: Seen = { plan: false, pending: false, failed: false, assistant: null };
+    const seen: Seen = { plan: false, pending: false, failed: false, busy: false, assistant: null };
     const previous = { pending };
     runCount.current += 1;
     setBusy(true);
@@ -225,7 +228,9 @@ export function ChatPage() {
         }
       }
       // A failed run leaves the thread mid-way, so the backend refuses edits until the next message.
+      // A message turned away as busy changed nothing: the thread is read again instead.
       setEditable(!seen.failed);
+      if (seen.busy) reloadThread();
       setBusy(false);
       setStep(null);
       setStreaming("");
@@ -296,12 +301,26 @@ export function ChatPage() {
     });
   }
 
-  /** An edit was refused as busy: read the thread again so the card shows whether it takes edits. */
-  function editRefused() {
+  /**
+   * An edit was refused as busy or as a stale card: read the whole thread again, so the card
+   * shows whether it takes edits and a newer card replaces the one that was edited.
+   */
+  function editRefused(code: string) {
+    // The card the error showed on is gone or no longer takes edits: say so on the page.
+    reloadThread(code === "stale_card" ? new ApiError(409, "stale_card") : null);
+  }
+
+  /** Reads the thread again: its items, pending question and whether the newest card takes edits. */
+  function reloadThread(notice: ApiError | null = null) {
     const id = threadRef.current;
     if (id === null) return;
     loadThread(id)
-      .then((state) => setEditable(state.editable))
+      .then((state) => {
+        setItems(state.items);
+        setPending(state.pending);
+        setEditable(state.editable);
+        if (notice !== null) setError(notice);
+      })
       .catch(() => setEditable(false));
   }
 

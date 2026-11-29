@@ -47,39 +47,48 @@ export type SearchResult = { hits: SearchHit[] };
 
 const base = (threadId: string) => `/api/chat/threads/${threadId}/plan`;
 
+/** Every call names the card it is made on (`replyId`, the reply's id): an older card is refused as 409 `stale_card`. */
 async function edit(threadId: string, action: string, body: Record<string, unknown>): Promise<ChatPlan> {
   const response = await post(`${base(threadId)}/${action}`, body);
   return ((await response.json()) as { plan: ChatPlan }).plan;
 }
 
-export async function searchPlan(threadId: string, query: string, locale: Locale): Promise<SearchResult> {
-  return (await (await post(`${base(threadId)}/search`, { query, locale })).json()) as SearchResult;
+export async function searchPlan(
+  threadId: string,
+  replyId: string,
+  query: string,
+  locale: Locale,
+): Promise<SearchResult> {
+  const body = { query, reply_id: replyId, locale };
+  return (await (await post(`${base(threadId)}/search`, body)).json()) as SearchResult;
 }
 
-export function removeDish(threadId: string, recipeId: number, locale: Locale): Promise<ChatPlan> {
-  return edit(threadId, "remove", { recipe_id: recipeId, locale });
+export function removeDish(threadId: string, replyId: string, recipeId: number, locale: Locale): Promise<ChatPlan> {
+  return edit(threadId, "remove", { recipe_id: recipeId, reply_id: replyId, locale });
 }
 
 /** Adds a dish; a conflict not in `confirm` is refused with 409 `needs_confirmation`. */
 export function addDish(
   threadId: string,
+  replyId: string,
   recipeId: number,
   confirm: Conflict[],
   locale: Locale,
 ): Promise<ChatPlan> {
-  return edit(threadId, "add", { recipe_id: recipeId, confirm, locale });
+  return edit(threadId, "add", { recipe_id: recipeId, confirm, reply_id: replyId, locale });
 }
 
 /** Keeps a dish that gained a conflict since planning, confirming its conflicts. */
 export function keepDish(
   threadId: string,
+  replyId: string,
   recipeId: number,
   confirm: Conflict[],
   locale: Locale,
 ): Promise<ChatPlan> {
-  return edit(threadId, "keep", { recipe_id: recipeId, confirm, locale });
+  return edit(threadId, "keep", { recipe_id: recipeId, confirm, reply_id: replyId, locale });
 }
 
-export function restorePlan(threadId: string, locale: Locale): Promise<ChatPlan> {
-  return edit(threadId, "restore", { locale });
+export function restorePlan(threadId: string, replyId: string, locale: Locale): Promise<ChatPlan> {
+  return edit(threadId, "restore", { reply_id: replyId, locale });
 }

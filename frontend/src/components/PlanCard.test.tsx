@@ -830,7 +830,7 @@ describe("PlanCard manual edits", () => {
 
   function Editable({ initial, onRefused }: { initial: ChatPlan; onRefused?: () => void }) {
     const [current, setCurrent] = useState(initial);
-    return <PlanCard plan={current} editable threadId="t1" onEdited={setCurrent} onEditRefused={onRefused} />;
+    return <PlanCard plan={current} editable threadId="t1" replyId="r1" onEdited={setCurrent} onEditRefused={onRefused} />;
   }
 
   it("removes a dish through the endpoint and shows the returned card", async () => {
@@ -839,7 +839,7 @@ describe("PlanCard manual edits", () => {
     expect(screen.queryByText("Edited by hand")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Remove 牛肉汤" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/remove`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({ recipe_id: 2, locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({ recipe_id: 2, reply_id: "r1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
     expect(screen.queryByText("牛肉汤")).toBeNull();
     expect(screen.queryByText(/Sending another message plans again/)).toBeNull();
@@ -852,7 +852,7 @@ describe("PlanCard manual edits", () => {
     mockFetch({ [`POST ${BASE}/remove`]: () => new Promise<Response>((r) => (resolve = r)) });
     const onEditing = vi.fn();
     renderWithProviders(
-      <PlanCard plan={TWO} editable threadId="t1" onEdited={vi.fn()} onEditing={onEditing} />,
+      <PlanCard plan={TWO} editable threadId="t1" replyId="r1" onEdited={vi.fn()} onEditing={onEditing} />,
     );
     await userEvent.click(screen.getByRole("button", { name: "Remove 牛肉汤" }));
     expect(onEditing).toHaveBeenLastCalledWith(true);
@@ -870,7 +870,7 @@ describe("PlanCard manual edits", () => {
           <button type="button" onClick={() => setEditable(false)}>
             lock
           </button>
-          <PlanCard plan={TWO} editable={editable} threadId="t1" onEdited={vi.fn()} />
+          <PlanCard plan={TWO} editable={editable} threadId="t1" replyId="r1" onEdited={vi.fn()} />
         </>
       );
     }
@@ -893,7 +893,7 @@ describe("PlanCard manual edits", () => {
     expect(screen.getByText(/Some dishes have a new conflict/)).toBeInTheDocument();
     await userEvent.click(within(row).getByRole("button", { name: "Keep it" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/keep`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/keep`)[0].body).toEqual({ recipe_id: 2, confirm: [beef], locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/keep`)[0].body).toEqual({ recipe_id: 2, confirm: [beef], reply_id: "r1", locale: "en" });
     await waitFor(() => expect(screen.queryByText(/Changed since planning/)).toBeNull());
     unmount();
 
@@ -903,13 +903,13 @@ describe("PlanCard manual edits", () => {
     expect(within(again).queryByRole("button", { name: "Remove" })).toBeNull();
     await userEvent.click(within(again).getByRole("button", { name: "Remove 牛肉汤" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/remove`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({ recipe_id: 2, locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({ recipe_id: 2, reply_id: "r1", locale: "en" });
   });
 
   it("writes the reason sentences in Chinese", () => {
     render(
       <NextIntlClientProvider locale="zh" messages={zh}>
-        <PlanCard plan={withConflict([beef, unknownOil])} editable threadId="t1" onEdited={vi.fn()} />
+        <PlanCard plan={withConflict([beef, unknownOil])} editable threadId="t1" replyId="r1" onEdited={vi.fn()} />
       </NextIntlClientProvider>,
     );
     expect(screen.getByText("规划之后有变化：小王 忌口 牛肉，这道菜含牛肉")).toBeInTheDocument();
@@ -942,6 +942,7 @@ describe("PlanCard manual edits", () => {
         ])}
         editable
         threadId="t1"
+        replyId="r1"
         onEdited={vi.fn()}
       />,
     );
@@ -965,7 +966,7 @@ describe("PlanCard manual edits", () => {
     };
     const { unmount } = render(
       <NextIntlClientProvider locale="zh" messages={zh}>
-        <PlanCard plan={withConflict([meatWish])} editable threadId="t1" onEdited={vi.fn()} />
+        <PlanCard plan={withConflict([meatWish])} editable threadId="t1" replyId="r1" onEdited={vi.fn()} />
       </NextIntlClientProvider>,
     );
     expect(screen.getByText("这顿不要肉，这道菜含五花肉")).toBeInTheDocument();
@@ -1003,7 +1004,7 @@ describe("PlanCard manual edits", () => {
     renderWithProviders(<Editable initial={edited()} />);
     await userEvent.click(screen.getByRole("button", { name: "Restore the model's plan" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/restore`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/restore`)[0].body).toEqual({ locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/restore`)[0].body).toEqual({ reply_id: "r1", locale: "en" });
     await waitFor(() => expect(screen.queryByText("Edited by hand")).toBeNull());
     expect(screen.queryByRole("button", { name: "Restore the model's plan" })).toBeNull();
     expect(screen.queryByText(/Sending another message plans again/)).toBeNull();
@@ -1016,6 +1017,7 @@ describe("PlanCard manual edits", () => {
           plan={edited({ count_notes: [{ field: "dishes", stated: 3, now: 2 }] })}
           editable
           threadId="t1"
+          replyId="r1"
           onEdited={vi.fn()}
         />
       </NextIntlClientProvider>,
@@ -1023,7 +1025,7 @@ describe("PlanCard manual edits", () => {
     expect(screen.getByText("和你的要求不同：要求 3 道菜，现在 2 道")).toBeInTheDocument();
     unmount();
     renderWithProviders(
-      <PlanCard plan={edited({ defaults_used: ["dishes"] })} editable threadId="t1" onEdited={vi.fn()} />,
+      <PlanCard plan={edited({ defaults_used: ["dishes"] })} editable threadId="t1" replyId="r1" onEdited={vi.fn()} />,
     );
     expect(screen.queryByText(/Differs from what you asked/)).toBeNull();
   });
@@ -1039,6 +1041,7 @@ describe("PlanCard manual edits", () => {
         })}
         editable
         threadId="t1"
+        replyId="r1"
         onEdited={vi.fn()}
       />,
     );
@@ -1054,7 +1057,7 @@ describe("PlanCard manual edits", () => {
     expect(screen.getByText("Edited by hand")).toBeInTheDocument();
     unmount();
     renderWithProviders(
-      <PlanCard plan={edited({ recipes: TWO.recipes })} editable busy threadId="t1" onEdited={vi.fn()} />,
+      <PlanCard plan={edited({ recipes: TWO.recipes })} editable busy threadId="t1" replyId="r1" onEdited={vi.fn()} />,
     );
     expect(screen.getByRole("button", { name: "Remove 牛肉汤" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "+ Add a dish" })).toBeDisabled();
@@ -1072,6 +1075,7 @@ describe("PlanCard manual edits", () => {
         })}
         editable
         threadId="t1"
+        replyId="r1"
         onEdited={vi.fn()}
       />,
     );
@@ -1080,7 +1084,7 @@ describe("PlanCard manual edits", () => {
   });
 
   it("renders a model card without edit fields as a plain card", () => {
-    renderWithProviders(<PlanCard plan={TWO} editable threadId="t1" onEdited={vi.fn()} />);
+    renderWithProviders(<PlanCard plan={TWO} editable threadId="t1" replyId="r1" onEdited={vi.fn()} />);
     expect(screen.queryByText("Edited by hand")).toBeNull();
     expect(screen.queryByRole("button", { name: "Restore the model's plan" })).toBeNull();
     expect(screen.queryByText(/Sending another message plans again/)).toBeNull();
@@ -1094,7 +1098,7 @@ describe("PlanCard manual edits", () => {
     const onRefused = vi.fn();
     renderWithProviders(<Editable initial={TWO} onRefused={onRefused} />);
     await userEvent.click(screen.getByRole("button", { name: "Remove 牛肉汤" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/still running or stopped with an error/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/This conversation is busy/);
     expect(onRefused).toHaveBeenCalledTimes(1);
     expect(screen.getByText("牛肉汤")).toBeInTheDocument();
   });
@@ -1114,6 +1118,7 @@ describe("PlanCard manual edits", () => {
           })}
           editable
           threadId="t1"
+          replyId="r1"
           onEdited={vi.fn()}
         />
       </NextIntlClientProvider>,
@@ -1152,6 +1157,7 @@ describe("PlanCard manual edits", () => {
         })}
         editable
         threadId="t1"
+        replyId="r1"
         onEdited={vi.fn()}
       />,
     );
@@ -1166,6 +1172,7 @@ describe("PlanCard manual edits", () => {
         plan={plan({ headcount: 3, servings_notes: [{ recipe_id: 1, servings: 2, headcount: 3 }] })}
         editable
         threadId="t1"
+        replyId="r1"
         onEdited={vi.fn()}
       />,
     );
@@ -1193,6 +1200,7 @@ describe("PlanCard manual edits", () => {
     expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({
       recipe_id: 2,
       confirm: [beef, other],
+      reply_id: "r1",
       locale: "en",
     });
   });
@@ -1223,7 +1231,7 @@ describe("PlanCard manual edits", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Confirm it contains none" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save allergens" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/keep`)).toHaveLength(2));
-    expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({ recipe_id: 2, confirm: [], locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({ recipe_id: 2, confirm: [], reply_id: "r1", locale: "en" });
     await waitFor(() => expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull());
   });
 });

@@ -780,9 +780,66 @@ describe("ChatPage", () => {
     expect(reads).toBe(2);
   });
 
+  it("a stale card reloads the thread", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t5");
+    let reads = 0;
+    const newer = [
+      ...twoPlans.items,
+      { type: "user", text: "again" },
+      { type: "assistant", id: "a3", text: "Third plan.", plan: plan() },
+    ];
+    setup({
+      "GET /api/chat/threads/t5": () => {
+        reads += 1;
+        return { ...twoPlans, items: reads === 1 ? twoPlans.items : newer, editable: true };
+      },
+      "POST /api/chat/threads/t5/plan/remove": () => reply(409, { code: "stale_card", suggest_paste: false }),
+    });
+    await screen.findByText("Second plan.");
+    await userEvent.click(screen.getByRole("button", { name: "Remove 葱花蛋" }));
+    expect(await screen.findByText("Third plan.")).toBeInTheDocument();
+    expect(reads).toBe(2);
+    expect(callsTo(calls, "POST", "/api/chat/threads/t5/plan/remove")[0].body).toMatchObject({ reply_id: "a2" });
+    expect(await screen.findByText(en.errors.stale_card)).toBeInTheDocument();
+  });
+
+  it("a busy stream error is shown", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () => stream(frame("error", { code: "thread_busy" }), DONE),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.thread_busy)).toBeInTheDocument();
+  });
+
+  it("a message turned away as busy leaves the newest card editable", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t5");
+    setup({
+      "GET /api/chat/threads/t5": () => ({ ...twoPlans, editable: true }),
+      "POST /api/chat/threads/t5/messages": () => stream(frame("error", { code: "thread_busy" }), DONE),
+    });
+    await screen.findByText("Second plan.");
+    await send("turned away");
+    expect(await screen.findByText(en.errors.thread_busy)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Remove 葱花蛋" })).toBeEnabled();
+    expect(screen.queryByText("turned away")).toBeNull();
+  });
+
+  it("names the reply id of a streamed card in its edits", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () => stream(frame("plan", { ...plan(), reply_id: "a9" }), DONE),
+      "POST /api/chat/threads/t1/plan/remove": () => reply(409, { code: "stale_card", suggest_paste: false }),
+      "GET /api/chat/threads/t1": () => ({ items: [], pending: null, editable: false }),
+    });
+    await send("dinner");
+    await userEvent.click(await screen.findByRole("button", { name: "Remove 葱花蛋" }));
+    await waitFor(() =>
+      expect(callsTo(calls, "POST", "/api/chat/threads/t1/plan/remove")[0].body).toMatchObject({ reply_id: "a9" }),
+    );
+  });
+
   it("allows edits after a run ends with a plan", async () => {
     setup({
-      "POST /api/chat/threads/t1/messages": () => stream(frame("plan", plan()), DONE),
+      "POST /api/chat/threads/t1/messages": () => stream(frame("plan", { ...plan(), reply_id: "a1" }), DONE),
     });
     await send("dinner");
     expect(await screen.findByRole("button", { name: "Remove 葱花蛋" })).toBeEnabled();

@@ -25,10 +25,12 @@ type Props = {
   /** The newest card of a thread that takes edits: shows the edit controls (plan 3a). */
   editable?: boolean;
   threadId?: string | null;
+  /** The reply's id: the card the edits are made on. */
+  replyId?: string | null;
   /** Gets the card an edit returned. */
   onEdited?: (plan: ChatPlan) => void;
   /** An edit was refused because the thread is busy. */
-  onEditRefused?: () => void;
+  onEditRefused?: (code: string) => void;
   /** Hears when an edit request starts (true) and ends (false). */
   onEditing?: (saving: boolean) => void;
 };
@@ -356,6 +358,7 @@ export function PlanCard({
   actionable = true,
   editable = false,
   threadId = null,
+  replyId = null,
   onEdited,
   onEditRefused,
   onEditing,
@@ -365,12 +368,13 @@ export function PlanCard({
   const errorText = useErrorText();
   const edit = usePlanEdit({
     threadId: threadId ?? "",
+    replyId: replyId ?? "",
     onEdited: (next) => onEdited?.(next),
     onRefused: onEditRefused,
     onEditing,
   });
   // Edit controls show on the newest card of a thread that takes edits; busy disables them.
-  const controls = editable && threadId !== null && onEdited !== undefined;
+  const controls = editable && threadId !== null && replyId !== null && onEdited !== undefined;
   const editDisabled = busy || edit.saving;
   const conflicts = plan.edit?.conflicts ?? [];
   const kept = plan.edit?.kept ?? [];
@@ -440,6 +444,7 @@ export function PlanCard({
     <>
       <AddDish
         threadId={threadId as string}
+        replyId={replyId as string}
         edit={edit}
         disabled={busy}
         planIds={plan.recipes.map((recipe) => recipe.id)}

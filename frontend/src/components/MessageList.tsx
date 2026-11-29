@@ -37,7 +37,7 @@ type Props = {
   /** Gets the card a manual edit of the newest plan returned. */
   onEdited?: (plan: ChatPlan) => void;
   /** A manual edit was refused because the thread is busy. */
-  onEditRefused?: () => void;
+  onEditRefused?: (code: string) => void;
   /** Hears when a manual edit request starts (true) and ends (false). */
   onEditing?: (saving: boolean) => void;
 };
@@ -159,6 +159,7 @@ export function MessageList({
                   onReplan={onReplan}
                   editable={editable && index === newestPlan}
                   threadId={threadId}
+                  replyId={item.id}
                   onEdited={onEdited}
                   onEditRefused={onEditRefused}
                   onEditing={onEditing}

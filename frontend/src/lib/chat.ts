@@ -181,7 +181,7 @@ export type Pending =
 export type ChatEvent =
   | { event: "progress"; data: { step: string } }
   | { event: "message"; data: { role: "assistant"; text: string } }
-  | { event: "plan"; data: ChatPlan }
+  | { event: "plan"; data: ChatPlan & { reply_id: string } }
   | { event: "interrupt"; data: Pending }
   | { event: "error"; data: { code: string } }
   | { event: "token"; data: { text: string } }

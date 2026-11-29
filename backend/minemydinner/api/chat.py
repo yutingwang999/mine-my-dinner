@@ -24,6 +24,7 @@ from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.api.deps import ApiError, get_llm_client
+from minemydinner.api.thread_locks import LOCK_WAIT_SECONDS, acquire_thread, release_thread
 from minemydinner.db import SessionFactory
 from minemydinner.llm.client import AllModelsFailed
 
@@ -210,7 +211,8 @@ def _events_for_update(namespace: tuple, node: str, update: Any) -> Iterator[str
         if message.content:
             yield event("message", {"role": "assistant", "text": message.content})
         if message.id is not None and message.id in reply_plans:
-            yield event("plan", client_card(reply_plans[message.id]))
+            # The reply's id rides with its card: card actions name it (plan 3c spec 5.1).
+            yield event("plan", {**client_card(reply_plans[message.id]), "reply_id": message.id})
 
 
 def _fail_record(runtime: ChatRuntime, config: dict) -> None:
@@ -223,7 +225,23 @@ def _fail_record(runtime: ChatRuntime, config: dict) -> None:
         logger.exception("Finishing the planning record failed")
 
 
-def _stream(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
+def _stream(
+    runtime: ChatRuntime, graph_input: Any, config: dict, thread_id: str
+) -> Iterator[str]:
+    # The thread's lock is held for the whole run, so a card action never lands between two
+    # of its checkpoints. It is released in the finally block, also when the client
+    # disconnects (the lock may be released from another worker thread).
+    if not acquire_thread(thread_id, LOCK_WAIT_SECONDS):
+        yield event("error", {"code": "thread_busy"})
+        yield event("done", {})
+        return
+    try:
+        yield from _run(runtime, graph_input, config)
+    finally:
+        release_thread(thread_id)
+
+
+def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
     # False until the run ends normally or its failure is handled. A client that
     # disconnects closes this generator (GeneratorExit at a yield); the finally block then
     # closes the planning record, and nothing is yielded afterwards.
@@ -276,7 +294,7 @@ def create_thread(runtime: RuntimeDep) -> dict[str, str]:
 def post_message(thread_id: str, body: MessageBody, runtime: RuntimeDep) -> StreamingResponse:
     config, _ = _snapshot(runtime, thread_id)
     graph_input = {"messages": [HumanMessage(body.text)], "locale": body.locale}
-    return _response(_stream(runtime, graph_input, config))
+    return _response(_stream(runtime, graph_input, config, thread_id))
 
 
 @router.post("/threads/{thread_id}/resume")
@@ -297,7 +315,7 @@ def resume(thread_id: str, body: ResumeBody, runtime: RuntimeDep) -> StreamingRe
         value = value.model_dump(mode="json")
     # LangGraph ignores a bare resume of None, so answer by interrupt id (None means skip).
     command = Command(resume={pending[0].id: value}, update={"locale": body.locale})
-    return _response(_stream(runtime, command, config))
+    return _response(_stream(runtime, command, config, thread_id))
 
 
 @router.get("/threads/{thread_id}")
