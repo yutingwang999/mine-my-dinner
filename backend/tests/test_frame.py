@@ -11,7 +11,7 @@ from minemydinner.agent.frame import (
     build_frame,
     lookup_named,
 )
-from minemydinner.agent.revision import DishFacts, max_general_changes
+from minemydinner.agent.change_rules import DishFacts, max_general_changes
 from minemydinner.planning.context import MEAL_KEY
 from minemydinner.planning.validate import Finding, PlanSpec, ValidationResult
 from tests.planningfakes import L, ctx_for, make_recipe, rule, self_diner
@@ -338,14 +338,10 @@ def test_a_wish_without_targets_changes_nothing():
     assert frame.slots == [] and frame.choices == [] and frame.keep == PLAN
 
 
-def test_a_general_wish_choice_is_kept_only_for_an_old_kept_card():
-    # A kept card saved before cards kept their unfinished parts: the picker may replace up
-    # to half of the unlocked dishes for its wish, inside a limit code set.
-    frame = _frame(_change(wish="辣一些"), locked={1}, wish_choice=True)
-    assert frame.choices == [
-        Choice(dish_type=None, candidates=[2, 3, 4, 5], up_to=2, mode="replace")
-    ]
-    assert frame.keep == PLAN and frame.slots == []
+def test_build_frame_has_no_wish_choice():
+    import inspect
+
+    assert "wish_choice" not in inspect.signature(build_frame).parameters
 
 
 def test_a_stated_lower_count_gives_a_drop_choice_of_exactly_the_difference():
@@ -433,12 +429,6 @@ def test_adds_by_type_and_by_name():
     assert frame.placed == [51]
     assert frame.missing == []
     assert frame.keep == PLAN
-
-
-def test_an_add_of_an_unknown_dish_type_is_ignored():
-    frame = _frame(_change(add=[ReadAdd(dish_type="凉菜", count=1)]))
-    assert frame.slots == []
-    assert [item["reason"] for item in frame.ignored] == ["unknown_dish_type"]
 
 
 def test_an_add_with_no_dish_type_adds_slots_of_any_type():
@@ -634,3 +624,40 @@ def test_a_placed_dish_that_uses_the_must_use_ingredient_needs_no_choice():
         "西兰花换成麻婆豆腐",
     )
     assert frame.placed == [60] and frame.choices == []
+
+
+def test_remake_turns_every_unlocked_dish_into_a_replace_slot():
+    frame = _frame(
+        _change(), locked={1}, breaking={4: "diner_rule"}, plan=[1, 2, 3, 4], remake=True
+    )
+    assert sorted(s.replaces for s in frame.slots) == [2, 3, 4]
+    assert all(s.kind == "replace" for s in frame.slots)
+    assert frame.keep == [1]
+
+
+def test_remake_keeps_a_locked_rule_breaker_out():
+    frame = _frame(
+        _change(), locked={1, 2}, breaking={1: "diner_rule"}, plan=[1, 2, 3, 4], remake=True
+    )
+    by_dish = {s.replaces: s for s in frame.slots}
+    assert by_dish[1].reason == "breaks_rule"
+    assert by_dish[3].reason == "asked" and by_dish[4].reason == "asked"
+    assert 2 not in by_dish and frame.keep == [2]
+
+
+def test_remake_with_a_lower_count_drops_replace_slots_first():
+    facts = {**FACTS, 6: DishFacts("紫菜汤", ["紫菜"], "soup")}
+    frame = _frame(
+        _change(counts=ReadCounts(soups=1)),
+        plan=[*PLAN, 6],
+        facts=facts,
+        spec=_spec(soups=1),
+        remake=True,
+    )
+    without = _frame(_change(), plan=[*PLAN, 6], facts=facts, remake=True)
+    assert len(frame.drops) == 1 and frame.drops[0] in (3, 6)
+    assert frame.drops == frame.count_drops
+    # The dropped dish had a remake slot; the slot is gone.
+    assert frame.drops[0] in [s.replaces for s in without.slots]
+    assert frame.drops[0] not in [s.replaces for s in frame.slots]
+    assert len(frame.slots) == len(without.slots) - 1

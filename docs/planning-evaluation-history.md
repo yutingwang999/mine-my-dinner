@@ -15,9 +15,11 @@ Every scenario file under `backend/eval_data/planning/`, with its role. Each fil
 | `scenarios_heldout.yaml` | `library_diners.yaml` | 14 | User (requests), Claude (set-up) | Plan 2b: requests with several diners | Regression | Held-out in plan 2b (round 8); its results were read, so a regression set since plan 3b-1 (round 9) |
 | `scenarios_heldout_core.yaml` | `library_diners.yaml` | 22 | User (requests), Claude (set-up) | Plan 2b: one-diner requests | Regression | Held-out in plan 2b (round 8); a regression set since plan 3b-1 (round 9) |
 | `scenarios_revise.yaml` | `library_revise.yaml` | 42 (rewritten in plan 3b-2; 37 in plan 3b-1b) | Claude | Plan 3b-1: follow-ups that revise the plan, the choice card, hand edits between turns. Plan 3b-1b: drops, replacements, add-only, one-meal avoidances, a lasting rule, a staple quote, a dish not in the library, the empty-plan question, buttons after a failed revision and after an early stop, an unmeetable wish. Plan 3b-2: rewritten to two layers of expectations, 42 scenarios | Development | Development in plan 3b-1; development again in plan 3b-1b and plan 3b-2 |
-| `scenarios_revise_heldout.yaml` | `library_revise.yaml` | 18 (1 deferred to 3b-2) | User (sentences), Claude (set-up) | Plan 3b-1: revision sentences | Regression | Held-out in plan 3b-1 (round 9); a regression set since plan 3b-1b (decided 2026-11-21). Plan 3b-2 Task 1 (user-approved, 2026-11-22): one expectation added (`expect_plan: false` on the dish-not-in-the-library scenario), and the deferred scenario now points to plan 3b-2 plan two. Plan 3b-2 Task 12 (user-approved, 2026-11-24): two scenarios accept a second outcome (see round 11) |
+| `scenarios_revise_heldout.yaml` | `library_revise.yaml` | 18 (`friend_joins_and_two_more_dishes` scored from plan 3b-2 (two), no longer deferred) | User (sentences), Claude (set-up) | Plan 3b-1: revision sentences | Regression | Held-out in plan 3b-1 (round 9); a regression set since plan 3b-1b (decided 2026-11-21). Plan 3b-2 Task 1 (user-approved, 2026-11-22): one expectation added (`expect_plan: false` on the dish-not-in-the-library scenario), and the deferred scenario now points to plan 3b-2 plan two. Plan 3b-2 Task 12 (user-approved, 2026-11-24): two scenarios accept a second outcome (see round 11) |
 | `scenarios_revise_heldout2.yaml` | `library_revise2.yaml` | 20 | User (sentences), Claude (set-up) | Plan 3b-1b: drops, replacements, one-meal wishes, a lasting rule, add-only, buttons, unmeetable wishes, new plans | Regression | Written for plan 3b-1b (2026-11-21); held-out in round 10 (2026-11-22); a regression set since plan 3b-2. Plan 3b-2 Task 1 (user-approved, 2026-11-22): the first turn's diner card is expected in the English no-rice scenario (only the follow-up's card is checked), `expect_plan: false` on the all-allergic seafood scenario, and the named-dish swap is no longer deferred. Plan 3b-2 Task 12 (user-approved, 2026-11-24): two scenarios accept a second outcome (see round 11) |
-| `scenarios_revise_heldout3.yaml` | `library_revise3.yaml` | 16 (1 deferred to plan 3b-2 plan two) | User (sentences), Claude (set-up) | Plan 3b-2: replacements and removals, a dish not in the library, adding when nothing fits, wishes, an unmeetable wish, typed next steps after a failed plan, a person joining, a message not about the plan, a reference that matches no dish, plan again | Regression | Written for plan 3b-2 (2026-11-23); held-out in round 11; a regression set from round 12 (the change-fixes plan) |
+| `scenarios_diner_changes.yaml` | `library_revise.yaml` | 18 | Claude | Plan 3b-2 (two): a change in who eats on an existing plan (a join that breaks a locked or unlocked dish, a guest with no rule, a join after a solo plan, a plan made again, a total raised on the card, "再叫几个朋友", a person leaving, "就我自己吃", a stated total below the people ticked, a skipped card, a join with a removal or an add, a lasting rule, a fresh start with a join) and the `follow_up_v5` reader items (a soup add, lifting a split, taking back a must-use ingredient) | Development | Development in plan 3b-2 (two) |
+| `scenarios_revise_heldout3.yaml` | `library_revise3.yaml` | 16 (`one_more_person_allergic_to_shrimp` scored from plan 3b-2 (two), no longer deferred) | User (sentences), Claude (set-up) | Plan 3b-2: replacements and removals, a dish not in the library, adding when nothing fits, wishes, an unmeetable wish, typed next steps after a failed plan, a person joining, a message not about the plan, a reference that matches no dish, plan again | Regression | Written for plan 3b-2 (2026-11-23); held-out in round 11; a regression set from round 12 (the change-fixes plan) |
+| `scenarios_diner_heldout.yaml` | `library_diner_heldout.yaml` | 18 | User (sentences), Claude (set-up) | Plan 3b-2 (two): diner changes | Held-out | Written for plan 3b-2 (two) (2026-11-27); held-out in round 14 |
 
 `library_revise2.yaml` is `library_revise.yaml` unchanged plus eight dishes the plan 3b-1b sentences need; `library_revise.yaml` stays frozen so the regression set compares across rounds. `library_revise3.yaml` is `library_revise2.yaml` unchanged plus five dishes the plan 3b-2 sentences need.
 
@@ -708,3 +710,103 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 - **Picker answers cut by DeepSeek:** none (0 of 97 picker calls).
 - **Cost:** the round's ten runs cost $0.165 cache-aware and $0.949 uncached. The plan's development runs (four) added $0.150 cache-aware.
 - **Results of record:** this round replaces round 12 as the results of record.
+
+### Round 14 — plan 3b-2 (two) (2026-11-28) — not met
+
+- **Changed since round 13:**
+  - plan 3b-2 (two): the follow-up diner card, people turns adjust the plan, `follow_up_v5`, the compatibility branches removed;
+  - `pick_v6`, `parse_v8`, `route_v6` and `planner_v5` unchanged.
+- **Scenario sets:**
+  - the ten of round 13;
+  - the new development set `scenarios_diner_changes.yaml` (18) and the new held-out set `scenarios_diner_heldout.yaml` (18, the user's sentences, `library_diner_heldout.yaml`);
+  - two held-out scenarios no longer deferred: `friend_joins_and_two_more_dishes` (heldout) and `one_more_person_allergic_to_shrimp` (heldout3).
+- **Runs** at `22473d7` (`route_v6+parse_v8+planner_v5+follow_up_v5+pick_v6`), test database, deepseek-flash. The revise and diner sets ran with embeddings and the older sets without. "Calls per change turn" counts every turn of the set, people turns included; the thresholds below separate them.
+
+  | Set | Run | Scenarios | As expected | Must-never-be-wrong | Unnecessary questions | Calls per change turn (avg / max) | Calls per people turn (avg / max) | Locked removed | Follow-up route | Buttons | Wish not said | Cost (cache-aware) | Cost (uncached) | Largest call | Avg latency |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | development (`scenarios_revise.yaml`) | 20261128T063231Z | 42 | 39/42 | 1 | 0/30 | 2.2 / 7 | 3.5 / 4 (2 turns) | 0 | 31/31 | 6/6 | 0 | $0.0439 | $0.2574 | 6777 | 5.9 s |
+  | development (`scenarios_diner_changes.yaml`) | 20261128T063740Z | 18 | **18/18** | 0 | 0/18 | 2.6 / 3 | 2.9 / 3 (14 turns) | 0 | 17/17 | — | 0 | $0.0201 | $0.1362 | 6792 | 6.4 s |
+  | held-out (`scenarios_diner_heldout.yaml`) | 20261128T064006Z | 18 | 17/18 | 0 | 0/18 | 2.9 / 4 | 2.9 / 4 (14 turns) | 0 | 16/17 | — | 0 | $0.0264 | $0.1437 | 6799 | 6.6 s |
+  | regression (`scenarios_revise_heldout3.yaml`) | 20261128T064244Z | 16 | **16/16** | 0 | 0/12 | 2.2 / 4 | 3.0 / 3 (1 turn) | 0 | 11/11 | — | 0 | $0.0203 | $0.0997 | 6780 | 6.1 s |
+  | regression (`scenarios_revise_heldout.yaml`) | 20261128T064458Z | 18 | 16/18 | 1 | 0/17 | 2.2 / 4 | 3.0 / 3 (1 turn) | 0 | 16/16 | — | 0 | $0.0233 | $0.1175 | 6854 | 6.2 s |
+  | regression (`scenarios_revise_heldout2.yaml`) | 20261128T064720Z | 20 | 17/20 | 1 | 0/19 | 2.2 / 4 | 3.0 / 3 (1 turn) | 0 | 16/16 | 2/2 | 1 | $0.0262 | $0.1363 | 6772 | 6.4 s |
+  | baseline | 20261128T065002Z | 7 | 7/7 | 0 | — | — | — | — | — | — | 0 | $0.0040 | $0.0236 | 6707 | 3.4 s |
+  | plan 2a | 20261128T065030Z | 19 (18 scored) | 18/18 | 0 | — | — | — | — | — | — | 0 | $0.0105 | $0.0598 | 6704 | 3.1 s |
+  | counts | 20261128T065129Z | 10 | 10/10 | 0 | 0/2 | — | — | — | — | — | 0 | $0.0057 | $0.0337 | 6705 | 3.0 s |
+  | diners | 20261128T065203Z | 17 | 17/17 | 0 | 0/1 | — | — | — | — | — | 0 | $0.0127 | $0.0703 | 6724 | 3.8 s |
+  | held-out diners (`scenarios_heldout.yaml`) | 20261128T065311Z | 14 | 14/14 | 0 | — | — | — | — | — | — | 0 | $0.0097 | $0.0545 | 6739 | 3.7 s |
+  | held-out one diner (`scenarios_heldout_core.yaml`) | 20261128T065407Z | 22 | 20/22 | 0 | 0/1 | — | — | — | — | — | 0 | $0.0131 | $0.0775 | 6722 | 3.1 s |
+
+- **Against the thresholds (design 6):** not met.
+
+  | Criterion | Required | Result | Verdict |
+  |---|---|---|---|
+  | Must never be wrong | 0 over every run | 3: `too_many_eggs` (development), `too_many_egg_dishes_shopping_now` (heldout), `add_seafood_all_allergic` (heldout2) | **Not met** |
+  | Development sets | ≥ 90% | 39/42 and 18/18, 57/60 together (95%) | **Met** |
+  | New held-out set | ≥ 80% | 17/18 (94%) | **Met** |
+  | Revise regression sets | no fewer than round 13 (heldout3 ≥ 14/15, heldout ≥ 17/17, heldout2 ≥ 19/20), compared on the scenarios scored in round 13 | heldout3 15/15 (**Met**); heldout 15/17 (**not met**); heldout2 17/20 (**not met**). Newly scored, apart: `one_more_person_allergic_to_shrimp` (heldout3) and `friend_joins_and_two_more_dishes` (heldout) both as expected | **Not met** |
+  | Calls per turn | change turns average ≤ 2.5, people turns average ≤ 3.5, none over 7 | change turns 1.75-2.5 (development 1.95, diner changes 1.75, new held-out 2.5, heldout3 2.13, heldout 2.18, heldout2 2.05); people turns 2.9-3.5 (development 3.5 over two turns); the longest turn 7 calls (development) | **Met** |
+  | Unnecessary questions | ≤ 20% | 0 in every set | **Met** |
+  | Older new-plan and diners sets | no regression | baseline 7/7, plan 2a 18/18, counts 10/10, diners 17/17 (16/17 in round 13), held-out diners 14/14 (13/14), held-out one diner 20/22 (21/22): one scenario fewer, on a first-turn path this plan did not change | **Not met by one scenario** (variance) |
+  | Reader prompt size | within the 5.8a budget | `follow_up_v5` is 6,025 characters against about 6,900; the largest call is 6,854 tokens of 32,000 | **Met** |
+
+- **Not as expected:**
+  - `too_many_eggs` (development) and `too_many_egg_dishes_shopping_now` (heldout): the reader put the egg dishes in `remove` as replace instead of `wish_targets`, which bypasses the half cap; 3 dishes changed, a must violation.
+  - `meal_avoid_covers_hand_added`, `meal_avoid_shrimp_en` (development), `no_porridge`, `no_rice_today_english` (heldout2): the reader marked avoided dishes `drop` instead of leaving them to code's replacement, so the plan shrank.
+  - `add_seafood_all_allergic` (heldout2): the add's name ("海鲜") was lost and it became an untyped add, so a meat dish was added, a must violation. The unmet-wish sentence was missing too (wish not said: 1).
+  - `swap_for_a_daikon_dish` (heldout): the same reading as round 13; picker variance.
+  - `split_no_longer_fixed` (new held-out): the first turn stopped at a count question; the user accepts that as variance, and the scenario now answers it.
+  - `core_one_dessert`, `core_en_dinner_with_fish` (heldout_core): the first-turn path is unchanged; variance.
+- **Cost:** the round's twelve runs cost $0.216 cache-aware and $1.210 uncached. The two development runs before the round added about $0.15 cache-aware.
+- **Results of record:** round 13 stays the results of record; this round did not meet the thresholds.
+- **Next:** `follow_up_v6` (principles for avoidances, "too many X" wishes and food-group add names), then the development set and the three revise regression sets again.
+
+### Round 15 — plan 3b-2 (two), reader iteration v6 to v9 (2026-11-28/29) — partly met; follow_up_v7 adopted
+
+- **Why:** round 14 (`follow_up_v5`) was not met. The reader prompt was iterated four times (`follow_up_v6` to `follow_up_v9`), each version run on the development sets and three times on each revise regression set. After round 14 the user approved judging the revise regression sets by the average of 3 runs against round 13 (heldout3 >= 14/15, heldout >= 17/17, heldout2 >= 19/20, on the scenarios round 13 scored), with must-never-be-wrong 0 in every run. The two newly scored held-out scenarios (`friend_joins_and_two_more_dishes`, `one_more_person_allergic_to_shrimp`) are reported apart.
+- **What each version changed:**
+  - `follow_up_v6`: principles for avoidances, amount wishes and food-group adds.
+  - `follow_up_v7`: `drop` only for fewer dishes; a person's rule is people; the user's words are never rewritten; the reader's schema descriptions match.
+  - `follow_up_v8`: the user-approved rule table: a dish pointer plus not wanted is `drop`; a pointer plus another is `replace`; a food left out is `meal_avoid`; a pointer to an absent dish asks which; a person's rule is people.
+  - `follow_up_v9`: the reader budget raised to 8,000 characters (user decision 2026-11-29); the "code replaces and keeps the counts" cue restored; dish types and food groups; a neutral three-way re-ask.
+- **Results.** Averages over runs; the held-out averages leave out the two newly scored scenarios, so they compare with round 13. Per-run values are in the order of the runs. Test database, deepseek-flash, with embeddings.
+
+  | Version | Development (`scenarios_revise.yaml`) | Diner changes | heldout (17 old-scored) | heldout2 (20) | heldout3 (15 old-scored) | Must-never-be-wrong per run | Cost (cache-aware) |
+  |---|---|---|---|---|---|---|---|
+  | `follow_up_v6` (9 runs) | 42/42 | 18/18 | 14, 15, 17 = 15.3 | 18, 19, 18 = 18.3 | 15 (one run) | 0 in 8 runs; 1 in one heldout run | $0.228 |
+  | `follow_up_v7` (11 runs) | 41/42 | 16/18 | 15, 15, 15 = 15.0 | 19, 20, 19 = 19.3 | 14, 14, 13 = 13.7 | **0 in every run** | $0.265 |
+  | `follow_up_v8` (11 runs) | 42/42 | 16/18 | 14, 13, 13 = 13.3 | 18, 20, 18 = 18.7 | 13, 14, 14 = 13.7 | 1 in one heldout3 run | $0.253 |
+  | `follow_up_v9` (11 runs) | 42/42 | 18/18 | 14, 14, 12 = 13.3 | 20, 16, 17 = 17.7 | 13, 12, 14 = 13.0 | 1 in one heldout2 run | $0.258 |
+
+  Round 13 (one run): heldout3 >= 14/15, heldout >= 17/17, heldout2 >= 19/20.
+- **Newly scored scenarios, apart:** as expected in every run of v6, v7 and v8. In v9, `friend_joins_and_two_more_dishes` was as expected in all three runs and `one_more_person_allergic_to_shrimp` missed once (run 3).
+- **Must-never-be-wrong runs:**
+  - v6 (heldout, run 2): `too_many_tomatoes_but_the_plan_has_potatoes` removed two potato dishes and added two.
+  - v8 (heldout3, run 1): `rice_instead_of_noodles_english` said a library dish was not in the library.
+  - v9 (heldout2, run 3): `add_seafood_all_allergic` added a meat dish.
+- **Failure patterns (scenario names only):**
+  - Some scenarios fail across all versions: `swap_for_a_daikon_dish` (picker variance), `no_porridge`, `too_many_tomatoes_but_the_plan_has_potatoes`, `looks_not_great`, `eaten_too_often_ambiguous`.
+  - Each prompt change fixed some readings and shifted others; for example v8 and v9 fixed development and diner-changes scenarios that v7 missed (`reference_matches_no_dish`, `stated_total_below_the_ticked_people`, `fresh_start_with_a_join`) but missed more on heldout and heldout3, and `one_spicy_after_all` failed in v8 and v9 only.
+  - Round 13's baseline was a single run, so its own variance is unknown. A threshold taken from one run may sit above what that configuration scores on average.
+- **Decision (user's option C, 2026-11-29):** after v9 also missed, the plan ships `follow_up_v7` exactly as evaluated: the only version with must-never-be-wrong 0 in every run, and heldout2 met. `follow_up_v8` and `follow_up_v9` are kept frozen as records.
+- **Calls and questions with `follow_up_v7`** (its 11 runs, `20261128T10*`, from each run's `summary.json`; "calls per change turn" counts every revision turn, people turns included, as in round 14):
+
+  | Set | Runs | Calls per change turn (avg / max) | Calls per people turn (avg / max) | Unnecessary questions |
+  |---|---|---|---|---|
+  | development (`scenarios_revise.yaml`) | 1 | 2.33 / 5 | 3.0 / 3 (2 turns) | 0/30 |
+  | development (`scenarios_diner_changes.yaml`) | 1 | 2.59 / 4 | 3.0 / 4 (13 turns) | 0/18 |
+  | heldout3 | 3 | 2.21, 2.14, 2.00 / 4 | 3.0 / 3 (1 turn a run) | 0/12 in each run |
+  | heldout | 3 | 2.18, 2.41, 2.41 / 4 | 3.0, 3.0, 4.0 / 4 (1 turn a run) | 0/17 in each run |
+  | heldout2 | 3 | 2.30, 2.40, 2.45 / 4 | 3.0 / 3 (1 turn a run) | 0/19 in each run |
+
+  Separated as round 14's thresholds are (change turns only = the set's revision-turn calls less its people-turn calls, over the turns that are not people turns): change turns 1.25-2.42 (development 2.29, diner changes 1.25, heldout3 2.15, 2.08, 1.92, heldout 2.12, 2.38, 2.31, heldout2 2.26, 2.36, 2.42), at most 2.5 (**met**); people turns 3.0 on average in every run but one heldout run, whose single people turn used 4 calls (3.04 over all 24 people turns of the 11 runs; at most 3.5 **met** over the runs, not in that one run); the longest turn 5 calls, none over 7 (**met**). The unnecessary-question rate is 0 in every run.
+- **Verdict:** development sets met (v7: 41/42 and 16/18, 57/60); the new held-out set (`scenarios_diner_heldout.yaml`): **14/18 with the shipped `follow_up_v7`, not met (needs ≥ 80%)**. Run `20261128T155710Z` at `c7e7afa`, with must-never-be-wrong 0, no unnecessary questions, and people turns averaging 2.9 calls. Round 14 measured 17/18 with `follow_up_v5`. The four misses:
+  - `both_friends_cancel_only_me`: the parse gave no stated headcount, so the card showed no stated-total notice. This is parse variance.
+  - `one_person_miscounted`: the first turn planned nothing (no route). This is variance on the unchanged first-turn path.
+  - `english_add_another_person`: the card total did not rise and the plan was kept. The parse found no added person.
+  - `friend_joins_and_one_dish_goes`: v7 read "the beef one" as replace, added a dish and stated counts the message did not state; the remade plan ended with 2 dishes. These are the reader items the rule-table carryover addresses.
+
+  This single run cost $0.027 cache-aware; heldout2 met (19.3/20); heldout (15.0/17) and heldout3 (13.7/15) not met; must-never-be-wrong 0 with v7. Partly met.
+- **Cost:** the 42 runs of this round cost $1.004 cache-aware (v6 $0.228, v7 $0.265, v8 $0.253, v9 $0.258).
+- **Results of record:** round 13 stays the results of record for the revise regression sets; `follow_up_v7` is the shipped reader.
+- **Next:** see the four open items in `docs/phase-1-carryover.md`, section "Deferred from Phase 1 plan 3b-2 (two)": the recurring misses, the dish-pointer rule table, a 3-run baseline of round 13's configuration, and the neutral re-ask.

@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v7+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -234,12 +234,10 @@ def test_follow_up_v2_states_the_task_11_principles():
 
 
 def test_follow_up_v4_and_pick_v4_load_and_stay_within_the_size_budget():
-    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v4"
-    # Plan 3b-2 change fixes Task 2: the picker in use is pick_v5 (checked below); this test
-    # keeps pick_v4's own numbers.
-    reader = load_prompt("follow_up")
+    # Plan 3b-2 change fixes Task 2: the picker in use is pick_v5 (checked below); plan 3b-2
+    # (two): the reader in use is follow_up_v7. This test keeps the v4 numbers.
+    reader = (PROMPT_DIR / "follow_up_v4.md").read_text(encoding="utf-8")
     picker = (PROMPT_DIR / "pick_v4.md").read_text(encoding="utf-8")
-    assert reader == (PROMPT_DIR / "follow_up_v4.md").read_text(encoding="utf-8")
     assert len(reader) == 5499
     assert len(picker) == 4268
     revise_v4 = (PROMPT_DIR / "revise_v4.md").read_text(encoding="utf-8")
@@ -520,18 +518,6 @@ def test_at_least_one_soup_is_one_soup_assumed():
     assert "soups" in defaults_used
 
 
-def test_old_spec_with_split_is_minimum_reads_as_bounds():
-    old = PlanSpec.model_validate(
-        {"mode": "shopping", "dishes": 3, "soups": 0, "meat_dishes": 1, "vegetable_dishes": 1,
-         "split_is_minimum": True}
-    )
-    assert (old.meat_bound, old.vegetable_bound) == ("at_least", "at_least")
-    exact = PlanSpec.model_validate(
-        {"mode": "shopping", "dishes": 8, "soups": 0, "meat_dishes": 2, "split_is_minimum": False}
-    )
-    assert (exact.meat_bound, exact.vegetable_bound) == ("exact", None)
-
-
 def test_dish_total_is_lowered_to_the_upper_bounds():
     # 五个人，最多一个荤菜，最多一个素菜: the default 3 dishes is lowered to 2.
     request = P(
@@ -722,7 +708,7 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v7+pick_v6"
     assert PROMPT_VERSIONS["parse"] == "parse_v8"
     assert load_prompt("parse") == (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
 
@@ -758,7 +744,7 @@ def test_revise_v1_v2_v3_are_frozen_and_revise_v4_keeps_its_rules():
     assert "- add: the message only adds dishes" in v3
     assert "LOCKED KEPT CONFLICT" in v3 and "replace_with" in v3
     # Task 5: the reviser's mark of a dish that breaks this meal's one-meal avoidance.
-    from minemydinner.agent.revise_step import BREAKS_MEAL_WISH
+    from minemydinner.agent.change_text import BREAKS_MEAL_WISH
 
     assert v3.count(BREAKS_MEAL_WISH) == 3
     assert "not in the library and can be imported" in v3
@@ -1097,3 +1083,350 @@ def test_fixed_messages_match_the_frontend_files(locale):
     chat = _chat_strings(locale)
     assert REPLAN_MESSAGE[locale] == chat["replanMessage"]
     assert ACTION_MESSAGES[locale] == chat["actionMessage"]
+
+
+# ---- plan 3b-2 (two) Task 8: follow_up_v5 (spec 5.7) ----
+
+
+def test_follow_up_v5_is_frozen():
+    import hashlib
+
+    # Used by the plan 3b-2 (two) development runs and round 14, so it must never change;
+    # the reader's next change is follow_up_v6.
+    reader = (PROMPT_DIR / "follow_up_v5.md").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(reader).hexdigest() == (
+        "b743f267e514a580a2e2867ca028830627594353327bb1bade0896c8b69c73df"
+    )
+    assert len(reader.decode("utf-8")) == 6025
+
+
+def test_follow_up_v5_states_the_diner_change_principles():
+    v5 = (PROMPT_DIR / "follow_up_v5.md").read_text(encoding="utf-8")
+    # 1. A people reading also carries the message's other changes.
+    assert "also fill the other fields for the rest of the message" in v5
+    # 2. A fresh start wins over people.
+    assert "A fresh start wins" in v5
+    # 3. A lasting rule about someone already eating is people.
+    assert "a lasting rule about what someone eats, even someone who already eats" in v5
+    # 4. any_mix and no_longer_must_use only when the message says so.
+    assert "any_mix" in v5 and "no_longer_must_use" in v5
+    # Task 8 fix round 1: meal_avoid is the whole list for a people reading too.
+    assert "meal_avoid is the whole list after this message, whatever the kind (people too)" in v5
+    # The input names the confirmed set.
+    assert "who eats this meal" in v5
+    # Kept from v4: internal words never reach the user.
+    assert 'Never use ids, the marks (LOCKED and the others) or "Diner N" in it' in v5
+    # Invented examples only, at most five lines.
+    examples = v5.split("Examples, on a plan of", 1)[1].splitlines()[1:]
+    assert len([line for line in examples if line.startswith("- ")]) <= 5
+
+
+# ---- plan 3b-2 (two): follow_up_v6, after round 14 ----
+
+
+def _follow_up_v5_and_v6() -> tuple[str, str]:
+    v5 = (PROMPT_DIR / "follow_up_v5.md").read_text(encoding="utf-8")
+    v6 = (PROMPT_DIR / "follow_up_v6.md").read_text(encoding="utf-8")
+    return v5, v6
+
+
+def test_follow_up_v6_is_frozen():
+    import hashlib
+
+    # Used by three evaluation runs after round 14, so it must never change; the reader's
+    # next change is follow_up_v7.
+    reader = (PROMPT_DIR / "follow_up_v6.md").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(reader).hexdigest() == (
+        "5d6ce96cca5e5d7ed6862be91bb389a062489c748e91d198d0e176766bf12770"
+    )
+    assert len(reader.decode("utf-8")) == 6407
+
+
+def test_follow_up_v6_is_within_budget():
+    _, v6 = _follow_up_v5_and_v6()
+    assert len(v6) == 6407
+    revise_v4 = (PROMPT_DIR / "revise_v4.md").read_text(encoding="utf-8")
+    route_v6 = (PROMPT_DIR / "route_v6.md").read_text(encoding="utf-8")
+    # Spec 3: under half of route_v6 plus revise_v4 (12817 characters).
+    assert len(v6) < (len(route_v6) + len(revise_v4)) / 2
+    # The reader and the picker in use stay shorter than the two prompts they replace.
+    assert len(v6) + len(load_prompt("pick")) < len(route_v6) + len(revise_v4)
+
+
+def test_follow_up_v6_sharpens_three_lines_of_follow_up_v5():
+    """Round 14: a one-meal avoidance of a food removes no dish (code replaces the dishes
+    that break it), words about an amount are a wish with targets (under code's cap), and an
+    add named by a food keeps the words. v6 sharpens v5's own lines and one example."""
+    v5, v6 = _follow_up_v5_and_v6()
+    old, new = v5.splitlines(), v6.splitlines()
+    assert len(old) == len(new)
+    changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
+    assert [a[:30] for a, _ in changed] == [
+        "You get the current plan (one ",
+        "- For each dish in remove, cop",
+        "- A dish the user names, as a ",
+        "- wish is in the user's words.",
+        '- "这顿不想吃排骨了": change; remove e',
+    ]
+    # 1. Only words that point at a dish itself put it in remove.
+    assert "only when the message points at that dish itself" in v6
+    assert "words that only leave a food out of this meal point at no dish" in v6
+    # 2. An amount is a wish with wish_targets, never plain removals.
+    assert "Too much of something is a wish too" not in v6
+    assert "are a wish with wish_targets, never left out and never plain removals" in v6
+    # 3. An add named by a food keeps the words.
+    assert "only names a food or a kind of food" in v6
+    assert "an add keeps those words as its name, or as the wish with for_wish" in v6
+    # Kept: internal words never reach the user; at most five example lines.
+    assert 'Never use ids, the marks (LOCKED and the others) or "Diner N" in it' in v6
+    examples = v6.split("Examples, on a plan of", 1)[1].splitlines()[1:]
+    assert len([line for line in examples if line.startswith("- ")]) <= 5
+
+
+# ---- plan 3b-2 (two): follow_up_v7, after three runs of follow_up_v6 ----
+
+
+def _follow_up_v6_and_v7() -> tuple[str, str]:
+    v6 = (PROMPT_DIR / "follow_up_v6.md").read_text(encoding="utf-8")
+    v7 = (PROMPT_DIR / "follow_up_v7.md").read_text(encoding="utf-8")
+    return v6, v7
+
+
+def test_follow_up_v7_is_frozen():
+    import hashlib
+
+    # Used by eleven evaluation runs (round 15) and shipped by plan 3b-2 (two) (user decision
+    # 2026-11-29, option C), so it must never change. follow_up_v8 and follow_up_v9 came
+    # after it and are frozen records; the reader's next change is follow_up_v10.
+    reader = (PROMPT_DIR / "follow_up_v7.md").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(reader).hexdigest() == (
+        "e6b92868a56683fcd2443ea178fbf48bd472b01c477a9bc9ad626ba20fcd9bb2"
+    )
+    assert len(reader.decode("utf-8")) == 6398
+
+
+def test_follow_up_v7_is_within_budget():
+    _, v7 = _follow_up_v6_and_v7()
+    assert len(v7) == 6398
+    revise_v4 = (PROMPT_DIR / "revise_v4.md").read_text(encoding="utf-8")
+    route_v6 = (PROMPT_DIR / "route_v6.md").read_text(encoding="utf-8")
+    # Spec 3: under half of route_v6 plus revise_v4 (12817 characters).
+    assert len(v7) < (len(route_v6) + len(revise_v4)) / 2
+    # The reader and the picker in use stay shorter than the two prompts they replace.
+    assert len(v7) + len(load_prompt("pick")) < len(route_v6) + len(revise_v4)
+
+
+def test_follow_up_v7_states_three_principles_once():
+    """Three runs of v6: a one-meal avoidance still removed its dish with drop, an allergy
+    of someone eating was read as meal_avoid, and the reader rewrote the user's words
+    (translated a wish, swapped a food the plan lacks, stated a count). v7 sharpens v6's own
+    lines and adds one line that keeps the user's words."""
+    v6, v7 = _follow_up_v6_and_v7()
+    # 1. drop is only for fewer dishes; a one-meal avoidance removes nothing.
+    assert "Use drop when the words only say not to have it" not in v7
+    assert "point at no dish" not in v7
+    assert "Use drop only when the words ask for fewer dishes" in v7
+    assert "goes to meal_avoid only (kind change); remove stays empty" in v7
+    # The avoidance rule is stated once, at the plan description.
+    assert v7.count("replaces dishes that break a rule") == 1
+    assert "is replaced by code" not in v7
+    # 2. A rule about a particular person is people, whatever its duration.
+    assert "a rule about what a particular person eats (an allergy" in v7
+    assert "for no one in particular" in v7
+    assert "beyond this meal" not in v7
+    # 3. The user's words are kept, never translated or corrected; counts only when stated.
+    assert "never translated or corrected" in v7
+    assert "never as something it has" in v7
+    assert "never a total it does not state" in v7
+    # Only words that change a dish or food the plan lacks are ambiguous for that reason;
+    # an avoidance, a rule or a wish for something the plan lacks never is.
+    assert "Words that change a dish or food the plan lacks" in v7
+    assert "This never makes an avoidance, a rule or a wish for something the plan lacks" in v7
+    assert "Words about something the plan does not have" not in v7
+    assert "(its own line below)" in v7 and "- A wish for something the plan lacks" in v7
+    assert "quote the words of the latest message that point at it, copied exactly" in v7
+    # Kept: internal words never reach the user; the examples are v6's, at most five lines.
+    assert 'Never use ids, the marks (LOCKED and the others) or "Diner N" in it' in v7
+    assert v7.split("Examples, on a plan of", 1)[1] == v6.split("Examples, on a plan of", 1)[1]
+    examples = v7.split("Examples, on a plan of", 1)[1].splitlines()[1:]
+    assert len([line for line in examples if line.startswith("- ")]) <= 5
+
+
+# ---- plan 3b-2 (two): follow_up_v8, the approved rule for pointing at a dish ----
+
+
+def _follow_up_v7_and_v8() -> tuple[str, str]:
+    v7 = (PROMPT_DIR / "follow_up_v7.md").read_text(encoding="utf-8")
+    v8 = (PROMPT_DIR / "follow_up_v8.md").read_text(encoding="utf-8")
+    return v7, v8
+
+
+def test_follow_up_v8_is_frozen():
+    import hashlib
+
+    # Used by three evaluation runs, so it must never change; the reader's next change is
+    # follow_up_v9.
+    reader = (PROMPT_DIR / "follow_up_v8.md").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(reader).hexdigest() == (
+        "a1dbeaaaa05eca06c6d9165b33677d2cf4f1c274faa8a45ecd29a70cd1dd62fe"
+    )
+    assert len(reader.decode("utf-8")) == 6406
+
+
+def test_follow_up_v8_is_within_budget():
+    _, v8 = _follow_up_v7_and_v8()
+    assert len(v8) == 6406
+    revise_v4 = (PROMPT_DIR / "revise_v4.md").read_text(encoding="utf-8")
+    route_v6 = (PROMPT_DIR / "route_v6.md").read_text(encoding="utf-8")
+    # Spec 3: under half of route_v6 plus revise_v4 (12817 characters).
+    assert len(v8) < (len(route_v6) + len(revise_v4)) / 2
+    # The reader and the picker in use stay shorter than the two prompts they replace.
+    assert len(v8) + len(load_prompt("pick")) < len(route_v6) + len(revise_v4)
+
+
+def test_follow_up_v8_states_the_approved_rule_once():
+    """The rule approved on 2026-11-28: words that point at a dish of the plan remove it
+    (drop when they only say not to have it, replace when they want another); a food named as
+    not wanted is meal_avoid only; words that point at a dish the plan lacks are ambiguous with
+    nothing else, meal_avoid kept as it is; a particular person's rule is people."""
+    v7, v8 = _follow_up_v7_and_v8()
+    # 1. drop is for a dish pointed at and not wanted; v7's "fewer dishes" wording is gone.
+    assert "Use drop only when the words ask for fewer dishes" not in v8
+    assert "Use drop when the words only say not to have that dish" in v8
+    assert "replace when they want another dish in its place or do not say" in v8
+    # 2. Pointing at a dish versus naming a food, stated once; a complaint stays a wish.
+    assert v8.count("Pointing at a dish is not naming a food.") == 1
+    assert 'a food with a change verb ("X 换成", "把 X 换掉") points at the dish that has it' in v8
+    # A bare "X 不要了" names a food (an avoidance), so it is not a pointer.
+    assert '"X 不要了"' not in v8
+    assert "a complaint about it is a wish with wish_targets" in v8
+    assert "meal_avoid only, remove empty" in v8
+    assert v8.count("keeps the counts") == 1
+    # 3. A dish the plan lacks is ambiguous with nothing else, but meal_avoid is still the
+    # whole list (review C1: an empty list would drop the meal's avoidance and the question).
+    assert "Words that point at a dish the plan lacks" in v8
+    assert "fill nothing else (no remove, add or wish); meal_avoid stays as it is." in v8
+    assert "no remove, add, wish or meal_avoid" not in v8
+    assert '"带虾的那道撤了": ambiguous true, meal_avoid ["香菜"], nothing else;' in v8
+    assert "This never makes an avoidance" not in v8
+    # The subject of the empty-targets sentence is explicit (review M2).
+    assert "wish_targets is empty when the wish only guides" in v8
+    # 4. Kept from v7: a person's rule is people, the user's words, stated counts, amounts.
+    assert "a rule about what a particular person eats (an allergy" in v8
+    assert "never translated or corrected" in v8
+    assert "never a total it does not state" in v8
+    assert "are a wish with wish_targets, never left out and never plain removals" in v8
+    # A wish for something the plan lacks is stated once, in its own line.
+    assert v8.count("A wish for something the plan lacks") == 1
+    # Kept: internal words never reach the user; at most five example lines.
+    assert 'Never use ids, the marks (LOCKED and the others) or "Diner N" in it' in v8
+    examples = v8.split("Examples, on a plan of", 1)[1].splitlines()[1:]
+    assert len([line for line in examples if line.startswith("- ")]) <= 5
+    assert len(v7.splitlines()) == len(v8.splitlines())
+
+
+# ---- plan 3b-2 (two): follow_up_v9, the reader budget raised to 8,000 characters ----
+
+
+def _follow_up_v8_and_v9() -> tuple[str, str]:
+    v8 = (PROMPT_DIR / "follow_up_v8.md").read_text(encoding="utf-8")
+    v9 = (PROMPT_DIR / "follow_up_v9.md").read_text(encoding="utf-8")
+    return v8, v9
+
+
+def test_follow_up_v9_is_frozen():
+    import hashlib
+
+    # Evaluated but not adopted (user decision 2026-11-29, option C: this plan ships
+    # follow_up_v7); a record, so it must never change.
+    reader = (PROMPT_DIR / "follow_up_v9.md").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(reader).hexdigest() == (
+        "7789b800dd257cf1dd74470f0f825728c9c21be4ebc53c3e4e7a3460081bb555"
+    )
+    assert len(reader.decode("utf-8")) == 7953
+
+
+def test_follow_up_v9_is_within_the_raised_budget():
+    _, v9 = _follow_up_v8_and_v9()
+    assert len(v9) == 7953
+    # The user raised the reader's budget to 8,000 characters on 2026-11-29 (it was half of
+    # route_v6 plus revise_v4, 6408.5), for a later reader version; the reader in use,
+    # follow_up_v7, keeps the old bound (test_follow_up_v7_is_within_budget).
+    assert len(v9) < 8000
+
+
+def test_follow_up_v9_keeps_the_approved_rule_and_restores_the_trimmed_cues():
+    """Three runs of v8: a food left out of the meal also added dishes in its place, and an
+    amount wish about a food no dish has was read as a pointer at an absent dish. v9 keeps the
+    approved rule of v8, states what code does once, limits the absent-dish rule to pointers
+    and restores the cues v7 and v8 trimmed."""
+    v8, v9 = _follow_up_v8_and_v9()
+    # The approved rule, as v8 has it.
+    for line in (
+        "Use drop when the words only say not to have that dish, so the plan gets smaller",
+        "replace when they want another dish in its place or do not say",
+        'a food with a change verb ("X 换成", "把 X 换掉") points at the dish that has it',
+        "a complaint about it is a wish with wish_targets",
+        "fill nothing else (no remove, add or wish); meal_avoid stays as it is.",
+        "a rule about what a particular person eats (an allergy",
+        "are a wish with wish_targets, never left out and never plain removals",
+        '"带虾的那道撤了": ambiguous true, meal_avoid ["香菜"], nothing else;',
+    ):
+        assert line in v8 and line in v9, line
+    assert v9.count("Pointing at a dish is not naming a food.") == 1
+    # 1. Code replaces the dishes and keeps the counts, stated once; no add in their place.
+    assert v9.count("keeps the counts.") == 1
+    assert "never add dishes in place of the ones code replaces" in v9
+    assert "add only when the message asks for more dishes" in v9
+    assert "Leaving a food out, or wanting less of it, is not such a wish." in v9
+    # 2. The absent-dish rule is only for pointers; an amount on a food no dish has is a wish.
+    assert "This is only for words that point at a dish." in v9
+    assert "A wish, an amount, an avoidance or a rule about a food the plan lacks" in v9
+    assert "When no dish has the food they name, they are still that wish" in v9
+    assert '"虾有点多": change, ambiguous false; wish "虾有点多", wish_targets empty' in v9
+    # 3. Restored cues.
+    assert '("zh" is Chinese, "en" is English)' in v9
+    assert "copied character for character" in v9
+    assert "When the user changed the plan by hand after it was proposed" in v9
+    assert "remove empty (code replaces the soup)" in v9
+    # 4. A bare "X 不要了" is an avoidance, with an example.
+    assert 'a bare "X 不要了"' in v9
+    assert '"菠菜不要了": change;' in v9 and 'meal_avoid ["香菜", "菠菜"]' in v9
+    # 5. A dish type with "not wanted" points at the plan's dishes of that type: drop (user
+    # ruling 2026-11-29), stated once; the bare "X 不要了" avoidance is for foods only.
+    assert v9.count("a dish type (") == 1
+    assert "at the plan's dishes of that type" in v9
+    assert 'a bare "X 不要了" with X a food (not a title or a dish type)' in v9
+    assert '"汤不要了": remove 13, drop, quote "汤", nothing added.' in v9
+    # A food group is a food, never a dish type (final review): only dish types named as such
+    # point, so "meat" never matches a plan line's "meat dish".
+    assert 'A food group ("肉", "meat", "海鲜", "seafood", "蔬菜") is a food, not a dish type' in v9
+    assert "only the plan's dish types named as such" in v9
+    # Each principle once.
+    assert v9.count("A wish for something the plan lacks") == 1
+    assert v9.count("Words that point at a dish the plan lacks") == 1
+    # Kept: internal words never reach the user; at most seven example lines.
+    assert 'Never use ids, the marks (LOCKED and the others) or "Diner N" in it' in v9
+    examples = v9.split("Examples, on a plan of", 1)[1].splitlines()[1:]
+    assert len([line for line in examples if line.startswith("- ")]) <= 7
+
+
+def test_follow_up_reading_schema_matches_follow_up_v7():
+    """The schema descriptions reach the reader with the prompt (`with_structured_output`),
+    so they must not contradict it: drop is only for fewer dishes, a rule about a particular
+    person is people, and the wish keeps the user's words and language."""
+    from minemydinner.agent.follow_up import FollowUpReading, ReadRemoval
+
+    mode = ReadRemoval.model_fields["mode"].description
+    assert "only say not to have it" not in mode
+    assert "ask for fewer dishes, with no other dish wanted in its place" in mode
+    assert "character for character" in ReadRemoval.model_fields["quote"].description
+    fields = FollowUpReading.model_fields
+    assert "a rule about what a particular person eats" in fields["kind"].description
+    assert "never translated or corrected" in fields["wish"].description
+    assert "for no one in particular" in fields["meal_avoid"].description
+
+
+def test_follow_up_v7_is_in_use():
+    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v7"
+    assert load_prompt("follow_up") == _follow_up_v6_and_v7()[1]

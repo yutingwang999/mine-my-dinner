@@ -737,7 +737,7 @@ def test_counts_text_uses_singular_and_omits_unasked_zeros():
         "detail": {
             "required": {"dishes": 1, "soups": 1, "staples": 0, "desserts": 0, "snacks": 0},
             "present": {"dishes": 2, "soups": 0, "staples": 0, "desserts": 0, "snacks": 0},
-            "minimum": False,
+            "ranges": {"meat_dishes": [0, 1], "vegetable_dishes": [0, 1]},
         },
     }
     assert unmet_for_user(h4, {}, "en") == "The plan has 2 dishes, 0 soups; 1 dish, 1 soup were asked for"
@@ -1017,11 +1017,26 @@ def test_search_tool_filters_and_ranks_with_the_named_ingredients(tmp_path, sess
 
 
 def _h4(required: dict, present: dict, minimum: bool = False) -> dict:
-    """An H4 finding as saved before ranges existed: named sides in `required`."""
+    """An H4 finding for the named sides in `required`; their ranges are worked out as the
+    validator does (`minimum`: both named sides are "at least")."""
+    from minemydinner.planning.composition import ranges_for
+
+    bound = "at_least" if minimum else "exact"
+    ranges = ranges_for(
+        required.get("dishes", 0),
+        required.get("meat_dishes"),
+        bound,
+        required.get("vegetable_dishes"),
+        bound,
+    )
     return {
         "code": "H4",
         "recipe_id": None,
-        "detail": {"required": required, "present": present, "minimum": minimum},
+        "detail": {
+            "required": required,
+            "present": present,
+            "ranges": {side: list(r) for side, r in ranges.items()},
+        },
     }
 
 
@@ -1067,7 +1082,7 @@ def test_exact_vegetable_only_split_implies_the_meat_side():
     )
 
 
-def test_old_minimum_finding_states_the_tightened_ranges():
+def test_minimum_finding_states_the_tightened_ranges():
     from minemydinner.agent.card_text import unmet_for_user
     from minemydinner.agent.graph import _violation_for_model
 
@@ -1167,10 +1182,6 @@ def test_request_summary_split_line():
     assert split(dishes=8, meat_dishes=2) == "2 meat dishes, 6 vegetable dishes"
     assert split(dishes=4, vegetable_dishes=1) == "3 meat dishes, 1 vegetable dish"
     assert split(dishes=8, meat_dishes=2, meat_bound="at_least") == (
-        "at least 2 meat dishes, at most 6 vegetable dishes"
-    )
-    # A spec saved before bounds existed.
-    assert split(dishes=8, meat_dishes=2, split_is_minimum=True) == (
         "at least 2 meat dishes, at most 6 vegetable dishes"
     )
     assert split(dishes=4, meat_dishes=1, vegetable_dishes=3) == "1 meat dish, 3 vegetable dishes"
@@ -1473,10 +1484,10 @@ def test_graph_card_after_style_and_question_gates(tmp_path, session, seeded, ve
     assert out["current_plan"] is not None
 
 
-def test_graph_old_thread_without_labels_plans(tmp_path, session, seeded, veg):
+def test_graph_thread_without_labels_plans(tmp_path, session, seeded, veg):
     me = self_diner(session)
     env = labelled_env(tmp_path, session)
-    # A thread saved before plan 2b: no diner_labels, no settled_diners.
+    # A thread with no label table and no settled set yet.
     env.graph.update_state(
         env.config,
         {
@@ -1695,13 +1706,17 @@ def test_graph_settled_friend_deleted_asks_again(tmp_path, session, seeded, veg)
 
 
 def test_graph_alone_after_a_shared_set_asks_again(tmp_path, session, seeded, veg):
-    # "就我自己吃" changes who eats: the card shows with only the user, and confirming it
-    # replaces the set (decided by the user, 2026-11-18; nothing is cleared silently).
+    # "就我自己吃" changes who eats: the card shows, and confirming it replaces the set
+    # (decided by the user, 2026-11-18; nothing is cleared silently). Plan 3b-2 (two) spec
+    # 5.2: the follow-up card starts from the set, so Alex is still on it; the stated 1 is
+    # below the two people on the card, so it shows only as `stated_total`, and the user
+    # removes Alex.
     env, me, _, _ = plan_with_alex(tmp_path, session, veg)
     out = plan(env, "就我自己吃", parse={"headcount": 1, "dishes": 1, "mode": "shopping"})
     (card,) = out["__interrupt__"]
     assert [(row["diner_id"], row["selected"]) for row in card.value["rows"]] == [(me.id, True)]
-    assert card.value["guests"] == [] and card.value["headcount"] == 1
+    assert [(g["key"], g["name"]) for g in card.value["guests"]] == [("guest:1", "Alex")]
+    assert card.value["headcount"] == 2 and card.value["stated_total"] == 1
     env.model.replies = [final_proposal([veg.id])]
     out = resume(env, {card.id: {"selected": [me.id], "headcount": 1}})
     assert "__interrupt__" not in out and out["current_plan"]["passed"]
@@ -1796,10 +1811,12 @@ def test_graph_friend_only_set_survives_a_follow_up_naming_the_friend(
     assert out["constraints"]["diner_ids"] == [wang.id]
     assert "allergy peanut" in out["planner_opening"]
     # A follow-up that names nobody says nobody else eats: the card asks (decided by the
-    # user, 2026-11-19), preselecting only the user.
+    # user, 2026-11-19). Plan 3b-2 (two) spec 5.2: it starts from the confirmed set, so 小王
+    # stays preselected and the user is not added.
     out = plan(env, "再做个汤", parse=one, locale="zh")
     (card,) = out["__interrupt__"]
-    assert [row["diner_id"] for row in card.value["rows"] if row["selected"]] == [me.id]
+    assert [row["diner_id"] for row in card.value["rows"] if row["selected"]] == [wang.id]
+    assert {row["diner_id"] for row in card.value["rows"]} == {me.id, wang.id}
 
 
 def test_graph_guest_only_set_survives_a_follow_up_naming_the_guest(
@@ -1856,6 +1873,34 @@ def test_graph_plan_again_asks_when_a_settled_friend_was_deleted(tmp_path, sessi
     assert [row["diner_id"] for row in card.value["rows"]] == [me.id]
 
 
+def test_graph_button_card_does_not_use_an_earlier_stated_headcount(
+    tmp_path, session, seeded, veg
+):
+    """A button turn has no parse: when a deleted settled friend shows the card, its total
+    starts from the set's headcount, never a number an earlier message stated
+    (`parsed_headcount` is reset by every new message)."""
+    from minemydinner.agent.request import ACTION_MESSAGES
+
+    me = self_diner(session)
+    wang = add_friend(session, "小王")
+    env = labelled_env(tmp_path, session)
+    (card,) = plan(env, "我们五个人吃", parse={"headcount": 5, "dishes": 1}, locale="zh")[
+        "__interrupt__"
+    ]
+    env.model.replies = [final_proposal([veg.id])]
+    out = resume(env, {card.id: {"selected": [me.id, wang.id], "headcount": 3}})
+    assert out["settled_diners"]["headcount"] == 3
+    assert env.graph.get_state(env.config).values["parsed_headcount"] == 5
+    session.delete(wang)
+    session.flush()
+    out = plan(env, ACTION_MESSAGES["zh"]["switch_to_shopping"], locale="zh")
+    (card,) = out["__interrupt__"]
+    assert card.value["kind"] == "diners"
+    assert card.value["headcount"] != 5
+    assert card.value.get("stated_total") is None
+    assert env.graph.get_state(env.config).values["parsed_headcount"] is None
+
+
 def test_graph_plan_again_skips_the_card_otherwise(tmp_path, session, seeded, veg):
     env, me, wang, first = settle_me_and_wang(tmp_path, session, veg)
     out = plan(env, REPLAN_MESSAGE["zh"], replies=[final_proposal([veg.id])], locale="zh")
@@ -1893,20 +1938,6 @@ def test_graph_edited_total_compares_with_the_stated_headcount(tmp_path, session
     )
     assert "__interrupt__" not in out
     assert out["constraints"]["headcount"] == 3
-
-
-def test_graph_old_set_compares_with_its_confirmed_headcount(tmp_path, session, seeded, veg):
-    env, me, wang, first = settle_me_and_wang(tmp_path, session, veg)
-    old = {k: v for k, v in first["settled_diners"].items() if k != "stated_headcount"}
-    env.graph.update_state(env.config, {"settled_diners": old}, as_node="present_plan")
-    out = plan(
-        env, "换个辣的", parse={"headcount": 2, "dishes": 1, "query": "辣"},
-        replies=[final_proposal([veg.id])], locale="zh",
-    )
-    assert "__interrupt__" not in out
-    assert out["constraints"]["diner_ids"] == [me.id, wang.id]
-    out = plan(env, "三个人吃", parse={"headcount": 3, "dishes": 1}, locale="zh")
-    assert out["__interrupt__"][0].value["kind"] == "diners"
 
 
 def test_graph_solo_card_with_an_added_guest_keeps_the_guest(tmp_path, session, seeded, veg):
@@ -1948,7 +1979,8 @@ def test_graph_alone_without_a_headcount_asks_after_a_shared_set(
 ):
     # The browser-check bug (2026-11-19): "今晚我和朋友吃饭，做三个菜" settled {me, 小王} with
     # no stated number; "就我自己吃" parsed with no headcount, no guest and no one else
-    # mentioned must show the card with only the user preselected.
+    # mentioned must show the card. Plan 3b-2 (two) spec 5.2: the card starts from the
+    # confirmed set, and the user unticks 小王.
     me = self_diner(session)
     wang = add_friend(session, "小王")
     env = labelled_env(tmp_path, session)
@@ -1960,8 +1992,9 @@ def test_graph_alone_without_a_headcount_asks_after_a_shared_set(
     assert out["settled_diners"]["stated_headcount"] is None
     out = plan(env, "就我自己吃", parse={"dishes": 3}, locale="zh")
     (card,) = out["__interrupt__"]
-    assert [row["diner_id"] for row in card.value["rows"]] == [me.id]
-    assert card.value["rows"][0]["selected"] and card.value["guests"] == []
+    rows = [(row["diner_id"], row["selected"]) for row in card.value["rows"]]
+    assert rows == [(me.id, True), (wang.id, True)]
+    assert card.value["guests"] == [] and card.value["headcount"] == 2
     env.model.replies = [final_proposal([veg.id])]
     out = resume(env, {card.id: {"selected": [me.id], "headcount": 1}})
     assert out["constraints"]["diner_ids"] == [me.id]
@@ -2394,7 +2427,6 @@ def test_revise_goes_to_the_change_path(revise_env):
     assert out["messages"][-1].content.startswith("把清炒小白菜换成了干煸豆角。")
     # The follow-up made no route call: the route ran once, for the first meal.
     assert len(model_calls_by_prompt(env, "route")) == 1
-    assert out["previous_request"] == first["request"]
     # The plan was built from the first request; the passed revision is built from this one.
     assert first["plan_request"] == first["request"]
     assert out["plan_request"] == out["request"] and out["request"]["query"] == "辣一些的"
@@ -2463,7 +2495,10 @@ def test_a_new_meal_reading_plans_a_new_meal(revise_env):
     assert [e.get("step") for e in record.events[:2]] == ["read_follow_up", "parse"]
 
 
-def test_a_people_reading_shows_the_diner_card_and_plans_anew(tmp_path, session, seeded, veg):
+def test_a_people_reading_shows_the_diner_card_and_adjusts(tmp_path, session, seeded, veg):
+    """Plan 3b-2 (two) spec 5.1: after the card a people reading adjusts the current plan
+    (here nothing breaks the new rule and nobody joins, so the plan stays), never plans
+    anew."""
     me = self_diner(session)
     env = labelled_env(tmp_path, session)
     out = plan(
@@ -2471,6 +2506,7 @@ def test_a_people_reading_shows_the_diner_card_and_plans_anew(tmp_path, session,
         replies=[final_proposal([veg.id])], locale="zh",
     )
     assert "__interrupt__" not in out and out["current_plan"]["passed"]
+    first = out
     routes = len(model_calls_by_prompt(env, "route"))
     env.model.structured["FollowUpReading"] = [{"kind": "people"}]
     # The parse states nothing about who eats: the reading alone shows the card.
@@ -2485,9 +2521,12 @@ def test_a_people_reading_shows_the_diner_card_and_plans_anew(tmp_path, session,
     planned = len(planner_requests(env))
     out = resume(env, {card.id: {"selected": [me.id], "headcount": 1}})
     assert "__interrupt__" not in out and out["current_plan"]["passed"]
-    assert len(planner_requests(env)) == planned + 1
-    assert "revision" not in out["current_plan"]
-    assert [e.get("step") for e in run_record(env).events[:2]] == ["read_follow_up", "parse"]
+    assert len(planner_requests(env)) == planned
+    assert out["current_plan"] == first["current_plan"]
+    assert run_record(env).request["revision"] == {"from_version": 0}
+    events = run_record(env).events
+    assert [e.get("step") for e in events[:2]] == ["read_follow_up", "parse"]
+    assert events[2]["kind"] == "diner_change"
 
 
 def test_an_other_reading_leaves_the_plan_alone(revise_env):
@@ -2570,57 +2609,6 @@ def test_a_follow_up_after_an_early_stop_is_routed(graph_env, session):
     assert len(model_calls_by_prompt(graph_env, "route")) == 3
 
 
-def test_an_old_revise_turn_paused_on_a_question_is_read_after_the_answer(revise_env):
-    """A thread saved before plan 3b-2 in a revise turn, paused on the contradiction question:
-    after the answer the parse runs as before, then the reader reads the turn (no revise
-    step)."""
-    env = revise_env
-    first = first_meal(env)
-    env.graph.update_state(
-        env.config,
-        {
-            "messages": [HumanMessage("两个菜，三个荤菜")],
-            "intent": "revise",
-            "reading": None,
-            "previous_request": first["request"],
-            "asked_question": False,
-            "button": None,
-            "model_calls": [],
-        },
-        as_node="route_intent",
-    )
-    env.model.structured["ParsedRequest"] = [{"dishes": 2, "meat_dishes": 3}]
-    out = env.graph.invoke(None, env.config)
-    (question,) = out["__interrupt__"]
-    assert question.value["kind"] == "question"
-    cabbage, beans = dish_ids(env, "清炒小白菜", "干煸豆角")
-    env.model.structured["ParsedRequest"] = [{"query": "辣"}]
-    env.model.structured["FollowUpReading"] = [
-        {"kind": "change", "remove": [{"id": cabbage, "mode": "replace", "quote": "白菜"}]}
-    ]
-    env.model.replies = [pick(slots=[(0, beans)])]
-    out = env.graph.invoke(Command(resume="白菜换成辣的"), env.config)
-    assert "__interrupt__" not in out
-    assert beans in ids_of_plan(out["current_plan"]) and len(reader_calls(env)) == 1
-    # The turn keeps the request before its parse, not the parse it already made.
-    assert out["previous_request"] == first["request"]
-
-
-def test_an_old_thread_state_is_read_and_revised(revise_env):
-    """A thread saved before plan 3b-2 (a revision dict without the later fields, a card
-    without its turn's words, no reading) is read and revised without error."""
-    env = revise_env
-    first_meal(env)
-    env.graph.update_state(
-        env.config, {"revision": {"from_version": 0, "message": "旧的", "recipe_ids": []}}
-    )
-    cabbage, beans = dish_ids(env, "清炒小白菜", "干煸豆角")
-    swap = {"kind": "change", "remove": [{"id": cabbage, "mode": "replace", "quote": "白菜"}]}
-    out = read(env, "白菜换掉", swap, replies=[pick(slots=[(0, beans)])])
-    assert "__interrupt__" not in out and out["current_plan"]["passed"]
-    assert len(reader_calls(env)) == 1 and len(picker_calls(env)) == 1
-
-
 def test_the_reader_sees_the_plan_the_diners_and_this_meals_avoidance(
     tmp_path, session, seeded, veg
 ):
@@ -2658,6 +2646,54 @@ def test_the_reader_sees_the_plan_the_diners_and_this_meals_avoidance(
     # A saved nickname never reaches the reader, in the diner lines or the conversation.
     assert "小王" not in text
     assert out["reading"]["meal_avoid"] == ["香菜"]
+
+
+def test_reader_input_lists_the_confirmed_set(tmp_path, session, seeded, veg):
+    """Plan 3b-2 (two) spec 5.7 (6): the reader's Diners: part starts with the confirmed set,
+    by label only: the user, each other diner, each guest for this meal only, the people not
+    named and the headcount. No saved nickname or guest name reaches the reader."""
+    me = self_diner(session)
+    wang = add_friend(session, "小王")
+    rule(session, wang.id, "allergy", allergen="peanut")
+    env = labelled_env(tmp_path, session)
+    parse = {
+        "headcount": 4,
+        "others_mentioned": True,
+        "guests": [{"name": "Alex"}],
+        "dishes": 1,
+        "mode": "shopping",
+    }
+    (card,) = plan(env, "我和小王还有朋友们吃饭", parse=parse, locale="zh")["__interrupt__"]
+    env.model.replies = [final_proposal([veg.id])]
+    answer = {"selected": [me.id, wang.id], "guests": [{"name": "Alex"}], "headcount": 4}
+    out = resume(env, {card.id: answer})
+    assert "__interrupt__" not in out and out["current_plan"]["passed"]
+    env.model.structured["FollowUpReading"] = [{"kind": "other"}]
+    plan(env, "谢谢", locale="zh")
+    (sent,) = model_calls_by_prompt(env, "follow_up")
+    text = sent[1].content
+    expected = (
+        "Diners:\n- Diner 1 (the user)\n- Diner 2\n- Diner 3, guest for this meal only\n"
+        "- 1 more person, not named\n- Headcount: 4\n"
+    )
+    assert expected in text
+    # The rule lines follow the set.
+    assert text.index(expected) < text.index("Diner 2: allergy peanut")
+    assert "小王" not in text and "Alex" not in text
+
+
+def test_reader_input_without_a_confirmed_set_lists_the_plans_diners(revise_env):
+    """A solo plan showed no card: the reader still sees who eats, from the plan's own facts
+    (`settled_from_plan`)."""
+    env = revise_env
+    first = first_meal(env)
+    assert first.get("settled_diners") is None
+    read(env, "谢谢", {"kind": "other"})
+    (sent,) = reader_calls(env)
+    text = sent[1].content
+    headcount = first["constraints"]["headcount"]
+    assert "Diners:\n- Diner 1 (the user)\n" in text
+    assert f"- Headcount: {headcount}" in text
 
 
 def test_the_reader_sees_which_dishes_break_this_meals_avoidance(revise_env):
@@ -2698,8 +2734,10 @@ def test_revise_never_asks_the_ask_first_question(revise_env):
     assert out["current_plan"] == current
 
 
-def test_revise_with_a_diner_change_plans(tmp_path, session, seeded, veg):
+def test_revise_with_a_diner_change_adjusts(tmp_path, session, seeded, veg):
     me = self_diner(session)
+    # The added dish is untyped (spec 5.3): a vegetable dish fills it as well as a meat dish.
+    spinach = make_recipe(session, "清炒菠菜", "vegetable dish", [L("菠菜")])
     env = labelled_env(tmp_path, session)
     out = plan(
         env, "今晚吃什么", parse={"dishes": 1, "mode": "shopping"},
@@ -2713,16 +2751,19 @@ def test_revise_with_a_diner_change_plans(tmp_path, session, seeded, veg):
     assert card.value["kind"] == "diners"
     # The turn was read as people: its parse input carried the plan line, and the card shows.
     assert model_calls_by_prompt(env, "parse")[-1][-1].content.startswith(PLAN_NOTE)
-    env.model.replies = [final_proposal([veg.id])]
+    env.model.replies = [pick(slots=[(0, spinach.id)])]
     chosen = {"selected": [me.id], "guests": [{"name": "Alex", "rules": [PEANUT_RULE]}]}
     planned = len(planner_requests(env))
     out = resume(env, {card.id: chosen})
     assert "__interrupt__" not in out and out["current_plan"]["passed"]
-    # Planned from scratch: the planner ran, the reviser never did.
-    assert len(planner_requests(env)) == planned + 1
-    assert "revision" not in out["current_plan"]
-    assert "revision" not in run_record(env).request
+    # Plan 3b-2 (two): adjusted on the change path, the planner never ran. 1 to 2 people
+    # moves the dishes from 1 to 2, so one dish is added.
+    assert len(planner_requests(env)) == planned
+    assert out["current_plan"]["revision"] == {"from_version": 0}
+    assert run_record(env).request["revision"] == {"from_version": 0}
+    assert ids_of_plan(out["current_plan"]) == [veg.id, spinach.id]
     assert out["constraints"]["guest_rules"] == [GUEST_PEANUT]
+    assert out["constraints"]["headcount"] == 2
 
 
 # ---- a revise turn's unstated fields come from the plan's request (dev run 3 of 3b-1b) ----
@@ -2761,11 +2802,12 @@ def test_revise_with_nothing_said_about_who_eats_revises(tmp_path, session, seed
     assert [r["id"] for r in out["current_plan"]["recipes"]] == [spinach.id]
 
 
-def test_revise_with_a_new_friend_rule_plans_anew_with_the_plan_mode(
+def test_revise_with_a_new_friend_rule_adjusts_with_the_plan_mode(
     tmp_path, session, seeded, veg
 ):
-    """A lasting rule in a follow-up shows the card and plans anew (spec 5.4); the new plan
-    keeps the conditions of the plan's request that the parse does not state."""
+    """A rule in a follow-up shows the card, then adjusts the plan (plan 3b-2 (two) spec
+    5.1): the new version keeps the conditions of the plan's request the message does not
+    state, and the planner never runs."""
     env, me, wang, _ = two_for_shopping(tmp_path, session, veg)
     env.model.structured["FollowUpReading"] = [{"kind": "people"}]
     parse = {"dishes": 1, "friend_rules": [{"code": "Diner 2", "allergens": ["peanut"]}]}
@@ -2774,10 +2816,15 @@ def test_revise_with_a_new_friend_rule_plans_anew_with_the_plan_mode(
     assert card.value["kind"] == "diners"
     env.model.replies = [final_proposal([veg.id])]
     chosen = {"selected": [me.id, wang.id], "stated": {wang.id: [PEANUT_RULE]}, "headcount": 2}
+    planned = len(planner_requests(env))
     out = resume(env, {card.id: chosen})
     assert "__interrupt__" not in out and out["current_plan"]["passed"]
+    assert len(planner_requests(env)) == planned
     record = run_record(env)
-    assert "revision" not in record.request
+    assert record.request["revision"] == {"from_version": 0}
+    # The confirmed set changed (a meal-only rule): a new version with the same dish.
+    assert out["current_plan"]["revision"] == {"from_version": 0}
+    assert ids_of_plan(out["current_plan"]) == [veg.id]
     assert record.request["spec"]["mode"] == "shopping"
     assert "mode" not in (record.defaults_used or [])
     assert out["constraints"]["headcount"] == 2
@@ -2785,12 +2832,15 @@ def test_revise_with_a_new_friend_rule_plans_anew_with_the_plan_mode(
 
 def test_revise_saying_only_me_still_shows_the_card(tmp_path, session, seeded, veg):
     """A stated headcount of 1 after a set of two is a change in who eats (decided by the
-    user, 2026-11-19): the card shows, and the new plan keeps the plan's shopping mode."""
+    user, 2026-11-19): the card shows, and the adjusted plan keeps the plan's shopping mode.
+    Plan 3b-2 (two) spec 5.2: the card keeps both people ticked and shows the stated 1 as
+    `stated_total`; the user unticks 小王."""
     env, me, _, _ = two_for_shopping(tmp_path, session, veg)
     env.model.structured["FollowUpReading"] = [{"kind": "people"}]
     out = plan(env, "就我自己吃", parse={"headcount": 1, "dishes": 1}, locale="zh")
     (card,) = out["__interrupt__"]
-    assert card.value["kind"] == "diners" and card.value["headcount"] == 1
+    assert card.value["kind"] == "diners" and card.value["headcount"] == 2
+    assert card.value["stated_total"] == 1
     env.model.replies = [final_proposal([veg.id])]
     out = resume(env, {card.id: {"selected": [me.id], "headcount": 1}})
     assert "__interrupt__" not in out and out["current_plan"]["passed"]
@@ -2930,7 +2980,7 @@ def test_fewer_dishes_after_a_failed_add_shows_the_button_apart(revise_env):
 
 
 def test_over_time_limit_sentence_in_both_languages():
-    from minemydinner.agent.revise_step import over_limit_note
+    from minemydinner.agent.change_text import over_limit_note
 
     dish = [{"id": 1, "title": "Braised ribs", "time_min": 60}]
     assert over_limit_note(dish, 30, "en") == (
@@ -3026,7 +3076,7 @@ def test_button_after_the_empty_plan_question_uses_the_failed_turns_wish(revise_
     """Final review I-1, on the change path: an empty-plan question (no card) between the
     failed change and the button. The button still re-runs the failed turn's unfinished wish,
     with that turn's words kept on its card."""
-    from minemydinner.agent.revise_step import EMPTY_PLAN_QUESTION_ZH
+    from minemydinner.agent.change_text import EMPTY_PLAN_QUESTION_ZH
 
     env = revise_env
     dishes = _failed_seafood_wish(env)
@@ -3042,32 +3092,6 @@ def test_button_after_the_empty_plan_question_uses_the_failed_turns_wish(revise_
     assert empty["messages"][-1].id not in empty["reply_plans"]
     assert empty["change"]["words"] == message
     _press_shopping_on_kept_plan(env, *dishes)
-
-
-@pytest.mark.parametrize("between", [False, True])
-def test_button_on_a_kept_card_saved_before_its_words_were_kept(revise_env, between):
-    """A kept card saved before cards kept their unfinished parts and words: the button
-    re-runs the card's wish as a general wish, with the user's messages before the card's
-    reply as its words."""
-    env = revise_env
-    dishes = _failed_seafood_wish(env)
-    values = env.graph.get_state(env.config).values
-    reply_plans = {
-        key: {k: v for k, v in card.items() if k not in ("wish_words", "unfinished")}
-        for key, card in values["reply_plans"].items()
-    }
-    env.graph.update_state(env.config, {"reply_plans": reply_plans}, as_node="present_plan")
-    if between:
-        say(env, "你好", "other")
-    cabbage, beans, cucumber = dishes
-    env.model.replies = [pick(choices=[(0, [cabbage])], slots=[(0, cucumber)], wish_met=True)]
-    out = press(env, "switch_to_shopping")
-    assert out["intent"] == "revise"
-    [frame] = change_events(env, "frame")
-    assert [c["mode"] for c in frame["frame"]["choices"]] == ["replace"]
-    ids = ids_of_plan(out["current_plan"])
-    assert beans in ids and cucumber in ids and cabbage not in ids
-    assert "the user's earlier message: 想吃点海鲜" in picker_input(env)
 
 
 def test_kept_card_keeps_its_turns_words_for_the_server_only(revise_env):
@@ -3203,26 +3227,24 @@ def test_button_on_a_new_plan_card_plans_from_scratch(revise_env):
     assert out["current_plan"]["passed"]
 
 
-def test_button_on_an_old_card_parses(revise_env):
+def test_button_turn_without_a_card_request_is_unclear(revise_env):
+    """A button pressed when no reply has a card to change answers "unclear": no model call
+    and nothing planned."""
+    from minemydinner.agent.graph import UNCLEAR_REPLY_ZH
+
     env = revise_env
-    stopped = say(env, "今晚吃什么", "plan", parse={"dishes": 2, "mode": "fridge_only"})
-    # A thread saved before cards kept their request.
-    old = {
-        reply_id: {k: v for k, v in card.items() if k != "request"}
-        for reply_id, card in stopped["reply_plans"].items()
-    }
-    env.graph.update_state(env.config, {"reply_plans": old}, as_node="present_plan")
+    say(env, "今晚吃什么", "plan", parse={"dishes": 2, "mode": "fridge_only"})
+    env.graph.update_state(env.config, {"reply_plans": {}}, as_node="present_plan")
     since = len(env.model.sent)
-    out = say(
-        env, "允许购物", "revise",
-        parse={"dishes": 2, "soups": 1, "mode": "shopping"},
-        replies=[final_proposal(dish_ids(env, *MEAL))],
-    )
-    assert "__interrupt__" not in out and out["current_plan"]["passed"]
-    # 3b-1 behaviour: no route call, but the parse relaxes the request.
-    assert route_and_parse_calls(env, since) == ["parse"]
-    assert out["request"]["soups"] == 1
-    assert "button" not in latest_record(env).request
+    runs_before = len(planner_runs(env))
+    out = say(env, "允许购物", "revise")
+    assert out["messages"][-1].content == UNCLEAR_REPLY_ZH
+    assert len(env.model.sent) == since
+    assert len(planner_runs(env)) == runs_before
+
+
+def test_after_parse_never_routes_to_read_paused_turn(revise_env):
+    assert "read_paused_turn" not in revise_env.graph.get_graph().nodes
 
 
 def _hand_add(env: ReviseEnv, recipe_id: int) -> None:
@@ -3411,7 +3433,7 @@ def test_meal_avoid_is_not_a_rule(revise_env):
 
 def test_lasting_rule_still_shows_the_card(revise_env):
     env = revise_env
-    first_meal(env)
+    first = first_meal(env)
     # Plan 3b-2: a lasting rule about someone is read as people, which shows the card.
     env.model.structured["FollowUpReading"] = [{"kind": "people"}]
     out = plan(
@@ -3430,9 +3452,11 @@ def test_lasting_rule_still_shows_the_card(revise_env):
     env.model.replies = [final_proposal(dish_ids(env, "清炒小白菜", "干煸豆角", "紫菜蛋花汤"))]
     out = resume(env, {card.id: None})
     assert "__interrupt__" not in out and out["current_plan"]["passed"]
-    # Planned anew (3b-1 behaviour), not revised.
-    assert len(planner_runs(env)) == planned + 1
-    assert "revision" not in out["current_plan"]
+    # Plan 3b-2 (two): the skipped card keeps who eats and the rule is not saved, so the
+    # turn adjusts nothing: no planner call, the plan stays.
+    assert len(planner_runs(env)) == planned
+    assert out["current_plan"] == first["current_plan"]
+    assert out["change"]["diner_change"]["skipped"] is True
 
 
 def test_meal_avoid_applies_to_a_new_plan(revise_env):
@@ -3812,7 +3836,7 @@ def test_a_new_one_meal_avoidance_replaces_a_locked_dish_and_says_so(revise_env)
 
 
 def test_drop_the_soup_and_add_a_dish_not_in_the_library(revise_env):
-    from minemydinner.agent.revise_step import CHANGE_PARTIAL_ZH
+    from minemydinner.agent.change_text import CHANGE_PARTIAL_ZH
 
     env = revise_env
     first_meal(env)
@@ -3854,7 +3878,7 @@ def test_an_unfilled_replace_keeps_the_dish(revise_env):
 
 
 def test_a_change_that_leaves_no_dish_asks_the_empty_plan_question(revise_env):
-    from minemydinner.agent.revise_step import EMPTY_PLAN_QUESTION_ZH
+    from minemydinner.agent.change_text import EMPTY_PLAN_QUESTION_ZH
 
     env = revise_env
     first = first_meal(env)
@@ -3866,7 +3890,7 @@ def test_a_change_that_leaves_no_dish_asks_the_empty_plan_question(revise_env):
 
 
 def test_an_ambiguous_reading_says_how_it_was_read(revise_env):
-    from minemydinner.agent.revise_step import READING_PREFIX_ZH
+    from minemydinner.agent.change_text import READING_PREFIX_ZH
 
     env = revise_env
     first_meal(env)
@@ -3886,7 +3910,7 @@ def test_an_ambiguous_reading_says_how_it_was_read(revise_env):
 
 
 def test_an_ambiguous_reference_that_matches_no_dish_asks_which(revise_env):
-    from minemydinner.agent.revise_step import READING_PREFIX_ZH, WHICH_DISH_ZH
+    from minemydinner.agent.change_text import READING_PREFIX_ZH, WHICH_DISH_ZH
 
     env = revise_env
     first = first_meal(env)
@@ -3898,7 +3922,7 @@ def test_an_ambiguous_reference_that_matches_no_dish_asks_which(revise_env):
 
 
 def test_an_unmet_wish_is_said(revise_env):
-    from minemydinner.agent.revise_step import WISH_UNMET
+    from minemydinner.agent.change_text import WISH_UNMET
 
     # Task 11 fix 1 (user decision): a slot made only for the wish is never filled with a
     # dish that does not meet it. The picker's dish is not placed, the target stays, and the
@@ -4187,8 +4211,7 @@ def test_an_earlier_wish_is_never_reported_unmet_on_a_named_change(revise_env):
 
 
 def test_a_new_kept_card_with_nothing_unfinished_never_re_runs_an_old_wish(revise_env):
-    """Fix round 1: only a kept card saved before cards kept their unfinished parts falls
-    back to its request's wish; a new one with nothing unfinished re-runs nothing."""
+    """A kept card with nothing unfinished re-runs nothing, whatever wish its request holds."""
     env = revise_env
     first = first_meal(env, parse={"dishes": 2, "soups": 1, "mode": "shopping", "query": "辣的"})
     out = read(env, "嗯，就这样吧", {"kind": "change"})
@@ -4397,6 +4420,153 @@ def test_a_partial_change_says_an_unused_must_use_ingredient_once(revise_env):
     assert out["request"]["must_use"] == ["猪肉"]
 
 
+def test_a_reading_takes_back_the_only_must_use_ingredient(revise_env):
+    """Plan 3b-2 (two) spec 5.7 (5): no_longer_must_use empties the list, which states
+    nothing to `revision_spec`; the change path sets it, so the new version no longer
+    requires the name."""
+    env = revise_env
+    first_meal(env, parse={"dishes": 2, "soups": 1, "mode": "shopping", "must_use": ["牛肉"]})
+    out = read(
+        env, "牛肉那个要求去掉吧", {"kind": "change", "conditions": {"no_longer_must_use": ["牛肉"]}}
+    )
+    assert "__interrupt__" not in out
+    assert out["request"]["must_use"] == []
+    assert out["current_plan"]["spec"]["must_use"] == []
+    assert ids_of_plan(out["current_plan"]) == list(dish_ids(env, *MEAL))
+    assert picker_calls(env) == []
+
+
+def test_a_reading_with_any_mix_clears_the_split_and_keeps_the_total(revise_env):
+    """Plan 3b-2 (two) spec 5.7 (4): any_mix gives the request the relax_split button gives:
+    the sides cleared, the total kept. No dish changes and no picker call is made."""
+    env = revise_env
+    parse = {"dishes": 2, "meat_dishes": 1, "vegetable_dishes": 1, "soups": 1, "mode": "shopping"}
+    first = first_meal(env, parse=parse)
+    out = read(env, "荤的素的怎么配都可以", {"kind": "change", "conditions": {"any_mix": True}})
+    assert "__interrupt__" not in out
+    request = out["request"]
+    assert request["meat_dishes"] is None and request["vegetable_dishes"] is None
+    assert request["meat_bound"] is None and request["vegetable_bound"] is None
+    assert request["dishes"] == 2 and request["counts_stated_now"] is True
+    # No dish changes, yet the lifted split is a change of conditions: a new version.
+    plan = out["current_plan"]
+    assert ids_of_plan(plan) == ids_of_plan(first["current_plan"])
+    assert plan["revision"] == {"from_version": 0}
+    assert plan["spec"]["meat_dishes"] is None and plan["spec"]["vegetable_dishes"] is None
+    assert picker_calls(env) == []
+
+
+def test_any_mix_message_alone_lifts_the_split_on_a_new_version(revise_env):
+    """A typed "any mix" that changes no dish still lifts the split: the same dishes make a
+    new version whose spec has no split and keeps the total."""
+    env = revise_env
+    titles = ("土豆炖牛肉", "清炒小白菜", "干煸豆角")
+    parse = {
+        "dishes": 3, "meat_dishes": 1, "vegetable_dishes": 2, "mode": "shopping",
+        "meat_bound": "exact", "vegetable_bound": "exact", "counts_stated_now": True,
+    }
+    first = first_meal(env, titles, parse=parse)
+    spec = first["current_plan"]["spec"]
+    assert spec["meat_dishes"] == 1 and spec["vegetable_dishes"] == 2
+    out = read(env, "荤的素的怎么配都可以", {"kind": "change", "conditions": {"any_mix": True}})
+    assert "__interrupt__" not in out
+    plan = out["current_plan"]
+    assert len(out["plan_versions"]) == 2 and plan["revision"] == {"from_version": 0}
+    assert plan["spec"]["meat_dishes"] is None and plan["spec"]["vegetable_dishes"] is None
+    assert plan["spec"]["dishes"] == 3
+    assert ids_of_plan(plan) == ids_of_plan(first["current_plan"])
+    request = out["plan_request"]
+    assert request["meat_dishes"] is None and request["vegetable_dishes"] is None
+    assert picker_calls(env) == []
+    assert "按新的要求更新" in out["messages"][-1].content
+
+
+def test_any_mix_message_on_a_short_plan_adds_a_dish(revise_env):
+    """Task 8 fix rounds 1 and 2: a typed "any mix" with no add and no stated count binds the
+    total the relax_split button would bind (`any_mix_request`). The plan's request stated its
+    counts on its turn, so its total stands: a plan short of it (two meat dishes asked, one
+    removed by hand) gets a dish of either kind."""
+    env = revise_env
+    parse = {
+        "dishes": 3, "meat_dishes": 2, "vegetable_dishes": 1, "mode": "shopping",
+        "counts_stated_now": True,
+    }
+    first_meal(env, THREE, parse=parse)
+    beef, cabbage, pork = dish_ids(env, *THREE)
+    [beans] = dish_ids(env, "干煸豆角")
+    _hand_remove(env, pork)
+    out = read(
+        env, "荤的素的怎么配都可以", {"kind": "change", "conditions": {"any_mix": True}},
+        replies=[pick(slots=[(0, beans)])],
+    )
+    assert "__interrupt__" not in out
+    plan = out["current_plan"]
+    assert ids_of_plan(plan) == [beef, cabbage, beans]
+    assert plan["spec"]["dishes"] == 3
+    assert plan["spec"]["meat_dishes"] is None and plan["spec"]["vegetable_dishes"] is None
+    assert len(picker_calls(env)) == 1
+
+
+def test_any_mix_message_after_a_failed_meat_add_adds_the_dish(revise_env):
+    """Task 8 fix round 2: "one more meat dish" that no meat dish fills leaves the add on the
+    card (`unfinished`); a typed "any mix" next binds the plan shown plus that add, as the
+    relax_split button does, so one dish of either kind comes in. The result is the button's
+    (`test_a_side_count_add_nothing_fills_offers_relax_split_which_adds_any_dish`)."""
+    env = revise_env
+    first_meal(env)
+    beef, cabbage, soup = dish_ids(env, *MEAL)
+    [beans] = dish_ids(env, "干煸豆角")
+    reading = {"kind": "change", "add": [{"dish_type": "meat dish", "count": 1}]}
+    out = read(env, "再来一个荤菜", reading, replies=[pick(slots=[(0, None)])])
+    card = out["reply_plans"][out["messages"][-1].id]
+    assert card["plan_kept"] is True and card["unfinished"]
+    out = read(
+        env, "荤的素的怎么配都可以", {"kind": "change", "conditions": {"any_mix": True}},
+        replies=[pick(slots=[(0, beans)])],
+    )
+    assert "__interrupt__" not in out
+    spec = latest_record(env).request["spec"]
+    assert spec["dishes"] == 3
+    assert spec["meat_dishes"] is None and spec["vegetable_dishes"] is None
+    assert ids_of_plan(out["current_plan"]) == [beef, cabbage, soup, beans]
+    assert out["current_plan"]["passed"]
+
+
+def test_any_mix_message_on_a_hand_shrunk_plan_keeps_its_size(revise_env):
+    """Task 8 fix round 2: the plan's request stated no counts on its turn, so "any mix"
+    counts from the plan shown, as the button rebases an unstated request (`on_plan_counts`):
+    a dish the user removed by hand is not added back."""
+    env = revise_env
+    parse = {"dishes": 3, "meat_dishes": 2, "vegetable_dishes": 1, "mode": "shopping"}
+    first_meal(env, THREE, parse=parse)
+    beef, cabbage, pork = dish_ids(env, *THREE)
+    _hand_remove(env, pork)
+    out = read(env, "荤的素的怎么配都可以", {"kind": "change", "conditions": {"any_mix": True}})
+    assert "__interrupt__" not in out
+    assert ids_of_plan(out["current_plan"]) == [beef, cabbage]
+    assert out["request"]["dishes"] == 2
+    assert picker_calls(env) == []
+
+
+def test_any_mix_with_an_add_follows_the_add(revise_env):
+    """With an add, the message's own counts decide: one dish is added and none dropped."""
+    env = revise_env
+    parse = {"dishes": 3, "meat_dishes": 2, "vegetable_dishes": 1, "mode": "shopping"}
+    first_meal(env, THREE, parse=parse)
+    [beans] = dish_ids(env, "干煸豆角")
+    reading = {
+        "kind": "change",
+        "add": [{"dish_type": None, "count": 1}],
+        "conditions": {"any_mix": True},
+    }
+    out = read(env, "再加一道，荤素都行", reading, replies=[pick(slots=[(0, beans)])])
+    assert "__interrupt__" not in out
+    plan = out["current_plan"]
+    assert ids_of_plan(plan) == [*dish_ids(env, *THREE), beans]
+    assert out["request"]["meat_dishes"] is None and out["request"]["vegetable_dishes"] is None
+    assert len(picker_calls(env)) == 1
+
+
 # ---- plan 3b-2 Task 10b: code checks, it does not interpret (spec 5.4 amendment) ----
 
 
@@ -4417,7 +4587,7 @@ def test_a_meat_dish_breaking_a_no_meat_avoidance_may_take_a_vegetable_dish(revi
 
 
 def test_a_wish_that_touches_no_dish_changes_nothing_and_says_so(revise_env):
-    from minemydinner.agent.revise_step import WISH_MATCHED_NOTHING_ZH
+    from minemydinner.agent.change_text import WISH_MATCHED_NOTHING_ZH
 
     env = revise_env
     first = first_meal(env)
@@ -4550,7 +4720,7 @@ def test_a_named_slot_emptied_by_codes_fallback_is_never_said_not_in_the_library
 
 
 def test_a_wish_whose_targets_are_all_locked_says_they_stay(revise_env):
-    from minemydinner.agent.revise_step import WISH_MATCHED_NOTHING_ZH, WISH_TARGETS_LOCKED_ZH
+    from minemydinner.agent.change_text import WISH_MATCHED_NOTHING_ZH, WISH_TARGETS_LOCKED_ZH
 
     env = revise_env
     first_meal(env)
@@ -4578,7 +4748,7 @@ def _four_unlocked(env: ReviseEnv) -> list[int]:
 def test_capped_wish_targets_are_said(revise_env):
     """Plan 3b-2 change fixes, fix 6: wish targets over the cap (half of the unlocked dishes)
     stay, and the reply says so with one fixed sentence."""
-    from minemydinner.agent.revise_step import wish_targets_capped
+    from minemydinner.agent.change_text import wish_targets_capped
 
     env = revise_env
     targets = _four_unlocked(env)
@@ -4600,7 +4770,7 @@ def test_capped_wish_targets_are_said(revise_env):
 def test_capped_and_locked_and_unmet_wish_sentences_together(revise_env):
     """Fix 6 with M4: one locked target and four unlocked ones, the wish not met: the capped
     sentence once, no "every target locked" sentence, and the unmet-wish sentence."""
-    from minemydinner.agent.revise_step import (
+    from minemydinner.agent.change_text import (
         WISH_TARGETS_LOCKED_ZH,
         change_wish_unmet,
         wish_targets_capped,
@@ -4619,7 +4789,8 @@ def test_capped_and_locked_and_unmet_wish_sentences_together(revise_env):
     assert frame["frame"]["locked_wish_targets"] == [beans]
     assert frame["frame"]["capped_wish_targets"] == unlocked[2:]
     reply = out["messages"][-1].content
-    assert reply.count(wish_targets_capped("zh")) == 1
+    # The plan stays, so the capped sentence is not said (spec 5.6).
+    assert wish_targets_capped("zh") not in reply
     assert WISH_TARGETS_LOCKED_ZH.format(wish="辣一些") not in reply
     assert change_wish_unmet("辣一些", "zh") in reply
 
@@ -5039,48 +5210,6 @@ def test_the_outcome_record_names_no_dish_the_final_check_removed(revise_env, mo
     )
 
 
-def test_an_older_paused_thread_keeps_the_parse_event_and_stays_within_seven_calls(revise_env):
-    """Final review M1: the reader's events are added to the parse event an older paused
-    thread already holds, and the picker's budget counts that call."""
-    env = revise_env
-    first = first_meal(env)
-    env.graph.update_state(
-        env.config,
-        {
-            "messages": [HumanMessage("两个菜，三个荤菜")],
-            "intent": "revise",
-            "reading": None,
-            "previous_request": first["request"],
-            "asked_question": False,
-            "button": None,
-            # The route call a real older thread holds before its first parse.
-            "model_calls": [{"kind": "model_call", "step": "route"}],
-        },
-        as_node="route_intent",
-    )
-    env.model.structured["ParsedRequest"] = [{"dishes": 2, "meat_dishes": 3}]
-    out = env.graph.invoke(None, env.config)
-    assert out["__interrupt__"][0].value["kind"] == "question"
-    cabbage, _ = dish_ids(env, "清炒小白菜", "干煸豆角")
-    env.model.structured["ParsedRequest"] = [{"query": "辣"}]
-    env.model.structured["FollowUpReading"] = [
-        {
-            "kind": "change",
-            "wish": "辣一些的",
-            "wish_targets": [cabbage],
-        }
-    ]
-    env.model.replies = [AIMessage(content="")] * 12
-    env.graph.invoke(Command(resume="白菜换成辣的"), env.config)
-    steps = [e["step"] for e in latest_record(env).events if e.get("kind") == "model_call"]
-    assert "parse" in steps and "read_follow_up" in steps
-    assert len(steps) <= 7
-    # The thread carries route + parse + parse (earlier_calls = 3), so the picker's budget is
-    # 6 - 3 = 3: one call, and no re-ask or second attempt, because a whole attempt (3 calls)
-    # no longer fits. Without the subtraction the empty replies would be asked again.
-    assert len(picker_calls(env)) == 1
-
-
 @pytest.mark.parametrize(
     "locale, text, said, not_said",
     [
@@ -5432,7 +5561,7 @@ def test_a_reader_reask_takes_one_call_from_the_pickers_budget(revise_env):
 def test_not_done_sentences_in_both_languages():
     """Task 11 fix 3: an item left unfilled because the picker gave no usable answer says it
     could not be done this time, never that nothing fits."""
-    from minemydinner.agent.revise_step import unfinished_sentence
+    from minemydinner.agent.change_text import unfinished_sentence
 
     def say(locale, **item):
         base = {"kind": "unfilled", "recipe_id": None, "dish_type": "", "title": None,
@@ -5539,3 +5668,543 @@ def test_picker_shortlist_main_is_empty_for_a_recipe_without_required_lines(revi
 def test_planner_shortlist_has_no_main_field(graph_env, veg, meat):
     out = plan(graph_env, "two dishes", parse={"dishes": 2}, replies=[final_proposal([veg.id, meat.id])])
     assert '"main"' not in out["planner_opening"]
+
+
+# ---- plan 3b-2 (two) Task 6: a people turn adjusts the current plan (spec 5.1, 5.4, 5.5) ----
+
+
+def meal_for(env, headcount: int, titles, counts: dict) -> dict:
+    """A meal for `headcount` people with the dishes `titles`. For two or more the diner card
+    shows and confirms the user and unnamed others."""
+    me = self_diner(env.session)
+    ids = dish_ids(env, *titles)
+    parse = {"headcount": headcount, "mode": "shopping", **counts}
+    out = say(env, "今晚吃什么", "plan", parse=parse, replies=[final_proposal(ids)])
+    if headcount > 1:
+        (card,) = out["__interrupt__"]
+        out = resume(env, {card.id: {"selected": [me.id], "headcount": headcount}})
+    assert "__interrupt__" not in out and out["current_plan"]["passed"]
+    assert ids_of_plan(out["current_plan"]) == ids
+    return out
+
+
+def people_turn(env, text: str, answer, reading=None, parse=None, replies=None):
+    """A follow-up read as people: the diner card shows and is answered with `answer` (None
+    skips it). Returns the card and the turn's result."""
+    out = read(env, text, reading or {"kind": "people"}, parse=parse or {}, replies=replies)
+    (card,) = out["__interrupt__"]
+    assert card.value["kind"] == "diners"
+    return card, resume(env, {card.id: answer})
+
+
+def dish_types_of(plan: dict) -> list[str]:
+    return [r["dish_type"] for r in plan["recipes"]]
+
+
+def test_people_turn_keeps_the_meals_avoidance(revise_env):
+    """Task 8 fix round 1: a people reading fills meal_avoid as the whole list, as a change
+    does (follow_up_v5); a reading that repeats the meal's avoidance keeps it in the
+    constraints, the plan's request and the new version."""
+    env = revise_env
+    me = self_diner(env.session)
+    meal_for(env, 2, ("土豆炖牛肉", "清炒小白菜"), {"dishes": 2, "meal_avoid": ["香菜"]})
+    values = env.graph.get_state(env.config).values
+    assert values["plan_request"]["meal_avoid"] == ["香菜"]
+    answer = {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 3}
+    _, out = people_turn(
+        env,
+        "Alex 也来",
+        answer,
+        reading={"kind": "people", "meal_avoid": ["香菜"]},
+        parse={"guests": [{"name": "Alex"}]},
+        replies=[pick(slots=[(0, dish_ids(env, "紫菜蛋花汤")[0])])],
+    )
+    assert "__interrupt__" not in out
+    assert out["constraints"]["meal_avoid"] == ["香菜"]
+    assert out["plan_request"]["meal_avoid"] == ["香菜"]
+    assert out["current_plan"]["meal_avoid"] == ["香菜"]
+    assert out["plan_request"]["headcount"] == 3
+
+
+def test_people_turn_adjusts_instead_of_planning_anew(revise_env):
+    env = revise_env
+    me = self_diner(env.session)
+    first = meal_for(env, 2, ("土豆炖牛肉", "清炒小白菜"), {"dishes": 2})
+    beef, cabbage, soup, pork = dish_ids(env, "土豆炖牛肉", "清炒小白菜", "紫菜蛋花汤", "青椒炒肉")
+    li = add_friend(env.session, "小李")
+    rule(env.session, li.id, "dietary restriction", ingredient="牛肉")
+    planned = len(planner_runs(env))
+    card, out = people_turn(
+        env,
+        "小李今晚也来",
+        {"selected": [me.id, li.id], "headcount": 3},
+        replies=[pick(slots=[(0, pork), (1, soup)])],
+    )
+    assert card.value["headcount"] == 3
+    assert "__interrupt__" not in out
+    # Adjusted on the change path: no planner call.
+    assert len(planner_runs(env)) == planned
+    plan = out["current_plan"]
+    assert plan["passed"] and plan["revision"] == {"from_version": 0}
+    ids = ids_of_plan(plan)
+    assert beef not in ids and cabbage in ids and pork in ids and soup in ids
+    # 2 people (2 dishes + 0 soups) to 3 people (2 + 1): one soup comes in.
+    assert plan["headcount"] == 3
+    assert sorted(dish_types_of(plan)) == ["meat dish", "soup", "vegetable dish"]
+    assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1
+    assert out["change"]["diner_change"]["moved"] == {"soups": 1}
+
+
+def test_people_turn_with_an_add_does_not_apply_the_difference(revise_env):
+    env = revise_env
+    me = self_diner(env.session)
+    meal_for(env, 2, ("土豆炖牛肉", "清炒小白菜"), {"dishes": 2})
+    [soup] = dish_ids(env, "紫菜蛋花汤")
+    reading = {"kind": "people", "add": [{"dish_type": "soup", "count": 1}]}
+    answer = {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 3}
+    _, out = people_turn(
+        env,
+        "Alex 也来，再加个汤",
+        answer,
+        reading=reading,
+        parse={"guests": [{"name": "Alex"}]},
+        replies=[pick(slots=[(0, soup)])],
+    )
+    assert "__interrupt__" not in out
+    [frame] = change_events(env, "frame")
+    assert [s["kind"] for s in frame["frame"]["slots"]] == ["add"]
+    assert out["change"]["diner_change"]["moved"] == {}
+    assert dish_types_of(out["current_plan"]).count("soup") == 1
+    assert len(out["current_plan"]["recipes"]) == 3
+
+
+def test_people_turn_where_no_dish_changes(revise_env):
+    """Review Focus 1: 3 to 4 people changes no count and breaks no rule. The plan keeps its
+    dishes, but the new headcount and constraints stay, and a new version shows the set."""
+    from minemydinner.agent.change_text import who_eats_sentence
+
+    env = revise_env
+    me = self_diner(env.session)
+    first = meal_for(env, 3, MEAL, {"dishes": 2, "soups": 1})
+    answer = {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 4}
+    _, out = people_turn(env, "Alex 也来", answer, parse={"guests": [{"name": "Alex"}]})
+    assert "__interrupt__" not in out and picker_calls(env) == []
+    assert out["constraints"]["headcount"] == 4
+    assert out["plan_request"]["headcount"] == 4
+    assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1
+    assert ids_of_plan(out["current_plan"]) == dish_ids(env, *MEAL)
+    assert out["current_plan"]["headcount"] == 4
+    present = out["change"]["diner_change"]["present"]
+    first_paragraph = out["messages"][-1].content.split("\n\n")[0]
+    assert first_paragraph == who_eats_sentence(3, 4, {}, present, "zh") != ""
+
+
+def test_people_turn_cannot_drop_locked_dishes(revise_env):
+    """Review Focus 4: 5 people to 1 would drop two dishes and the soup, but every dish is
+    locked: none leaves, nothing is made again, and the reply says the count stayed."""
+    from minemydinner.agent.change_text import locked_count_kept
+
+    env = revise_env
+    me = self_diner(env.session)
+    titles = ("土豆炖牛肉", "青椒炒肉", "清炒小白菜", "紫菜蛋花汤")
+    first = meal_for(env, 5, titles, {"dishes": 3, "soups": 1})
+    ids = dish_ids(env, *titles)
+    env.graph.update_state(
+        env.config, {"current_plan": {**first["current_plan"], "locked": list(ids)}}
+    )
+    _, out = people_turn(
+        env, "就我自己吃", {"selected": [me.id], "headcount": 1}, parse={"headcount": 1}
+    )
+    assert "__interrupt__" not in out
+    assert ids_of_plan(out["current_plan"]) == ids
+    change = out["change"]["diner_change"]
+    assert change["moved"] == {"dishes": 1, "soups": 0}
+    assert change["must_change"] == 3 and change["remade"] is False
+    reply = out["messages"][-1].content
+    assert locked_count_kept("zh") in reply
+    # The who-eats sentence states the result: no dish left, so it says no drop.
+    assert reply.split("\n\n")[0] == "现在是 1 个人吃。"
+    assert "少了" not in reply
+    assert out["constraints"]["headcount"] == 1
+
+
+def test_people_turn_untyped_add_that_finds_no_dish_is_not_said_as_added(revise_env):
+    """The new headcount adds an untyped dish, but the picker finds none: the who-eats
+    sentence states the result, so it does not say a dish was added."""
+    env = revise_env
+    me = self_diner(env.session)
+    [cabbage] = dish_ids(env, "清炒小白菜")
+    say(
+        env, "今晚吃什么", "plan", parse={"dishes": 1, "mode": "shopping"},
+        replies=[final_proposal([cabbage])],
+    )
+    _, out = people_turn(
+        env,
+        "Alex 也来",
+        {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 2},
+        parse={"guests": [{"name": "Alex"}]},
+        replies=[pick(slots=[(0, None)])],
+    )
+    assert "__interrupt__" not in out
+    assert out["change"]["diner_change"]["moved"] == {"dishes": 2}
+    assert ids_of_plan(out["current_plan"]) == [cabbage]
+    reply = out["messages"][-1].content
+    assert reply.split("\n\n")[0] == "现在是 2 个人吃。"
+    assert "加了" not in reply
+
+
+def test_people_turn_invalid_spec_after_card_keeps_set_and_constraints_in_sync(
+    revise_env, monkeypatch
+):
+    """The second unclear exit (a revision spec that does not validate) after the card keeps
+    the confirmed set, the constraints and the plan's request headcount in step, as the
+    contradictory-counts exit does."""
+    from minemydinner.agent import graph as graph_module
+    from minemydinner.agent.graph import UNCLEAR_REPLY_ZH
+    from minemydinner.planning.validate import PlanSpec
+
+    def invalid(*args, **kwargs):
+        return PlanSpec.model_validate({"dishes": "many"})
+
+    monkeypatch.setattr(graph_module, "revision_spec", invalid)
+    env = revise_env
+    me = self_diner(env.session)
+    first = meal_for(env, 3, MEAL, {"dishes": 2, "soups": 1, "meal_avoid": ["香菜"]})
+    answer = {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 4}
+    _, out = people_turn(
+        env, "Alex 也来", answer, reading={"kind": "people", "meal_avoid": ["香菜"]},
+        parse={"guests": [{"name": "Alex"}]},
+    )
+    assert "__interrupt__" not in out
+    assert out["messages"][-1].content == UNCLEAR_REPLY_ZH
+    assert out["current_plan"] == first["current_plan"]
+    assert out["settled_diners"]["headcount"] == 4
+    assert out["constraints"]["headcount"] == 4
+    assert out["constraints"]["unconfirmed_diners"] == 2
+    assert out["constraints"]["meal_avoid"] == ["香菜"]
+    assert out["plan_request"]["headcount"] == 4
+
+
+def test_people_turn_remakes_when_most_dishes_must_change(revise_env):
+    """Review Focus 5: a 4-dish plan with one dish added by hand (locked); the new set's
+    rules break the three others, so more than half must change: the plan is made again.
+    Every unlocked dish is a replace slot (three), and the locked dish stays."""
+    env = revise_env
+    me = self_diner(env.session)
+    titles = ("土豆炖牛肉", "青椒炒肉", "紫菜蛋花汤")
+    meal_for(env, 3, titles, {"dishes": 2, "soups": 1})
+    beef, pork, soup = dish_ids(env, *titles)
+    [beans] = dish_ids(env, "干煸豆角")
+    _hand_add(env, beans)
+    chicken = make_recipe(env.session, "红烧鸡块", "meat dish", [L("鸡肉", "main")])
+    lamb = make_recipe(env.session, "葱爆羊肉", "meat dish", [L("羊肉", "main")])
+    melon = make_recipe(env.session, "冬瓜汤", "soup", [L("冬瓜", "main")])
+    li = add_friend(env.session, "小李")
+    for name in ("牛肉", "猪肉", "紫菜"):
+        rule(env.session, li.id, "dietary restriction", ingredient=name)
+    picks = pick(slots=[(0, chicken.id), (1, lamb.id), (2, melon.id)])
+    _, out = people_turn(
+        env, "小李也来", {"selected": [me.id, li.id], "headcount": 4}, replies=[picks]
+    )
+    assert "__interrupt__" not in out
+    assert out["change"]["diner_change"]["remade"] is True
+    assert out["change"]["diner_change"]["must_change"] == 3
+    [frame] = change_events(env, "frame")
+    replaced = [s["replaces"] for s in frame["frame"]["slots"] if s["kind"] == "replace"]
+    assert replaced == [beef, pork, soup]
+    plan = out["current_plan"]
+    assert set(ids_of_plan(plan)) == {chicken.id, lamb.id, melon.id, beans}
+    assert beans in plan["locked"]
+
+
+def test_people_turn_moved_dish_is_untyped(revise_env):
+    """Spec 5.3, 5.5: a dish the new headcount adds is an untyped add (a meat or a vegetable
+    dish of the picker's choice), never a typed side add, and the total still binds."""
+    env = revise_env
+    me = self_diner(env.session)
+    [cabbage] = dish_ids(env, "清炒小白菜")
+    out = say(
+        env, "今晚吃什么", "plan", parse={"dishes": 1, "mode": "shopping"},
+        replies=[final_proposal([cabbage])],
+    )
+    [beans] = dish_ids(env, "干煸豆角")
+    _, out = people_turn(
+        env,
+        "Alex 也来",
+        {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 2},
+        parse={"guests": [{"name": "Alex"}]},
+        replies=[pick(slots=[(0, beans)])],
+    )
+    assert "__interrupt__" not in out
+    [frame] = change_events(env, "frame")
+    adds = [s for s in frame["frame"]["slots"] if s["kind"] == "add"]
+    assert [s["dish_type"] for s in adds] == [None]
+    assert frame["frame"]["count_ranges"]["dishes"] == [2, 2]
+    assert ids_of_plan(out["current_plan"]) == [cabbage, beans]
+
+
+def test_people_turn_unclear_after_card_keeps_set_and_constraints_in_sync(revise_env):
+    """A people turn whose request contradicts itself ends with the did-not-understand reply
+    after the card: the plan stays, but the confirmed set, the constraints and the plan's
+    request headcount agree."""
+    from minemydinner.agent.graph import UNCLEAR_REPLY_ZH
+
+    env = revise_env
+    me = self_diner(env.session)
+    first = meal_for(env, 3, MEAL, {"dishes": 2, "soups": 1})
+    reading = {"kind": "people", "counts": {"dishes": 2, "meat_dishes": 3}}
+    answer = {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 4}
+    _, out = people_turn(
+        env, "Alex 也来，两个菜三个荤菜", answer, reading=reading,
+        parse={"guests": [{"name": "Alex"}]},
+    )
+    assert "__interrupt__" not in out
+    assert out["messages"][-1].content == UNCLEAR_REPLY_ZH
+    assert out["current_plan"] == first["current_plan"]
+    assert out["settled_diners"]["headcount"] == 4
+    assert out["constraints"]["headcount"] == 4
+    assert out["constraints"]["unconfirmed_diners"] == 2
+    assert out["plan_request"]["headcount"] == 4
+
+
+def test_people_turn_skipped_card_keeps_the_set(revise_env):
+    env = revise_env
+    first = meal_for(env, 3, MEAL, {"dishes": 2, "soups": 1})
+    beef, cabbage, soup = dish_ids(env, *MEAL)
+    reading = {"kind": "people", "remove": [{"id": soup, "mode": "drop", "quote": "汤不要了"}]}
+    _, out = people_turn(env, "小李也来，汤不要了", None, reading=reading)
+    assert "__interrupt__" not in out
+    assert out["settled_diners"] == first["settled_diners"]
+    assert out["diners_skipped"] is True
+    assert out["change"]["diner_change"]["skipped"] is True
+    assert ids_of_plan(out["current_plan"]) == [beef, cabbage]
+    assert out["constraints"]["headcount"] == 3
+
+
+def test_people_turn_without_a_confirmed_set(revise_env):
+    """A solo plan showed no card, so the thread has no confirmed set: the plan's own facts
+    stand for it (the user alone), and a friend joining adjusts the plan."""
+    env = revise_env
+    me = self_diner(env.session)
+    cabbage, beef = dish_ids(env, "清炒小白菜", "土豆炖牛肉")
+    out = say(
+        env, "今晚吃什么", "plan", parse={"dishes": 1, "mode": "shopping"},
+        replies=[final_proposal([cabbage])],
+    )
+    assert "__interrupt__" not in out and out.get("settled_diners") is None
+    li = add_friend(env.session, "小李")
+    planned = len(planner_runs(env))
+    card, out = people_turn(
+        env,
+        "小李今晚也来",
+        {"selected": [me.id, li.id], "headcount": 2},
+        replies=[pick(slots=[(0, beef)])],
+    )
+    rows = {row["diner_id"]: row["selected"] for row in card.value["rows"]}
+    assert rows[me.id] is True and rows[li.id] is True
+    assert card.value["headcount"] == 2
+    assert "__interrupt__" not in out
+    assert len(planner_runs(env)) == planned
+    assert out["current_plan"]["revision"] == {"from_version": 0}
+    assert ids_of_plan(out["current_plan"]) == [cabbage, beef]
+    assert out["constraints"]["headcount"] == 2
+
+
+def test_people_turn_records_diner_change(revise_env):
+    env = revise_env
+    me = self_diner(env.session)
+    meal_for(env, 3, MEAL, {"dishes": 2, "soups": 1})
+    answer = {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 4}
+    people_turn(env, "Alex 也来", answer, parse={"guests": [{"name": "Alex"}]})
+    events = latest_record(env).events
+    assert [(e["kind"], e.get("step")) for e in events[:4]] == [
+        ("model_call", "read_follow_up"),
+        ("model_call", "parse"),
+        ("diner_change", None),
+        ("frame", None),
+    ]
+    recorded = events[2]
+    assert recorded["old_headcount"] == 3 and recorded["new_headcount"] == 4
+    assert recorded["moved"] == {} and recorded["must_change"] == 0
+    assert recorded["remade"] is False and recorded["skipped"] is False
+    assert recorded["present"]["dishes"] == 2 and recorded["present"]["soups"] == 1
+
+
+def test_people_turn_budget_counts_the_parse(revise_env, monkeypatch):
+    """The parse comes out of the picker's budget: with two picker calls a turn and one call
+    an attempt, the parse leaves one, so a picker whose answer always needs another try gets a
+    single call (reader, parse, picker: three in all). At the real constants the same
+    arithmetic gives the turn's bound of 7: reader 1 + parse 1 + at most
+    PICK_TURN_MODEL_CALLS (6) - 1 for the parse = 5 picker calls."""
+    from minemydinner.agent import graph as graph_module
+
+    monkeypatch.setattr(graph_module, "PICK_TURN_MODEL_CALLS", 2)
+    monkeypatch.setattr(graph_module, "PICK_MODEL_CALL_LIMIT", 1)
+    env = revise_env
+    me = self_diner(env.session)
+    meal_for(env, 2, ("土豆炖牛肉", "清炒小白菜"), {"dishes": 2})
+    li = add_friend(env.session, "小李")
+    rule(env.session, li.id, "dietary restriction", ingredient="牛肉")
+    since = len(env.model.sent)
+    _, out = people_turn(
+        env,
+        "小李今晚也来",
+        {"selected": [me.id, li.id], "headcount": 3},
+        replies=[pick(slots=[(0, 999999), (1, 999998)])],
+    )
+    assert "__interrupt__" not in out
+    assert len(picker_calls(env)) == 1
+    assert len(env.model.sent) - since == 3
+
+
+# ---- plan 3b-2 (two) Task 7: the reply on a people turn (spec 5.6) ----
+
+
+def test_people_turn_reply_leads_with_who_eats(revise_env):
+    from minemydinner.agent.change_text import who_eats_sentence
+
+    env = revise_env
+    me = self_diner(env.session)
+    meal_for(env, 2, ("土豆炖牛肉", "清炒小白菜"), {"dishes": 2})
+    [soup] = dish_ids(env, "紫菜蛋花汤")
+    li = add_friend(env.session, "小李")
+    _, out = people_turn(
+        env,
+        "小李今晚也来",
+        {"selected": [me.id, li.id], "headcount": 3},
+        replies=[pick(slots=[(0, soup)])],
+    )
+    change = out["change"]["diner_change"]
+    assert change["moved"] == {"soups": 1}
+    first = out["messages"][-1].content.split("\n\n")[0]
+    expected = who_eats_sentence(2, 3, change["moved"], change["present"], "zh")
+    assert first == expected == "现在是 3 个人吃，所以加了一道汤。"
+
+
+def test_people_turn_replaced_sentence_names_no_person(revise_env):
+    from minemydinner.agent.change_text import rule_reason
+
+    env = revise_env
+    me = self_diner(env.session)
+    meal_for(env, 2, ("土豆炖牛肉", "清炒小白菜"), {"dishes": 2})
+    [pork, soup] = dish_ids(env, "青椒炒肉", "紫菜蛋花汤")
+    li = add_friend(env.session, "小李")
+    rule(env.session, li.id, "dietary restriction", ingredient="牛肉")
+    _, out = people_turn(
+        env,
+        "小李今晚也来",
+        {"selected": [me.id, li.id], "headcount": 3},
+        replies=[pick(slots=[(0, pork), (1, soup)])],
+    )
+    reply = out["messages"][-1].content
+    assert "Diner" not in reply and "小李" not in reply
+    # Spec 5.6: a dish replaced for a new person's rule names the reason as a diner rule,
+    # after the replacement.
+    assert "把土豆炖牛肉换成了青椒炒肉，因为土豆炖牛肉不适合一起吃饭的人。" in reply
+    assert rule_reason("diner_rule", [], "zh") == "它不适合一起吃饭的人"
+
+
+def test_remade_reply_says_why(revise_env):
+    from minemydinner.agent.change_text import remade_sentence
+
+    env = revise_env
+    me = self_diner(env.session)
+    titles = ("土豆炖牛肉", "青椒炒肉", "紫菜蛋花汤")
+    meal_for(env, 3, titles, {"dishes": 2, "soups": 1})
+    [beans] = dish_ids(env, "干煸豆角")
+    _hand_add(env, beans)
+    chicken = make_recipe(env.session, "红烧鸡块", "meat dish", [L("鸡肉", "main")])
+    lamb = make_recipe(env.session, "葱爆羊肉", "meat dish", [L("羊肉", "main")])
+    melon = make_recipe(env.session, "冬瓜汤", "soup", [L("冬瓜", "main")])
+    li = add_friend(env.session, "小李")
+    for name in ("牛肉", "猪肉", "紫菜"):
+        rule(env.session, li.id, "dietary restriction", ingredient=name)
+    picks = pick(slots=[(0, chicken.id), (1, lamb.id), (2, melon.id)])
+    _, out = people_turn(
+        env, "小李也来", {"selected": [me.id, li.id], "headcount": 4}, replies=[picks]
+    )
+    assert out["change"]["diner_change"]["remade"] is True
+    # The hand-added dish stayed in the result, so the sentence says so.
+    assert remade_sentence("zh", kept_locked=True) in out["messages"][-1].content
+
+
+def test_remade_reply_without_a_locked_dish_does_not_say_one_was_kept(revise_env):
+    from minemydinner.agent.change_text import remade_sentence
+
+    env = revise_env
+    me = self_diner(env.session)
+    titles = ("土豆炖牛肉", "青椒炒肉", "紫菜蛋花汤")
+    meal_for(env, 3, titles, {"dishes": 2, "soups": 1})
+    chicken = make_recipe(env.session, "红烧鸡块", "meat dish", [L("鸡肉", "main")])
+    lamb = make_recipe(env.session, "葱爆羊肉", "meat dish", [L("羊肉", "main")])
+    melon = make_recipe(env.session, "冬瓜汤", "soup", [L("冬瓜", "main")])
+    li = add_friend(env.session, "小李")
+    for name in ("牛肉", "猪肉", "紫菜"):
+        rule(env.session, li.id, "dietary restriction", ingredient=name)
+    picks = pick(slots=[(0, chicken.id), (1, lamb.id), (2, melon.id)])
+    _, out = people_turn(
+        env, "小李也来", {"selected": [me.id, li.id], "headcount": 4}, replies=[picks]
+    )
+    assert out["change"]["diner_change"]["remade"] is True
+    assert not out["current_plan"].get("locked")
+    reply = out["messages"][-1].content
+    assert remade_sentence("zh", kept_locked=False) in reply
+    assert remade_sentence("zh", kept_locked=True) not in reply
+
+
+def test_not_remade_reply_does_not_say_remade(revise_env):
+    from minemydinner.agent.change_text import remade_sentence
+
+    env = revise_env
+    me = self_diner(env.session)
+    meal_for(env, 3, MEAL, {"dishes": 2, "soups": 1})
+    answer = {"selected": [me.id], "guests": [{"name": "Alex", "rules": []}], "headcount": 4}
+    _, out = people_turn(env, "Alex 也来", answer, parse={"guests": [{"name": "Alex"}]})
+    for kept in (True, False):
+        assert remade_sentence("zh", kept_locked=kept) not in out["messages"][-1].content
+
+
+def test_skipped_follow_up_card_says_diners_unchanged(revise_env):
+    from minemydinner.agent.change_text import diners_unchanged_sentence
+
+    env = revise_env
+    meal_for(env, 3, MEAL, {"dishes": 2, "soups": 1})
+    soup = dish_ids(env, "紫菜蛋花汤")[0]
+    reading = {"kind": "people", "remove": [{"id": soup, "mode": "drop", "quote": "汤不要了"}]}
+    _, out = people_turn(env, "小李也来，汤不要了", None, reading=reading)
+    assert out["change"]["diner_change"]["skipped"] is True
+    assert diners_unchanged_sentence("zh") in out["messages"][-1].content
+
+
+def test_capped_sentence_only_when_the_plan_changed(revise_env):
+    from minemydinner.agent.change_text import wish_targets_capped
+
+    env = revise_env
+    targets = _four_unlocked(env)
+    reading = {"kind": "change", "wish": "辣一些", "wish_targets": targets}
+    before = env.graph.get_state(env.config).values["current_plan"]
+    out = read(
+        env, "都辣一些", reading,
+        replies=[pick(slots=[(0, None), (1, None)], wish_met=False)],
+    )
+    [frame] = change_events(env, "frame")
+    assert frame["frame"]["capped_wish_targets"] == targets[2:]
+    assert out["current_plan"] == before
+    assert wish_targets_capped("zh") not in out["messages"][-1].content
+
+
+def test_kept_plan_lead_is_replaced_by_the_who_eats_sentence(revise_env, monkeypatch):
+    """Spec 5.6: on the kept path the unchanged note gives way to a non-empty who-eats
+    sentence. A skipped card with no change keeps the plan; the sentence is stubbed because a
+    real headcount change always makes a new version."""
+    from minemydinner.agent import graph as graph_module
+    from minemydinner.agent.change_text import unchanged_note
+
+    env = revise_env
+    first = meal_for(env, 3, MEAL, {"dishes": 2, "soups": 1})
+    monkeypatch.setattr(graph_module, "who_eats_sentence", lambda *a: "现在是 3 个人吃。")
+    _, out = people_turn(env, "小李也来", None, reading={"kind": "people"})
+    assert out["current_plan"] == first["current_plan"]
+    reply = out["messages"][-1].content
+    assert reply.startswith("现在是 3 个人吃。")
+    assert unchanged_note("zh") not in reply

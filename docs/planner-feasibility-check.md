@@ -11,7 +11,7 @@ What each model (route, parse, planner, reader, picker) receives and never recei
 - After the request is parsed and its defaults applied, **before the first planner model call**.
 - Again **before every retry**, so a request that turns out impossible does not keep retrying. Within one planning run its inputs do not change today, so this second check always repeats the first; it is kept for when stock can change during a run (an inventory-changing planner tool). Plan 2b's diner card settles the diners before the run starts, so they do not change within it either. See `docs/phase-1-carryover.md`.
 
-A change to the current plan (plan 3b-2: a follow-up the reader reads as a change, or a next-action button on a card whose plan was kept or was changed only in part) does not run it. The frame replaces a dish that breaks the new request (in fridge-only mode, one that is missing something), a locked dish only for a diner rule or this meal's avoidance; a slot nothing fills keeps its dish, and when nothing at all can be done the plan stays as it was and the card offers next actions (`docs/planner-what-each-model-sees.md`, Sections 10 and 11).
+A change to the current plan (plan 3b-2: a follow-up the reader reads as a change, or a next-action button on a card whose plan was kept or was changed only in part) does not run it. The frame replaces a dish that breaks the new request (in fridge-only mode, one that is missing something), a locked dish only for a diner rule or this meal's avoidance; a slot nothing fills keeps its dish, and when nothing at all can be done the plan stays as it was and the card offers next actions (`docs/planner-what-each-model-sees.md`, Sections 11 and 12).
 
 It only reads the database and computes; it calls no model. On the chat page it shows as the step "Checking the fridge and dietary rules".
 
@@ -77,7 +77,7 @@ Two buttons appear only when they can help:
 - **Fewer dishes** only when the meal has more than one dish in total.
 - **Any mix of meat and vegetable dishes** only when the user named a meat or vegetable count and a meat or vegetable side, named or implied, is short. A short dish total alone does not offer it, because dropping the split would not add a dish.
 
-"Allow shopping", "Fewer dishes", "Drop the time limit", "Any mix of meat and vegetable dishes", and "The named ingredients are optional" send a short fixed message. Since plan 3b-1b code changes the request of the card that offered the button, with no route or parse call (`agent/actions.py`; `docs/planner-request-and-counts.md`, Section 8): on a stop card the meal is planned again from scratch with that request, and on a failed revision's card the current plan is revised again. A card saved before plan 3b-1b still has its message parsed as a new plan. "Update inventory", "Register cookware", and "Import recipes" are links to the inventory and import pages.
+"Allow shopping", "Fewer dishes", "Drop the time limit", "Any mix of meat and vegetable dishes", and "The named ingredients are optional" send a short fixed message. Since plan 3b-1b code changes the request of the card that offered the button, with no route or parse call (`agent/actions.py`; `docs/planner-request-and-counts.md`, Section 8): on a stop card the meal is planned again from scratch with that request, and on a failed revision's card the current plan is revised again. "Update inventory", "Register cookware", and "Import recipes" are links to the inventory and import pages.
 
 ## 5. How it relates to validation
 
