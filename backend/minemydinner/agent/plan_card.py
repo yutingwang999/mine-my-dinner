@@ -22,6 +22,7 @@ def meal_constraints(values: dict) -> MealConstraints:
         guest_rules=tuple(RuleRef(**rule) for rule in data.get("guest_rules") or []),
         unconfirmed_diners=data["unconfirmed_diners"],
         meal_avoid=tuple(data.get("meal_avoid") or ()),
+        own_plan_id=values.get("saved_plan_id"),
     )
 
 

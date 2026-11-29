@@ -118,7 +118,12 @@ def _has_inventory(ctx: PlanningContext) -> bool:
     return any(ingredient_id not in ctx.always_in_stock for ingredient_id in ctx.stock)
 
 
-def check_feasibility(session: Session, ctx: PlanningContext, spec: PlanSpec) -> list[Shortfall]:
+def check_feasibility(
+    session: Session,
+    ctx: PlanningContext,
+    spec: PlanSpec,
+    exclude_recent_days: int | None = None,
+) -> list[Shortfall]:
     """Every reason the request cannot be met, in REASONS order; empty means "plan it"."""
     found: list[Shortfall] = []
     stock_checks = spec.mode == "fridge_only"
@@ -126,7 +131,14 @@ def check_feasibility(session: Session, ctx: PlanningContext, spec: PlanSpec) ->
     units = _units(spec)
     dish_types = needed_dish_types(spec)
     hits = (
-        search_recipes(session, None, ctx, limit=None, dish_types=dish_types).hits  # type: ignore[arg-type]
+        search_recipes(
+            session,
+            None,  # type: ignore[arg-type]
+            ctx,
+            limit=None,
+            dish_types=dish_types,
+            exclude_recent_days=exclude_recent_days,
+        ).hits
         if dish_types
         else []
     )

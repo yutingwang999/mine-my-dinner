@@ -43,7 +43,12 @@ def write_saved_plan(
     edits = list((card.get("edit") or {}).get("log") or [])
     plan = session.get(MealPlan, plan_id) if plan_id is not None else None
     if plan is None:
-        plan = MealPlan(thread_id=thread_id, constraints=constraints, edits=edits)
+        plan = MealPlan(
+            thread_id=thread_id,
+            constraints=constraints,
+            edits=edits,
+            confirmed_at=datetime.now(timezone.utc),
+        )
         session.add(plan)
     else:
         plan.constraints = constraints

@@ -871,7 +871,12 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # The people's rules only: this meal's avoidance is a condition, not a diner, so
             # it is taken out of the constraints and gives no rule line.
             people = with_meal_avoid(session, constraints, [])
-            ctx = load_planning_context(session, meal_constraints({"constraints": people}))
+            ctx = load_planning_context(
+                session,
+                meal_constraints(
+                    {"constraints": people, "saved_plan_id": state.get("saved_plan_id")}
+                ),
+            )
             table = current_labels.get().table
             settled = state.get("settled_diners")
             headcount = constraints.get("headcount")
@@ -1268,7 +1273,9 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         spec = PlanSpec.model_validate(state["spec"])
         with deps.session_factory() as session:
             ctx = load_planning_context(session, meal_constraints(state))
-            found: list[Shortfall] = check_feasibility(session, ctx, spec)
+            found: list[Shortfall] = check_feasibility(
+                session, ctx, spec, state["request"].get("exclude_recent_days")
+            )
             # The planner never searches on a stop, so the reply names the dishes left out
             # for unknown allergens among the types the request needs.
             notes = (
@@ -1756,7 +1763,12 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         named: dict[str, int] = {}
         with deps.session_factory() as session:
             constraints = with_meal_avoid(session, people_set, meal_avoid)
-            ctx = load_planning_context(session, meal_constraints({"constraints": constraints}))
+            ctx = load_planning_context(
+                session,
+                meal_constraints(
+                    {"constraints": constraints, "saved_plan_id": state.get("saved_plan_id")}
+                ),
+            )
             found = validate_plan(session, ctx, spec, ids, carried_overrides(plan, ids))
             breaking = breaking_from(found)
             locked = locked_ids(plan) - open_conflict_ids(plan)

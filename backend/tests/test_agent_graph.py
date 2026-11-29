@@ -454,7 +454,7 @@ def test_named_ingredient_name_goes_through_prepare_text_in_the_event(
 def test_feasibility_is_rechecked_before_a_retry(graph_env, veg, monkeypatch):
     calls = []
 
-    def fake_check(session, ctx, spec):
+    def fake_check(session, ctx, spec, exclude_recent_days=None):
         calls.append(1)
         return [] if len(calls) == 1 else [Shortfall("time_limit", None, None, None)]
 
@@ -6253,3 +6253,30 @@ def test_route_plan_clears_saved_plan_id_and_revise_keeps_it(graph_env, session)
     graph_env.model.structured["Intent"] = [{"intent": "plan"}]
     plan(graph_env, "dinner again", parse={"mode": "fridge_only", "dishes": 1})
     assert _saved_id(graph_env) is None
+
+
+def test_change_after_save_keeps_own_dishes_searchable(revise_env):
+    """Plan 3c spec 6.7: "recently cooked" never counts the meal's own saved plan, so a
+    change may still pick a dish that plan holds; another saved plan's dishes stay out."""
+    from minemydinner.models import MealPlan, MealPlanItem
+
+    env = revise_env
+    first_meal(
+        env, parse={"dishes": 2, "soups": 1, "mode": "shopping", "exclude_recent_days": 3}
+    )
+    cabbage, beans, cucumber = dish_ids(env, "清炒小白菜", "干煸豆角", "凉拌黄瓜")
+    beef, soup = dish_ids(env, "土豆炖牛肉", "紫菜蛋花汤")
+    own = MealPlan(thread_id="route-3", constraints={})
+    other = MealPlan(thread_id="elsewhere", constraints={})
+    env.session.add_all([own, other])
+    env.session.flush()
+    for plan, recipe_id in ((own, beef), (own, cabbage), (own, beans), (other, cucumber)):
+        env.session.add(MealPlanItem(plan_id=plan.id, recipe_id=recipe_id, recipe_title="x"))
+    env.session.flush()
+    env.graph.update_state(env.config, {"saved_plan_id": own.id})
+    swap = {"kind": "change", "remove": [{"id": cabbage, "mode": "replace", "quote": "白菜"}]}
+    read(env, "白菜换一个", swap, replies=[pick(slots=[(0, beans)])])
+    shortlist = shortlist_of(picker_input(env))
+    offered = {c["id"] for group in shortlist.values() for c in group["candidates"]}
+    assert beans in offered
+    assert cucumber not in offered

@@ -110,6 +110,24 @@ def test_exclude_recent_days_uses_saved_plans(session, seeded, fake_embed):
     assert set(ids(result)) == {old.id, fresh.id}
 
 
+def test_exclude_recent_skips_own_plan(session, seeded, fake_embed):
+    dish_x = make_recipe(session, "甲菜", lines=[L("小白菜")])
+    dish_y = make_recipe(session, "乙菜", lines=[L("小白菜")])
+    plans = {}
+    for recipe in (dish_x, dish_y):
+        plan = MealPlan(thread_id="t", constraints={})
+        session.add(plan)
+        session.flush()
+        session.add(MealPlanItem(plan_id=plan.id, recipe_id=recipe.id, recipe_title=recipe.title))
+        plans[recipe.id] = plan.id
+    session.flush()
+    own = ctx_for(session, own_plan_id=plans[dish_x.id])
+    result = search_recipes(session, fake_embed, own, exclude_recent_days=3)
+    assert set(ids(result)) == {dish_x.id}
+    result = search_recipes(session, fake_embed, ctx_for(session), exclude_recent_days=3)
+    assert ids(result) == []
+
+
 def test_no_query_orders_by_rating_then_newest(session, seeded, fake_embed):
     a = make_recipe(session, "甲", lines=[L("小白菜")])
     b = make_recipe(session, "乙", lines=[L("小白菜")])
