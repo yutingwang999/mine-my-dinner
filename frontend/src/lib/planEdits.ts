@@ -47,9 +47,20 @@ export type SearchResult = { hits: SearchHit[] };
 
 const base = (threadId: string) => `/api/chat/threads/${threadId}/plan`;
 
-/** Every call names the card it is made on (`replyId`, the reply's id): an older card is refused as 409 `stale_card`. */
-async function edit(threadId: string, action: string, body: Record<string, unknown>): Promise<ChatPlan> {
-  const response = await post(`${base(threadId)}/${action}`, body);
+/**
+ * The card a change is made on, as the page shows it: the reply's id and the card's `version`.
+ * An older card, or a version the card no longer is (another tab edited it), is refused as 409
+ * `stale_card`.
+ */
+export type CardRef = { replyId: string; version: string };
+
+/** The fields every change of the card sends. */
+export function cardFields(card: CardRef): { reply_id: string; card_version: string } {
+  return { reply_id: card.replyId, card_version: card.version };
+}
+
+async function edit(threadId: string, action: string, card: CardRef, body: Record<string, unknown>): Promise<ChatPlan> {
+  const response = await post(`${base(threadId)}/${action}`, { ...body, ...cardFields(card) });
   return ((await response.json()) as { plan: ChatPlan }).plan;
 }
 
@@ -63,32 +74,32 @@ export async function searchPlan(
   return (await (await post(`${base(threadId)}/search`, body)).json()) as SearchResult;
 }
 
-export function removeDish(threadId: string, replyId: string, recipeId: number, locale: Locale): Promise<ChatPlan> {
-  return edit(threadId, "remove", { recipe_id: recipeId, reply_id: replyId, locale });
+export function removeDish(threadId: string, card: CardRef, recipeId: number, locale: Locale): Promise<ChatPlan> {
+  return edit(threadId, "remove", card, { recipe_id: recipeId, locale });
 }
 
 /** Adds a dish; a conflict not in `confirm` is refused with 409 `needs_confirmation`. */
 export function addDish(
   threadId: string,
-  replyId: string,
+  card: CardRef,
   recipeId: number,
   confirm: Conflict[],
   locale: Locale,
 ): Promise<ChatPlan> {
-  return edit(threadId, "add", { recipe_id: recipeId, confirm, reply_id: replyId, locale });
+  return edit(threadId, "add", card, { recipe_id: recipeId, confirm, locale });
 }
 
 /** Keeps a dish that gained a conflict since planning, confirming its conflicts. */
 export function keepDish(
   threadId: string,
-  replyId: string,
+  card: CardRef,
   recipeId: number,
   confirm: Conflict[],
   locale: Locale,
 ): Promise<ChatPlan> {
-  return edit(threadId, "keep", { recipe_id: recipeId, confirm, reply_id: replyId, locale });
+  return edit(threadId, "keep", card, { recipe_id: recipeId, confirm, locale });
 }
 
-export function restorePlan(threadId: string, replyId: string, locale: Locale): Promise<ChatPlan> {
-  return edit(threadId, "restore", { reply_id: replyId, locale });
+export function restorePlan(threadId: string, card: CardRef, locale: Locale): Promise<ChatPlan> {
+  return edit(threadId, "restore", card, { locale });
 }

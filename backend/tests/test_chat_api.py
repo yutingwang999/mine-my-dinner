@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 from minemydinner.agent.graph import OTHER_REPLY_EN, GraphDeps, build_graph
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import get_request_style, set_request_style
+from minemydinner.agent.saving import card_version
 from langchain_core.messages import AIMessage, HumanMessage
 
 from minemydinner.agent.checkpoint import open_checkpointer
@@ -472,7 +473,8 @@ def test_old_thread_without_reply_plans_reads(client, chat_env):
         as_node="__start__",
     )
     body = client.get(f"/api/chat/threads/{tid}").json()
-    assert body["current_plan"] == old_plan
+    # The card's version is computed on read.
+    assert body["current_plan"] == {**old_plan, "version": card_version(old_plan)}
     assert [i["type"] for i in body["items"]] == ["user", "assistant"]
     assert all(i["plan"] is None for i in body["items"] if i["type"] == "assistant")
 

@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
+import { ApiError } from "@/lib/api";
 import type { Locale } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
 import {
@@ -15,6 +16,7 @@ import {
   lineDetail,
   lineName,
   putList,
+  readList,
   shoppingText,
   type Translate,
 } from "@/lib/shopping";
@@ -230,7 +232,11 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
     }
   }, [fallback]);
 
-  /** Runs a write after the ones before it, so each builds on the list the last one returned. */
+  /**
+   * Runs a write after the ones before it, so each builds on the list the last one returned and
+   * sends its revision. A write refused as `stale_list` (the list changed in another tab) reads
+   * the list again and says so; what that write would have changed is dropped.
+   */
   function run(call: () => Promise<boolean | void>): Promise<boolean> {
     const before = inflight.current;
     pending.current += 1;
@@ -242,6 +248,13 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
       try {
         return (await call()) !== false;
       } catch (caught) {
+        if (caught instanceof ApiError && caught.code === "stale_list") {
+          try {
+            accept(await readList(threadId, list.plan_id));
+          } catch {
+            // The notice still shows; the next write is refused again until a read succeeds.
+          }
+        }
         setError(caught);
         return false;
       } finally {
@@ -270,6 +283,7 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
         await putList(threadId, list.plan_id, {
           items: update(latest.current.items),
           removed_keys: removedKeys,
+          rev: latest.current.rev,
         }),
       );
       setCopied(false);
@@ -304,6 +318,7 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
         await putList(threadId, list.plan_id, {
           items: [...latest.current.items, line],
           removed_keys: [],
+          rev: latest.current.rev,
         }),
       );
       setCopied(false);
@@ -333,6 +348,7 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
       const saved = await confirmList(threadId, list.plan_id, {
         items: latest.current.items,
         removed_keys: [],
+        rev: latest.current.rev,
       });
       accept(saved);
       const text = shoppingText(saved, tr, locale);

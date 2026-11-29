@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh, unmet_for_user
 from minemydinner.agent.plan_card import build_dishes_card, card_base
+from minemydinner.agent.saving import card_version
 from minemydinner.models import Diner, Ingredient, Recipe
 from minemydinner.planning.composition import (
     SPLIT_CATEGORIES,
@@ -148,9 +149,14 @@ def newest_reply_id(values: dict) -> str:
     raise EditError("no_plan")
 
 
-def check_reply(values: dict, reply_id: str) -> None:
-    """Refuse an action aimed at a card that is no longer the newest."""
-    if reply_id != newest_reply_id(values):
+def check_reply(values: dict, reply_id: str, version: str | None) -> None:
+    """Refuse an action aimed at a card that is no longer the newest, or, when `version` is
+    given, at a version of the newest card it no longer is: an edit made elsewhere (another
+    tab) rewrites the card under the same reply id."""
+    newest = newest_reply_id(values)
+    if reply_id != newest:
+        raise EditError("stale_card")
+    if version is not None and version != card_version(values["reply_plans"][newest]):
         raise EditError("stale_card")
 
 

@@ -904,7 +904,11 @@ describe("ChatPage saving", () => {
     expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
     expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Name of 番茄" })).toBeInTheDocument();
-    expect(callsTo(calls, "POST", `${THREAD}/plan/save`)[0].body).toEqual({ reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${THREAD}/plan/save`)[0].body).toEqual({
+      reply_id: "r1",
+      card_version: "v1",
+      locale: "en",
+    });
   });
 
   it("shows the list of a saved plan when the thread is read", async () => {

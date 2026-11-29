@@ -99,6 +99,11 @@ export type ChatPlan = {
   others: number;
   semantic_paused: boolean;
   passed: boolean;
+  /**
+   * The card's version token (backend `card_version`): a save or a dish edit sends it back, and
+   * is refused as 409 `stale_card` when the card changed since (another tab edited it).
+   */
+  version: string;
   /** True on a manual version (plan 3a); a model card omits it. */
   edited?: boolean;
   /** The index of the model version this card edits or restores. */
@@ -305,6 +310,10 @@ async function call(path: string, init: RequestInit): Promise<Response> {
   return response;
 }
 
+export function get(path: string): Promise<Response> {
+  return call(path, { method: "GET" });
+}
+
 export function post(path: string, data?: unknown): Promise<Response> {
   return call(path, {
     method: "POST",
@@ -341,7 +350,7 @@ export function resume(
 }
 
 export async function loadThread(threadId: string): Promise<ThreadState> {
-  const raw = (await (await call(`/api/chat/threads/${threadId}`, { method: "GET" })).json()) as RawThread;
+  const raw = (await (await get(`/api/chat/threads/${threadId}`)).json()) as RawThread;
   return {
     items: raw.items,
     pending: raw.pending,

@@ -64,9 +64,13 @@ class ShoppingList(Base):
     confirmed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
+    # Set on every write, as `rev` moves.
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # The list's revision: every write adds one, and a write names the revision it was built
+    # on, so one made on a list changed since is refused (plan 3c, two tabs).
+    rev: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
 
 class ExtractionLog(Base):

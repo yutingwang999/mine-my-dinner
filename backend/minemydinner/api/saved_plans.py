@@ -3,9 +3,14 @@
 No model call and no chat message. Save holds the thread's lock (it reads the state and
 writes it back, like an edit); the list endpoints touch only the list's row, under a row
 lock, so a list edit never waits for a run.
+
+Two tabs: a save names the card version it showed (`card_version`), and a list write the
+list revision it was made on (`rev`). Either is refused (`stale_card`, `stale_list`) when
+the card or the list changed since, and nothing is written.
 """
 
 import uuid
+from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter
@@ -18,7 +23,13 @@ from minemydinner.agent.plan_card import client_card, meal_constraints
 from minemydinner.agent.saving import card_fingerprint, list_view, write_saved_plan
 from minemydinner.api.chat import RuntimeDep, _snapshot
 from minemydinner.api.deps import ApiError
-from minemydinner.api.plan_edits import ReplyId, SessionDep, _editable, _thread_labels
+from minemydinner.api.plan_edits import (
+    CardVersion,
+    ReplyId,
+    SessionDep,
+    _editable,
+    _thread_labels,
+)
 from minemydinner.api.thread_locks import thread_lock
 from minemydinner.models import ShoppingList
 from minemydinner.planning.context import load_planning_context
@@ -42,6 +53,7 @@ Key = Annotated[str, Field(min_length=1, max_length=200)]
 
 class SaveBody(BaseModel):
     reply_id: ReplyId
+    card_version: CardVersion
     locale: Literal["zh", "en"]
 
 
@@ -67,6 +79,8 @@ class ClientItem(BaseModel):
 class ListBody(BaseModel):
     items: list[ClientItem] = Field(max_length=MAX_ITEMS)
     removed_keys: list[Key] = Field(default_factory=list, max_length=MAX_ITEMS)
+    # The list revision the client built this body on (`ListView.rev`).
+    rev: int
 
 
 class GroupBody(BaseModel):
@@ -79,6 +93,12 @@ def _new_draft(session: Session, values: dict, card: dict, old: ShoppingDraft | 
     headcount = constraints.get("headcount") or len(constraints.get("diner_ids") or []) or 1
     draft = build_list(session, ctx, [r["id"] for r in card["recipes"]], headcount)
     return draft if old is None else carry_over(old, draft)
+
+
+def _touch(row: ShoppingList) -> None:
+    """Every write of a list moves its revision and its time."""
+    row.rev += 1
+    row.updated_at = datetime.now(timezone.utc)
 
 
 def _locked_row(session: Session, plan_id: int) -> ShoppingList | None:
@@ -94,7 +114,7 @@ def save_plan(
     """Save the newest card as the meal's plan and rebuild its list draft. Refused while the
     card has an unresolved conflict, also one found by checking it again now."""
     with thread_lock(thread_id):
-        config, state, card = _editable(runtime, thread_id, body.reply_id)
+        config, state, card = _editable(runtime, thread_id, body.reply_id, body.card_version)
         values = state.values
         if not card.get("recipes"):
             raise ApiError(409, "no_plan")
@@ -123,10 +143,11 @@ def save_plan(
         old = None if row is None else ShoppingDraft.model_validate(row.items)
         draft = _new_draft(session, values, card, old).model_dump(mode="json")
         if row is None:
-            session.add(ShoppingList(plan_id=plan_id, items=draft, confirmed=False))
+            session.add(ShoppingList(plan_id=plan_id, items=draft, confirmed=False, rev=0))
         else:
             row.items = draft
             row.confirmed = False
+            _touch(row)
         session.flush()
 
         # The database writes are flushed, not committed, while the state is written: a
@@ -169,8 +190,8 @@ def _merged(stored: ShoppingDraft, body: ListBody) -> ShoppingDraft:
     """The client's list on the stored one: generated lines keep their facts and take the
     user's names, note and edited mark; any other line is a line added by hand. A generated
     line is removed only when `removed_keys` names it: one the client did not send stays as
-    stored, so a list sent from an older draft never removes lines a later save built. A
-    line added by hand that the client did not send is gone."""
+    stored. A line added by hand that the client did not send is gone: safe, as the body
+    was built on the stored revision (`_write_list` refuses any other)."""
     generated = {item.key: item for item in stored.items if not item.added}
     removing = {key for key in body.removed_keys if key in generated}
     sent: dict[str, ListItem] = {}
@@ -215,9 +236,13 @@ def _write_list(
     row = _locked_row(session, plan_id)
     if row is None:
         raise ApiError(404, "not_found")
+    if row.rev != body.rev:
+        # Built on a list that changed since (another tab, or a re-save): nothing is written.
+        raise ApiError(409, "stale_list")
     draft = _merged(ShoppingDraft.model_validate(row.items), body)
     row.items = draft.model_dump(mode="json")
     row.confirmed = confirmed
+    _touch(row)
     session.commit()
     return list_view(session, plan_id)
 

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import next_actions, unmet_for_user
+from minemydinner.agent.saving import card_version
 from minemydinner.extraction.normalize import match_ingredient
 from minemydinner.models import Diner, Ingredient, Recipe
 from minemydinner.planning.context import MEAL_KEY, MealConstraints, PlanningContext, RuleRef
@@ -36,10 +37,12 @@ SERVER_ONLY_CARD_FIELDS = ("request", "plan_kept", "wish_words", "meal_avoid", "
 
 
 def client_card(card: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The card as the client receives it: without the server-only fields."""
+    """The card as the client receives it: without the server-only fields, with its version
+    token (`card_version`), which a save or a dish edit sends back."""
     if card is None:
         return None
-    return {key: value for key, value in card.items() if key not in SERVER_ONLY_CARD_FIELDS}
+    shown = {key: value for key, value in card.items() if key not in SERVER_ONLY_CARD_FIELDS}
+    return {**shown, "version": card_version(card)}
 
 
 # Group words of a one-meal avoidance and the dictionary category each covers ("今天不想吃肉"

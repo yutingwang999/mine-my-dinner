@@ -373,4 +373,56 @@ describe("ShoppingList", () => {
     await waitFor(() => expect(write).toHaveBeenCalled());
     expect(callsTo(calls, "POST", `${PATH}/confirm`)).toHaveLength(1);
   });
+
+  it("sends the revision of the newest list: each queued write the one the last write returned", async () => {
+    const user = userEvent.setup();
+    let rev = 3;
+    const next = (body: unknown, fields: Partial<ListView> = {}) => {
+      rev += 1;
+      return { ...exampleList(), items: (body as { items: ListView["items"] }).items, rev, ...fields };
+    };
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: (body) => next(body),
+      [`POST ${PATH}/confirm`]: (body) => next(body, { confirmed: true }),
+    });
+    vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    renderWithProviders(<Harness initial={exampleList()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove 大葱" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove 羊肉片" }));
+    await user.click(screen.getByRole("button", { name: "Confirm and copy" }));
+    await waitFor(() => expect(callsTo(calls, "POST", `${PATH}/confirm`)).toHaveLength(1));
+    const revs = [...callsTo(calls, "PUT", PATH), ...callsTo(calls, "POST", `${PATH}/confirm`)].map(
+      (call) => (call.body as { rev: number }).rev,
+    );
+    expect(revs).toEqual([3, 4, 5]);
+  });
+
+  it("a write refused as stale_list reads the list again and says so", async () => {
+    const user = userEvent.setup();
+    const fresh = exampleList({
+      rev: 9,
+      items: [...exampleList().items, item({ key: "u:9", group: "other", names: ["纸巾"], added: true })],
+    });
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: (body) =>
+        (body as { rev: number }).rev === 9
+          ? { ...fresh, items: (body as { items: ListView["items"] }).items, rev: 10 }
+          : reply(409, { code: "stale_list" }),
+      [`GET ${PATH}`]: () => fresh,
+    });
+    renderWithProviders(<Harness initial={exampleList()} />);
+    await user.click(screen.getByRole("button", { name: "Remove 大葱" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The list changed elsewhere and was refreshed.");
+    // The list another tab wrote shows; the refused removal is not applied.
+    expect(screen.getByRole("button", { name: "Name of 纸巾" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Name of 大葱" })).toBeInTheDocument();
+    expect(callsTo(calls, "GET", PATH)).toHaveLength(1);
+    // The next write is built on the list read again.
+    await user.click(screen.getByRole("button", { name: "Remove 大葱" }));
+    await waitFor(() => expect(callsTo(calls, "PUT", PATH)).toHaveLength(2));
+    const body = callsTo(calls, "PUT", PATH)[1].body as { rev: number; items: ListView["items"] };
+    expect(body.rev).toBe(9);
+    expect(body.items.map((i) => i.key)).toEqual(["i:1", "i:3", "i:4", "u:9"]);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
 });

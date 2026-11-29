@@ -388,16 +388,19 @@ export function PlanCard({
   const [saveError, setSaveError] = useState<unknown>(null);
   const tEdit = useTranslations("chat.edit");
   const errorText = useErrorText();
+  // The card as shown: a save or an edit names this version, refused once another tab changed it.
+  const card = { replyId: replyId ?? "", version: plan.version };
   const edit = usePlanEdit({
     threadId: threadId ?? "",
-    replyId: replyId ?? "",
+    card,
     onEdited: (next) => onEdited?.(next),
     onRefused: onEditRefused,
     onEditing,
   });
   // Edit controls show on the newest card of a thread that takes edits; busy disables them.
   const controls = editable && threadId !== null && replyId !== null && onEdited !== undefined;
-  const editDisabled = busy || edit.saving;
+  // A dish edit and a save of the card never overlap: each waits for the other.
+  const editDisabled = busy || edit.saving || savingPlan;
   const conflicts = plan.edit?.conflicts ?? [];
   const kept = plan.edit?.kept ?? [];
   const conflictText = useConflictText();
@@ -467,7 +470,7 @@ export function PlanCard({
         threadId={threadId as string}
         replyId={replyId as string}
         edit={edit}
-        disabled={busy}
+        disabled={busy || savingPlan}
         planIds={plan.recipes.map((recipe) => recipe.id)}
         buttonRef={addRef}
       />
@@ -490,7 +493,7 @@ export function PlanCard({
     onEditing?.(true);
     setSaveError(null);
     try {
-      onSaved?.(replyId as string, await savePlan(threadId as string, replyId as string, locale));
+      onSaved?.(replyId as string, await savePlan(threadId as string, card, locale));
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "unresolved_conflicts" && caught.body.plan) {
         // The save found a new conflict: the card comes back with the dish marked red.
@@ -518,7 +521,7 @@ export function PlanCard({
             <button
               type="button"
               className="btn-primary"
-              disabled={busy || savingPlan || saveBlocked}
+              disabled={busy || savingPlan || saveBlocked || !editable || edit.saving}
               onClick={() => void save()}
             >
               {savingPlan ? tShopping("saving") : savedEarlier ? tShopping("saveAgain") : tShopping("save")}

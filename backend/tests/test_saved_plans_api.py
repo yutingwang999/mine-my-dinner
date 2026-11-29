@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import func, select
 
 from minemydinner.agent.plan_card import meal_constraints
+from minemydinner.agent.saving import card_version
 from minemydinner.api.thread_locks import thread_lock
 from minemydinner.models import MealPlan, Recipe, ShoppingList
 from minemydinner.planning.context import load_planning_context
@@ -17,14 +18,21 @@ from tests.test_plan_edits_api import (  # noqa: F401
     env,
     ids,
     newest,
+    newest_version,
     planned_thread,
     thread,
     values_of,
 )
 
 
-def save(client, tid, reply_id=None, locale="zh"):
-    body = {"reply_id": reply_id or newest(client, tid), "locale": locale}
+def save(client, tid, reply_id=None, locale="zh", card_version=None):
+    """Saves the newest card as now stored, unless the test names another `reply_id` or
+    `card_version`."""
+    body = {
+        "reply_id": reply_id or newest(client, tid),
+        "card_version": card_version or newest_version(client, tid),
+        "locale": locale,
+    }
     return client.post(f"/api/chat/threads/{tid}/plan/save", json=body)
 
 
@@ -235,7 +243,10 @@ def test_draft_put_and_confirm(client, env):
         {**first, "note": "两个大的", "edited": True},
         {"group": "other", "names": ["纸巾"], "note": "一包"},
     ]
-    r = client.put(lists_url(tid, plan_id), json={"items": items, "removed_keys": [second["key"]]})
+    r = client.put(
+        lists_url(tid, plan_id),
+        json={"items": items, "removed_keys": [second["key"]], "rev": view["rev"]},
+    )
     assert r.status_code == 200, r.text
     saved = r.json()
     assert saved["confirmed"] is False
@@ -247,7 +258,7 @@ def test_draft_put_and_confirm(client, env):
     assert added["key"].startswith("u:") and added["added"] is True and added["parts"] == []
     confirmed = client.post(
         lists_url(tid, plan_id, "/confirm"),
-        json={"items": saved["items"], "removed_keys": saved["removed_keys"]},
+        json={"items": saved["items"], "removed_keys": saved["removed_keys"], "rev": saved["rev"]},
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["confirmed"] is True
@@ -255,7 +266,11 @@ def test_draft_put_and_confirm(client, env):
     assert list_row(env, plan_id).confirmed is True
     again = client.put(
         lists_url(tid, plan_id),
-        json={"items": saved["items"][:1], "removed_keys": [added["key"]]},
+        json={
+            "items": saved["items"][:1],
+            "removed_keys": [added["key"]],
+            "rev": confirmed.json()["rev"],
+        },
     )
     assert again.status_code == 200 and again.json()["confirmed"] is False
     assert keys_of(again.json()) == [first["key"]]
@@ -275,7 +290,10 @@ def test_list_refuses_injected_facts_and_bad_input(client, env):
         "added": False,
     }
     changed = {**first, "parts": [], "shortfall": {"amount": 9, "unit": "g", "have": 0}}
-    r = client.put(lists_url(tid, plan_id), json={"items": [changed, forged], "removed_keys": []})
+    r = client.put(
+        lists_url(tid, plan_id),
+        json={"items": [changed, forged], "removed_keys": [], "rev": view["rev"]},
+    )
     assert r.status_code == 200, r.text
     # The generated line the client left out stays as stored: removals are explicit only.
     by_key = {i["key"]: i for i in r.json()["items"]}
@@ -287,12 +305,19 @@ def test_list_refuses_injected_facts_and_bad_input(client, env):
     assert added["added"] is True and added["parts"] == [] and added["shortfall"] is None
     assert added["key"].startswith("u:")
     url = lists_url(tid, plan_id)
+    rev = r.json()["rev"]
     for bad in (
-        {"items": [{"group": "other", "names": [""]}], "removed_keys": []},
-        {"items": [{"group": "other", "names": ["x" * 101]}], "removed_keys": []},
-        {"items": [{"group": "other", "names": ["x"], "note": "y" * 201}], "removed_keys": []},
-        {"items": [{"group": "nowhere", "names": ["x"]}], "removed_keys": []},
-        {"items": [{"group": "other", "names": ["x"]}] * 201, "removed_keys": []},
+        {"items": [{"group": "other", "names": [""]}], "removed_keys": [], "rev": rev},
+        {"items": [{"group": "other", "names": ["x" * 101]}], "removed_keys": [], "rev": rev},
+        {
+            "items": [{"group": "other", "names": ["x"], "note": "y" * 201}],
+            "removed_keys": [],
+            "rev": rev,
+        },
+        {"items": [{"group": "nowhere", "names": ["x"]}], "removed_keys": [], "rev": rev},
+        {"items": [{"group": "other", "names": ["x"]}] * 201, "removed_keys": [], "rev": rev},
+        # A write must name the list revision it was made on.
+        {"items": [], "removed_keys": []},
     ):
         assert client.put(url, json=bad).status_code == 422
 
@@ -303,7 +328,7 @@ def test_list_editable_during_run(client, env):
     with thread_lock(tid):
         r = client.put(
             lists_url(tid, view["plan_id"]),
-            json={"items": view["items"][:1], "removed_keys": []},
+            json={"items": view["items"][:1], "removed_keys": [], "rev": view["rev"]},
         )
         assert r.status_code == 200, r.text
         assert client.get(lists_url(tid, view["plan_id"])).status_code == 200
@@ -316,7 +341,7 @@ def test_list_of_other_thread_404(client, env):
     assert client.get(lists_url(other, plan_id)).json()["code"] == "not_found"
     for method, suffix in (("put", ""), ("post", "/confirm")):
         r = getattr(client, method)(
-            lists_url(other, plan_id, suffix), json={"items": [], "removed_keys": []}
+            lists_url(other, plan_id, suffix), json={"items": [], "removed_keys": [], "rev": 0}
         )
         assert r.status_code == 404 and r.json()["code"] == "not_found"
     assert client.get(lists_url(tid, 999999999)).status_code == 404
@@ -330,7 +355,8 @@ def test_resave_carries_user_work(client, env):
     items = [i for i in view["items"] if i["key"] != tomato]
     items.append({"group": "other", "names": ["保鲜袋"]})
     r = client.post(
-        lists_url(tid, plan_id, "/confirm"), json={"items": items, "removed_keys": [tomato]}
+        lists_url(tid, plan_id, "/confirm"),
+        json={"items": items, "removed_keys": [tomato], "rev": view["rev"]},
     )
     assert r.status_code == 200 and r.json()["confirmed"] is True
     assert edit(client, tid, "add", recipe_id=env.pork.id).status_code == 200
@@ -357,8 +383,10 @@ def test_save_makes_no_model_call(client, env):
     calls = len(env.model.sent)
     view = save(client, tid).json()["list"]
     plan_id = view["plan_id"]
-    body = {"items": view["items"], "removed_keys": []}
-    assert client.put(lists_url(tid, plan_id), json=body).status_code == 200
+    body = {"items": view["items"], "removed_keys": [], "rev": view["rev"]}
+    put = client.put(lists_url(tid, plan_id), json=body)
+    assert put.status_code == 200
+    body["rev"] = put.json()["rev"]
     assert client.post(lists_url(tid, plan_id, "/confirm"), json=body).status_code == 200
     assert len(env.model.sent) == calls
 
@@ -396,20 +424,102 @@ def test_failed_commit_restores_saved_state(client, env, monkeypatch):
     assert values["saved_plan_id"] == first and values["saved_plans"] == before
 
 
-def test_stale_put_keeps_new_generated_lines(client, env):
+def test_stale_list_write_refused(client, env):
     tid = with_egg(client, env)
     view = save(client, tid).json()["list"]
     plan_id = view["plan_id"]
-    # The plan gains a dish and is saved again: the draft gains 五花肉.
+    # The plan gains a dish and is saved again: the draft gains 五花肉 and a new revision.
     assert edit(client, tid, "add", recipe_id=env.pork.id).status_code == 200
+    resaved = save(client, tid).json()["list"]
     pork = f"i:{by_zh(env.session, '五花肉').id}"
-    assert pork in keys_of(save(client, tid).json()["list"])
-    # A PUT built from the old draft, which never had that line.
-    r = client.put(lists_url(tid, plan_id), json={"items": view["items"], "removed_keys": []})
-    assert r.status_code == 200, r.text
-    assert pork in keys_of(r.json()) and pork not in r.json()["removed_keys"]
+    assert pork in keys_of(resaved) and resaved["rev"] != view["rev"]
     stored = list_row(env, plan_id).items
-    assert pork in [i["key"] for i in stored["items"]] and stored["removed_keys"] == []
+    # A PUT or confirm built from the old draft is refused; nothing is written.
+    for method, suffix in (("put", ""), ("post", "/confirm")):
+        body = {"items": view["items"], "removed_keys": [], "rev": view["rev"]}
+        r = getattr(client, method)(lists_url(tid, plan_id, suffix), json=body)
+        assert r.status_code == 409 and r.json()["code"] == "stale_list", r.text
+    row = list_row(env, plan_id)
+    assert row.items == stored and row.confirmed is False and row.rev == resaved["rev"]
+
+
+def test_other_tab_added_line_survives_a_stale_tab(client, env):
+    tid = with_egg(client, env)
+    view = save(client, tid).json()["list"]
+    plan_id = view["plan_id"]
+    # Tab B adds a line by hand.
+    tab_b = client.put(
+        lists_url(tid, plan_id),
+        json={
+            "items": [*view["items"], {"group": "other", "names": ["纸巾"]}],
+            "removed_keys": [],
+            "rev": view["rev"],
+        },
+    )
+    assert tab_b.status_code == 200, tab_b.text
+    # Tab A, still showing the list without it, confirms its own copy: refused.
+    tab_a = client.post(
+        lists_url(tid, plan_id, "/confirm"),
+        json={"items": view["items"], "removed_keys": [], "rev": view["rev"]},
+    )
+    assert tab_a.status_code == 409 and tab_a.json()["code"] == "stale_list"
+    row = list_row(env, plan_id)
+    assert row.confirmed is False
+    assert [i["names"] for i in row.items["items"] if i["added"]] == [["纸巾"]]
+    # Read again, tab A gets tab B's list and its revision; its write then goes through.
+    fresh = client.get(lists_url(tid, plan_id)).json()
+    assert fresh == tab_b.json()
+    again = client.post(
+        lists_url(tid, plan_id, "/confirm"),
+        json={"items": fresh["items"], "removed_keys": [], "rev": fresh["rev"]},
+    )
+    assert again.status_code == 200 and again.json()["confirmed"] is True
+
+
+def test_every_list_write_bumps_rev_and_updated_at(client, env):
+    tid = with_egg(client, env)
+    view = save(client, tid).json()["list"]
+    plan_id = view["plan_id"]
+    revs = [view["rev"]]
+    times = [list_row(env, plan_id).updated_at]
+    body = {"items": view["items"], "removed_keys": []}
+    put = client.put(lists_url(tid, plan_id), json={**body, "rev": revs[-1]})
+    revs.append(put.json()["rev"])
+    times.append(list_row(env, plan_id).updated_at)
+    confirmed = client.post(lists_url(tid, plan_id, "/confirm"), json={**body, "rev": revs[-1]})
+    revs.append(confirmed.json()["rev"])
+    times.append(list_row(env, plan_id).updated_at)
+    revs.append(save(client, tid).json()["list"]["rev"])
+    times.append(list_row(env, plan_id).updated_at)
+    assert len(set(revs)) == 4 and revs == sorted(revs)
+    assert times == sorted(times) and len(set(times)) == 4
+
+
+def test_save_on_a_card_changed_elsewhere_refused(client, env):
+    tid = with_egg(client, env)
+    seen = newest_version(client, tid)
+    # Another tab removes the egg dish from the same card.
+    assert edit(client, tid, "remove", recipe_id=env.egg.id).status_code == 200
+    before = values_of(env, tid)
+    r = save(client, tid, card_version=seen)
+    assert r.status_code == 409 and r.json()["code"] == "stale_card"
+    assert plan_rows(env, tid) == 0
+    after = values_of(env, tid)
+    assert after["reply_plans"] == before["reply_plans"]
+    assert after.get("saved_plan_id") is None
+    # Without the version the body is refused.
+    body = {"reply_id": newest(client, tid), "locale": "zh"}
+    assert client.post(f"/api/chat/threads/{tid}/plan/save", json=body).status_code == 422
+
+
+def test_save_refusal_card_carries_version(client, env):
+    tid = planned_thread(client, env, with_wang=True)
+    reply_id = newest(client, tid)
+    rule(env.session, env.wang.id, "dietary restriction", ingredient="小白菜")
+    r = save(client, tid)
+    assert r.status_code == 409 and r.json()["code"] == "unresolved_conflicts"
+    stored = values_of(env, tid)["reply_plans"][reply_id]
+    assert r.json()["plan"]["version"] == card_version(stored)
 
 
 def test_save_drops_a_dish_that_left_the_library(client, env):

@@ -1,4 +1,5 @@
-import { type ChatPlan, type Locale, post, put } from "@/lib/chat";
+import { type ChatPlan, type Locale, get, post, put } from "@/lib/chat";
+import { type CardRef, cardFields } from "@/lib/planEdits";
 
 /** Mirrors backend planning/shopping.py: the categories in shelf order, then the unrecognized. */
 export const GROUP_ORDER = [
@@ -44,6 +45,8 @@ export type ServingsNote = { recipe_id: number; title: string; servings: number;
 export type ListView = {
   plan_id: number;
   confirmed: boolean;
+  /** The list's revision: a write sends the one it was built on, refused as 409 `stale_list` once the list moved on. */
+  rev: number;
   /** The save date. */
   saved_at: string;
   titles: string[];
@@ -52,8 +55,8 @@ export type ListView = {
   servings_notes: ServingsNote[];
 };
 
-/** What a list call sends: the whole draft, and the generated lines the user removed. */
-export type ListDraft = { items: ListItem[]; removed_keys: string[] };
+/** What a list call sends: the whole draft, the generated lines the user removed, and the revision it was built on. */
+export type ListDraft = { items: ListItem[]; removed_keys: string[]; rev: number };
 
 export type SaveResult = {
   plan_id: number;
@@ -64,9 +67,14 @@ export type SaveResult = {
 
 const base = (threadId: string) => `/api/chat/threads/${threadId}`;
 
-export async function savePlan(threadId: string, replyId: string, locale: Locale): Promise<SaveResult> {
-  const response = await post(`${base(threadId)}/plan/save`, { reply_id: replyId, locale });
+/** Saves the card the page shows; a card changed since (another tab) is refused as 409 `stale_card`. */
+export async function savePlan(threadId: string, card: CardRef, locale: Locale): Promise<SaveResult> {
+  const response = await post(`${base(threadId)}/plan/save`, { ...cardFields(card), locale });
   return (await response.json()) as SaveResult;
+}
+
+export async function readList(threadId: string, planId: number): Promise<ListView> {
+  return (await (await get(`${base(threadId)}/shopping-lists/${planId}`)).json()) as ListView;
 }
 
 export async function putList(threadId: string, planId: number, draft: ListDraft): Promise<ListView> {

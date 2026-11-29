@@ -9,6 +9,7 @@ import type { ChatPlan, Locale } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
 import {
   addDish,
+  type CardRef,
   type Conflict,
   keepDish,
   MEAL_KEY,
@@ -83,14 +84,14 @@ export type Asking = { action: "add" | "keep"; recipeId: number; conflicts: Conf
  */
 export function usePlanEdit({
   threadId,
-  replyId,
+  card,
   onEdited,
   onRefused,
   onEditing,
 }: {
   threadId: string;
-  /** The card the edits are made on: the reply's id. */
-  replyId: string;
+  /** The card the edits are made on: the reply's id and the version shown. */
+  card: CardRef;
   onEdited: (plan: ChatPlan) => void;
   onRefused?: (code: string) => void;
   onEditing?: (saving: boolean) => void;
@@ -132,9 +133,9 @@ export function usePlanEdit({
   }
 
   const add = (recipeId: number, confirm: Conflict[] = []) =>
-    run(() => addDish(threadId, replyId, recipeId, confirm, locale), { action: "add", recipeId });
+    run(() => addDish(threadId, card, recipeId, confirm, locale), { action: "add", recipeId });
   const keep = (recipeId: number, confirm: Conflict[]) =>
-    run(() => keepDish(threadId, replyId, recipeId, confirm, locale), { action: "keep", recipeId });
+    run(() => keepDish(threadId, card, recipeId, confirm, locale), { action: "keep", recipeId });
 
   return {
     saving,
@@ -142,10 +143,10 @@ export function usePlanEdit({
     asking,
     /** Tells the page the thread refused an edit as busy. */
     refused: (code: string) => onRefused?.(code),
-    remove: (recipeId: number) => run(() => removeDish(threadId, replyId, recipeId, locale)),
+    remove: (recipeId: number) => run(() => removeDish(threadId, card, recipeId, locale)),
     add,
     keep,
-    restore: () => run(() => restorePlan(threadId, replyId, locale)),
+    restore: () => run(() => restorePlan(threadId, card, locale)),
     /** Sends the asked action again with every conflict it named confirmed. */
     confirm: () =>
       asking === null

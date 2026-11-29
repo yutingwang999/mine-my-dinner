@@ -39,8 +39,8 @@ Counts per section (2026-11-29; the earlier sections were counted 2026-11-24):
 | Deferred from Phase 1 plan 3b-2 (one) | 13 | 1 | 0 | 13 |
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
 | Deferred from Phase 1 plan 3b-2 (two) | 13 | 4 | 4 | 1 |
-| Deferred from Phase 1 plan 3c | 23 | 4 | 0 | 0 |
-| **Total** | **179** | **28** | **5** | **85** |
+| Deferred from Phase 1 plan 3c | 24 | 5 | 0 | 1 |
+| **Total** | **180** | **29** | **5** | **86** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -771,7 +771,6 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 - `Open` **`planning/shopping.py` code shape (Task 4 review) (→ code health, any step).** A lambda is assigned to a name; `_held` is imported from `planning/stock.py` although private (expose it as `is_held`); `_plain_sums` repeats `sum_exact_amounts` with different rules (plain, non-optional lines only).
 - `Open` **S1 and the stock rules: the choice-group sum, a seasoning count-0 row, a parent count too small while its child is held (Task 4 review, out of scope) (→ the next plan that touches S1 or the stock rules).** `sum_exact_amounts` (S1) still sums lines of a choice group, which the list's own sum avoids; a seasoning row with count 0 and a parent line whose count is too small while a child is held both need a rule (the list guards against the second so that a held child gives no false shortfall).
 - `Open` **Save endpoint small gaps (Task 5 review) (→ code health, any step).** A process crash between `update_state` and `commit` leaves the reply marked saved with no row (an exception rolls back and restores the state; a hard crash cannot); the group endpoint ignores the thread it is called under; the headcount fallback of `build_list` (`constraints.headcount`, then the diner count, then 1) can differ from the card's.
-- `Open` **List endpoints: an omitted `u:` line is dropped, and `u:` keys in `removed_keys` are ignored (Task 5 review) (→ code health, any step).** A hand-added line leaves by omission, so a stale PUT built in another tab can drop a line added since; a generated line, by contrast, leaves only through `removed_keys`. Last write wins for a hand-added line.
 - `Open` **An older card with `saved.current` false shows the text of the earlier version (Task 6 review) (→ T1.9b).** The card shows the earlier text of the saved plan, not the version now saved; found in review and not yet judged.
 - `Open` **English unit plurals on the list (Task 6 review) (→ T1.9b).** "2 piece" reads wrong in the English UI; the frontend does not inflect units.
 - `Open` **Clearing a line's amount marks it edited (Task 6 review) (→ T1.9b).** An emptied amount counts as a user edit (`edited`) although nothing was typed in its place.
@@ -781,8 +780,20 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 - `Open` **The feasibility reason for a must-use ingredient can state a false fact (browser check, plan 3c; pre-existing) (→ code health, or plan 3b-3).** With the library holding a tomato dish but not of the requested type, the reason reads "你的菜谱库里没有用到番茄的菜" (seen when the parse read "做番茄炒蛋和一个肉菜" as one meat dish with must_use 番茄/鸡蛋). The reason should name the dish type it was checked for, so the stated fact is true.
 - `Open` **"番茄炒蛋换一个素菜" is read as a named replacement "素菜" (browser check, plan 3c) (→ plan 3b-3).** A dish type said as a name, so the change is not made. Covered by the dish-pointer versus food rule table input (plan 3b-2 (two) section).
 - `Open` **A change turn that keeps the plan unchanged shows "已保存的是之前的版本" on the new card (browser check, plan 3c) (→ T1.9b).** The new card's dishes equal the saved card's, but the new reply is not the saved reply, so the line and the "保存这一版" button appear. Compare fingerprints, not reply ids, for that line.
+  - Also (final review, plan 3c): after a save refused as 409 `unresolved_conflicts`, the client marks the saved card not current (`edited` sets `saved.current` false), while the server's fingerprint still says current, so the two disagree until the thread is read again. Fix both with one rule: the client takes "current" from the fingerprint (or from the card's `version`) the server reports.
+- `Open` **"有未确认的修改" versus "还没有确认" is client-only (final review) (→ T1.9b).** The list's status line tells a once-confirmed list that was edited from one never confirmed by `wasConfirmed`, a client state lost on reload, so after a reload an edited confirmed list reads "还没有确认". If the status line is kept (the user said not to change it for now), persist an `ever_confirmed` flag on the list row and return it in the list view.
+- `Open` **A confirm queued behind an edit refused as `stale_list` confirms the refreshed list (final-review re-review) (→ T1.9b).** If the user clicks "确认并复制" while their own edit is in flight and that edit is refused because another tab changed the list, `run()` re-reads the list and the queued confirm then confirms and copies the other tab's list, which the user did not see. Fix: a stale-generation counter that drops tasks (at least the confirm) queued before a `stale_list` refusal. Needs two tabs and a click during an in-flight write.
 - `Open` **Tick off bought items on the list (user 2026-11-29) (→ with phone access, Phase 3 or a LAN option).** A checkbox per line with a "bought" flag stored in the list row; only useful once the list can be opened on the phone in the shop (today it is copied out as text; some notes apps can turn pasted lines into a checklist). Style B (the two-line row) leaves room for a leading checkbox.
 - `Note` **Name edits do not carry over on a second save (Task 5 report).** `carry_over` keeps a hand-added line, a removal, and a note or amount edit; an edited name is rebuilt (spec 6.6 names only an amount edit).
 - `Note` **A removed generated line returns only by saving again (Task 5 report).** After a removal the server no longer has that line's facts in the client's hands, so there is no undo until the next save rebuilds the draft.
 - `Note` **The names of an "A 或 B" line are read-only (Task 6 report).** Editing them would collapse the options; the line's amount text, note and removal still work. A deviation accepted when the list was built.
 - `Note` **A rewritten card drops server-only fields (Task 5 report).** When `recheck` rewrites a card (a new conflict, or a dish that left the library), the rewrite drops fields such as a revised card's `unfinished` parts, as every edit does.
+- `Note` **One list row per plan: a re-save replaces a confirmed list with a draft at once (final review; deviation from spec 6.2).** Spec 6.2 said the confirmed list is replaced when the new one is confirmed; the code keeps one `shopping_lists` row per plan, so saving the plan again rebuilds that row as an unconfirmed draft (with the user's work carried over) at once. Consequence for T1.9: "deletion keeps confirmed lists" must decide what to do with a list that was confirmed and then edited or re-saved (it is unconfirmed now, but was confirmed once).
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **List endpoints: an omitted `u:` line is dropped, and `u:` keys in `removed_keys` are ignored (Task 5 review) (→ code health, any step).** A hand-added line leaves by omission, so a stale PUT built in another tab can drop a line added since; a generated line, by contrast, leaves only through `removed_keys`. Last write wins for a hand-added line.
+  - Status (2026-11-29): closed by the plan 3c final review fix: every list write sends the list revision (`rev`) it was built on and is refused as 409 `stale_list` when the list moved on, so a body from another tab never reaches the merge. Removal by omission stays for hand-added lines, which is now safe; the client reads the list again on `stale_list` and says so.
+
+</details>

@@ -12,6 +12,7 @@ from minemydinner.agent.labels import replace_nicknames, restore_labels
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import set_request_style
+from minemydinner.agent.saving import card_version
 from minemydinner.api import plan_edits
 from minemydinner.api.chat import ChatRuntime, get_chat_runtime
 from minemydinner.api.deps import get_llm_client
@@ -104,9 +105,18 @@ def newest(client, tid) -> str:
     return ids_with_plan[-1] if ids_with_plan else "no-reply"
 
 
+def newest_version(client, tid) -> str:
+    """The version of the thread's newest card, as the client got it ("none" when no card)."""
+    items = client.get(f"/api/chat/threads/{tid}").json().get("items", [])
+    plans = [i["plan"] for i in items if i["type"] == "assistant" and i["plan"]]
+    return plans[-1]["version"] if plans else "none"
+
+
 def edit(client, tid, action: str, locale: str = "zh", **body):
-    """A card action on the newest card, unless the test names another `reply_id`."""
+    """A card action on the newest card as now stored, unless the test names another
+    `reply_id` or `card_version`."""
     body.setdefault("reply_id", newest(client, tid))
+    body.setdefault("card_version", newest_version(client, tid))
     return client.post(
         f"/api/chat/threads/{tid}/plan/{action}", json={"locale": locale, **body}
     )
@@ -513,3 +523,44 @@ def test_edit_waits_for_running_stream(client, env, monkeypatch):
     cards = [i for i in body["items"] if i["type"] == "assistant"]
     assert cards[-1]["id"] != first
     assert not cards[-1]["plan"].get("edited")
+
+
+def test_card_carries_its_version(client, env):
+    tid = new_thread(client)
+    events = sse(post_message(client, tid, "今晚吃什么"))
+    [event_plan] = of(events, "plan")
+    stored = values_of(env, tid)["reply_plans"][event_plan["reply_id"]]
+    version = card_version(stored)
+    assert event_plan["version"] == version
+    assert [i["plan"]["version"] for i in thread(client, tid)["items"] if i.get("plan")] == [
+        version
+    ]
+    assert thread(client, tid)["current_plan"]["version"] == version
+    r = edit(client, tid, "add", recipe_id=env.egg.id)
+    assert r.status_code == 200, r.text
+    changed = r.json()["plan"]["version"]
+    assert changed != version
+    assert changed == card_version(values_of(env, tid)["reply_plans"][event_plan["reply_id"]])
+    assert newest_version(client, tid) == changed
+
+
+def test_edit_on_a_card_changed_elsewhere_refused(client, env):
+    tid = planned_thread(client, env)
+    assert edit(client, tid, "add", recipe_id=env.egg.id).status_code == 200
+    seen = newest_version(client, tid)
+    # Another tab removes the egg dish from the same card.
+    assert edit(client, tid, "remove", recipe_id=env.egg.id).status_code == 200
+    before = values_of(env, tid)
+    for action, body in (
+        ("remove", {"recipe_id": env.veg.id}),
+        ("add", {"recipe_id": env.pork.id}),
+        ("keep", {"recipe_id": env.veg.id, "confirm": []}),
+        ("restore", {}),
+    ):
+        r = edit(client, tid, action, card_version=seen, **body)
+        assert r.status_code == 409 and r.json()["code"] == "stale_card", (action, r.text)
+    assert values_of(env, tid)["reply_plans"] == before["reply_plans"]
+    # A card action without the version is refused as a bad body.
+    url = f"/api/chat/threads/{tid}/plan/remove"
+    body = {"reply_id": newest(client, tid), "recipe_id": env.veg.id, "locale": "zh"}
+    assert client.post(url, json=body).status_code == 422

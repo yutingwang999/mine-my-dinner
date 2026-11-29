@@ -1,6 +1,7 @@
 """Saving a plan (plan 3c spec 6.1): one `meal_plans` row per meal, overwritten on a later
 save, with one `meal_plan_items` row per dish."""
 
+import hashlib
 import json
 from datetime import datetime, timezone
 
@@ -16,11 +17,18 @@ def card_fingerprint(card: dict) -> str:
     overrides = (card.get("edit") or {}).get("overrides") or []
     return json.dumps(
         [
-            [r["id"] for r in card["recipes"]],
+            [r["id"] for r in card.get("recipes") or []],
             sorted(json.dumps(o, sort_keys=True) for o in overrides),
         ],
         sort_keys=True,
     )
+
+
+def card_version(card: dict) -> str:
+    """The card's version token: a short hash of its fingerprint. The client echoes it on a save
+    or a dish edit, which is refused as `stale_card` when the card changed since (plan 3c
+    spec 6.1, two tabs)."""
+    return hashlib.sha256(card_fingerprint(card).encode()).hexdigest()[:16]
 
 
 def saved_constraints(values: dict) -> dict:
@@ -73,7 +81,8 @@ def write_saved_plan(
 
 def list_view(session: Session, plan_id: int) -> dict | None:
     """A saved plan's list as the client gets it, or None when the plan or its list is gone:
-    `saved_at` is the plan's last save, `titles` its dishes in order."""
+    `saved_at` is the plan's last save, `titles` its dishes in order, `rev` the list's
+    revision, which a list write sends back."""
     plan = session.get(MealPlan, plan_id)
     row = session.scalar(select(ShoppingList).where(ShoppingList.plan_id == plan_id))
     if plan is None or row is None:
@@ -87,6 +96,7 @@ def list_view(session: Session, plan_id: int) -> dict | None:
     return {
         "plan_id": plan_id,
         "confirmed": row.confirmed,
+        "rev": row.rev,
         "saved_at": plan.confirmed_at.isoformat(),
         "titles": list(titles),
         **draft,

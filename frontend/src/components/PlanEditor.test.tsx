@@ -177,7 +177,7 @@ describe("PlanEditor search", () => {
     await searchFor("小白菜");
     await userEvent.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/add`)[0].body).toEqual({ recipe_id: 7, confirm: [], reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/add`)[0].body).toEqual({ recipe_id: 7, confirm: [], reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
     expect(screen.getAllByText("小白菜豆腐汤").length).toBeGreaterThan(0);
   });
@@ -202,7 +202,7 @@ describe("PlanEditor search", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Add anyway" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(2));
-    expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: asked, reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: asked, reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull();
   });
@@ -250,7 +250,7 @@ describe("PlanEditor search", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Confirm it contains none" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save allergens" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(2));
-    expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: [], reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: [], reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
   });
 
@@ -282,6 +282,7 @@ describe("PlanEditor search", () => {
     expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({
       recipe_id: recipeId,
       reply_id: "r1",
+      card_version: "v1",
       locale: "en",
     });
   });

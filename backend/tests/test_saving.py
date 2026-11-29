@@ -1,6 +1,11 @@
 from sqlalchemy import select
 
-from minemydinner.agent.saving import card_fingerprint, saved_constraints, write_saved_plan
+from minemydinner.agent.saving import (
+    card_fingerprint,
+    card_version,
+    saved_constraints,
+    write_saved_plan,
+)
 from minemydinner.models import MealPlan, MealPlanItem
 from minemydinner.recipes.service import delete_recipe
 from tests.planningfakes import make_recipe
@@ -89,6 +94,16 @@ def test_fingerprint_changes_with_dishes_and_overrides(session):
     assert card_fingerprint(base) != card_fingerprint(card_of(b, a))
     override = {"recipe_id": a.id, "diner_key": "diner:1"}
     assert card_fingerprint(base) != card_fingerprint(card_of(a, b, overrides=[override]))
+
+
+def test_version_follows_the_fingerprint(session):
+    a, b, _ = dishes(session)
+    version = card_version(card_of(a, b))
+    assert len(version) == 16 and int(version, 16) >= 0
+    assert version == card_version(card_of(a, b, log=[]))
+    assert version != card_version(card_of(b, a))
+    override = {"recipe_id": a.id, "diner_key": "diner:1"}
+    assert version != card_version(card_of(a, b, overrides=[override]))
 
 
 def test_recipe_delete_keeps_saved_title(session, tmp_path):

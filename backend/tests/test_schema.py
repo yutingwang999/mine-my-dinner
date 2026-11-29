@@ -165,6 +165,7 @@ def test_shopping_lists_hold_one_draft_per_plan(session):
         )
     }
     assert columns["confirmed"] == "NO" and columns["updated_at"] == "NO"
+    assert columns["rev"] == "NO"
     indexes = session.execute(
         text("SELECT indexdef FROM pg_indexes WHERE tablename='shopping_lists'")
     ).scalars().all()

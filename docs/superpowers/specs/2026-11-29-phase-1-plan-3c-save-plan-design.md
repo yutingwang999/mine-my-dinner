@@ -56,7 +56,7 @@ What success looks like: the user presses one button on the plan card, sees a li
 
 ### 5.1 Every card action carries its reply id
 
-Edits (`plan/remove`, `plan/add`, `plan/keep`, `plan/restore`, `plan/search`), save and the list endpoints take the `reply_id` of the card the user acted on. When it is not the newest card's (`newest_reply_id`), the request is refused with 409 `stale_card` and the UI reads the thread again. Closes the carryover item "Plan edit endpoints (Task 3 review)" for its reply-id part.
+Edits (`plan/remove`, `plan/add`, `plan/keep`, `plan/restore`, `plan/search`), save and the list endpoints take the `reply_id` of the card the user acted on. When it is not the newest card's (`newest_reply_id`), the request is refused with 409 `stale_card` and the UI reads the thread again. Closes the carryover item "Plan edit endpoints (Task 3 review)" for its reply-id part. Added by the final review: a card version (a hash of its dishes and overrides) travels with every card, and save and dish edits also send it (409 `stale_card` on mismatch), since a dish edit keeps the reply id; list writes send the list's `rev` (409 `stale_list`).
 
 ### 5.2 Edits and messages are serialised per thread
 

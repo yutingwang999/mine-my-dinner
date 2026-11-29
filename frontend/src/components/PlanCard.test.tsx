@@ -839,7 +839,7 @@ describe("PlanCard manual edits", () => {
     expect(screen.queryByText("Edited by hand")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Remove 牛肉汤" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/remove`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({ recipe_id: 2, reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({ recipe_id: 2, reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
     expect(screen.queryByText("牛肉汤")).toBeNull();
     expect(screen.queryByText(/Sending another message plans again/)).toBeNull();
@@ -893,7 +893,7 @@ describe("PlanCard manual edits", () => {
     expect(screen.getByText(/Some dishes have a new conflict/)).toBeInTheDocument();
     await userEvent.click(within(row).getByRole("button", { name: "Keep it" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/keep`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/keep`)[0].body).toEqual({ recipe_id: 2, confirm: [beef], reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/keep`)[0].body).toEqual({ recipe_id: 2, confirm: [beef], reply_id: "r1", card_version: "v1", locale: "en" });
     await waitFor(() => expect(screen.queryByText(/Changed since planning/)).toBeNull());
     unmount();
 
@@ -903,7 +903,7 @@ describe("PlanCard manual edits", () => {
     expect(within(again).queryByRole("button", { name: "Remove" })).toBeNull();
     await userEvent.click(within(again).getByRole("button", { name: "Remove 牛肉汤" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/remove`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({ recipe_id: 2, reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/remove`)[0].body).toEqual({ recipe_id: 2, reply_id: "r1", card_version: "v1", locale: "en" });
   });
 
   it("writes the reason sentences in Chinese", () => {
@@ -1004,7 +1004,7 @@ describe("PlanCard manual edits", () => {
     renderWithProviders(<Editable initial={edited()} />);
     await userEvent.click(screen.getByRole("button", { name: "Restore the model's plan" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/restore`)).toHaveLength(1));
-    expect(callsTo(calls, "POST", `${BASE}/restore`)[0].body).toEqual({ reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/restore`)[0].body).toEqual({ reply_id: "r1", card_version: "v1", locale: "en" });
     await waitFor(() => expect(screen.queryByText("Edited by hand")).toBeNull());
     expect(screen.queryByRole("button", { name: "Restore the model's plan" })).toBeNull();
     expect(screen.queryByText(/Sending another message plans again/)).toBeNull();
@@ -1201,6 +1201,7 @@ describe("PlanCard manual edits", () => {
       recipe_id: 2,
       confirm: [beef, other],
       reply_id: "r1",
+      card_version: "v1",
       locale: "en",
     });
   });
@@ -1231,7 +1232,7 @@ describe("PlanCard manual edits", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Confirm it contains none" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save allergens" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/keep`)).toHaveLength(2));
-    expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({ recipe_id: 2, confirm: [], reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({ recipe_id: 2, confirm: [], reply_id: "r1", card_version: "v1", locale: "en" });
     await waitFor(() => expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull());
   });
 });
@@ -1251,7 +1252,14 @@ describe("PlanCard saving", () => {
     rule_type: "dietary restriction",
     lines: ["牛肉"],
   };
-  const props = { actionable: true, threadId: "t1", replyId: "r1", onEdited: vi.fn(), onSaved: vi.fn() };
+  const props = {
+    actionable: true,
+    editable: true,
+    threadId: "t1",
+    replyId: "r1",
+    onEdited: vi.fn(),
+    onSaved: vi.fn(),
+  };
 
   afterEach(() => vi.unstubAllGlobals());
 
@@ -1270,6 +1278,33 @@ describe("PlanCard saving", () => {
   it("is disabled while busy", () => {
     renderWithProviders(<PlanCard plan={plan()} {...props} busy />);
     expect(screen.getByRole("button", { name: "Use this plan" })).toBeDisabled();
+  });
+
+  it("is disabled when the card takes no edits", () => {
+    renderWithProviders(<PlanCard plan={plan()} {...props} editable={false} />);
+    expect(screen.getByRole("button", { name: "Use this plan" })).toBeDisabled();
+  });
+
+  it("is disabled while a dish edit is in flight", async () => {
+    mockFetch({ "POST /api/chat/threads/t1/plan/remove": () => new Promise(() => {}) as never });
+    const two = plan({
+      recipes: [
+        { id: 1, title: "葱花蛋", dish_type: "vegetable dish", time_min: 10, time_source: "stated", servings: 2 },
+        { id: 2, title: "清炒白菜", dish_type: "vegetable dish", time_min: 10, time_source: "stated", servings: 2 },
+      ],
+    });
+    renderWithProviders(<PlanCard plan={two} {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove 清炒白菜" }));
+    expect(screen.getByRole("button", { name: "Use this plan" })).toBeDisabled();
+  });
+
+  it("disables the dish edits while the save is in flight", async () => {
+    mockFetch({ [`POST ${SAVE}`]: () => new Promise(() => {}) as never });
+    renderWithProviders(<PlanCard plan={plan()} {...props} />);
+    expect(screen.getByRole("button", { name: "Remove 葱花蛋" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    expect(screen.getByRole("button", { name: "Remove 葱花蛋" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "+ Add a dish" })).toBeDisabled();
   });
 
   it("shows 已保存 when the card is saved and current", () => {
@@ -1314,7 +1349,7 @@ describe("PlanCard saving", () => {
     renderWithProviders(<PlanCard plan={plan()} {...props} onSaved={onSaved} />);
     await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith("r1", result));
-    expect(callsTo(calls, "POST", SAVE)[0].body).toEqual({ reply_id: "r1", locale: "en" });
+    expect(callsTo(calls, "POST", SAVE)[0].body).toEqual({ reply_id: "r1", card_version: "v1", locale: "en" });
   });
 
   it("shows the marked card a refused save returns", async () => {

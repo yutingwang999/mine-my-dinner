@@ -32,6 +32,7 @@ export function exampleList(fields: Partial<ListView> = {}): ListView {
   return {
     plan_id: 7,
     confirmed: false,
+    rev: 3,
     saved_at: "2026-11-29T10:00:00",
     titles: ["番茄炒蛋", "葱爆羊肉"],
     items: [
