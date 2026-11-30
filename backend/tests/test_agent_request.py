@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v13+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v14+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -708,7 +708,7 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v13+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v14+pick_v6"
     assert PROMPT_VERSIONS["parse"] == "parse_v8"
     assert load_prompt("parse") == (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
 
@@ -1470,16 +1470,18 @@ def test_follow_up_v12_is_frozen_and_within_budget():
     assert "slip" not in v12
 
 
-def test_follow_up_v13_is_in_use_and_within_budget():
+def test_follow_up_v13_is_frozen_and_within_budget():
     """Plan 3b-3a approach C: the same rules and schema as follow_up_v12, written from scratch
-    and shorter (under 6,000 characters, user 2026-11-30)."""
+    and shorter (under 6,000 characters, user 2026-11-30). Used by round 19, so it never
+    changes; follow_up_v14 is its next version."""
+    import hashlib
     from typing import get_args
 
     from minemydinner.agent.follow_up import FollowUpReading
 
-    v13 = (PROMPT_DIR / "follow_up_v13.md").read_text(encoding="utf-8")
-    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v13"
-    assert load_prompt("follow_up") == v13
+    reader = (PROMPT_DIR / "follow_up_v13.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "72832c90c2f3e9c101a79f3e364fe5d740e8e62d5c6d0b1a6a48d589d9561c4d"
+    v13 = reader.decode("utf-8")
     assert len(v13) < 6000
     for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
         assert f"- {kind}:" in v13
@@ -1491,6 +1493,30 @@ def test_follow_up_v13_is_in_use_and_within_budget():
     assert "Praise alone is other" in v13 and "also_accepts true" in v13
     assert "never a single food" in v13
     assert 'no ids, marks or "Diner N"' in v13
+
+
+def test_follow_up_v14_is_in_use_and_within_budget():
+    """follow_up_v13 plus two lines round 19 showed missing: a message that changes who eats is
+    people even when it also asks a change (with v12's example), and a fresh start is a
+    different meal instead of a change to this one."""
+    from typing import get_args
+
+    from minemydinner.agent.follow_up import FollowUpReading
+
+    v14 = (PROMPT_DIR / "follow_up_v14.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v14"
+    assert load_prompt("follow_up") == v14
+    assert len(v14) < 6000
+    for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
+        assert f"- {kind}:" in v14
+    assert "It is people even when it also asks a change" in v14
+    assert "我妹妹今晚也来，再加个汤" in v14
+    assert "a different meal instead of changing this one" in v14
+    assert "The words decide, not how many dishes happen to match" in v14
+    assert "Never guess another dish" in v14
+    assert "Praise alone is other" in v14 and "also_accepts true" in v14
+    assert "never a single food" in v14
+    assert 'no ids, marks or "Diner N"' in v14
 
 
 def test_follow_up_v10_names_every_kind_and_the_settled_rules():
