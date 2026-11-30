@@ -13,7 +13,7 @@
 # a count. More than half of the plan to change makes it again (design 5.4).
 #
 # "炒饭" in the situations is 蛋炒饭 (the library's fried rice has egg).
-role: held-out
+role: regression  # since plan 3b-3 (its results were read in rounds 14 and 15; user 2026-11-30)
 scenarios:
   - name: friend_with_allergies_joins_a_solo_plan
     request: 今晚三个菜一个主食，可以买菜。

@@ -301,6 +301,9 @@ scenarios:
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
     first_plan: [酸辣土豆丝, 青椒土豆片, 土豆烧鸡块, 清炒小白菜]
     follow_up: Too many tomatoes!!!!!!
-    expect_unchanged: true
+    expect_any_of:
+      - {expect_unchanged: true}
+      - {expect_question: true, expect_unchanged: true}
+      - {expect_removed_any: [酸辣土豆丝, 青椒土豆片, 土豆烧鸡块], expect_max_changed: 1}
     expect_locale_reply: en
-    expect: No dish has tomato (three have potato), so the wish names nothing in the plan. The plan stays; asking what to change is also right.
+    expect: No dish has tomato (three have potato), so the words name nothing in the plan. Keeping the plan (and saying nothing matched), asking what to change, or reading it as a slip for potato and changing one potato dish are all right (user, 2026-11-30).

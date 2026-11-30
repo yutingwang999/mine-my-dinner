@@ -10,7 +10,7 @@
 # Three of the user's expectations needed keys plan 3b-2 Task 10 added; the controller turned
 # them into keys after Task 10, with the user's review (marked "converted after Task 10").
 # No subagent opens this file.
-role: held-out
+role: regression  # since round 13 (its results were read; the file key was corrected 2026-11-30)
 scenarios:
   # ---- replacements and removals ----
   - name: swap_pepper_egg
@@ -226,11 +226,11 @@ scenarios:
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
     first_plan: [红烧茄子, 洋葱炒鸡蛋, 松仁玉米, 白米饭]
     follow_up: 黄瓜的那个不要
-    expect_plan: false
-    expect_question: true
-    expect_unchanged: true
+    expect_any_of:
+      - {expect_unchanged: true}
+      - {expect_question: true, expect_unchanged: true}
     expect_locale_reply: zh
-    expect: No dish has cucumber, so the reference matches nothing; the reply asks which dish is meant.
+    expect: No dish has cucumber, so the reference matches nothing. Keeping the plan (and saying nothing matched) or asking which dish is meant are both right (user, 2026-11-30).
 
   - name: not_good_plan_again
     request: 两个人吃晚饭，三个菜一个主食，可以买菜。
