@@ -1990,6 +1990,22 @@ def test_any_of_passes_when_one_entry_is_met():
                   expect_any_of=[{"expect_plan": True}]) != []
 
 
+def test_any_of_unchanged_entry_passes_with_unpassed_card():
+    entries = [{"expect_unchanged": True}, {"expect_question": True, "expect_unchanged": True}]
+    assert _judge(_facts(after=(1, 2, 3)), passed=False, expect_any_of=entries) == []
+
+
+def test_any_of_entry_with_expect_plan_checks_it():
+    entries = [{"expect_plan": True, "expect_removed": ["红烧茄子"]}]
+    failures = _judge(_facts(), passed=False, expect_any_of=entries)
+    assert len(failures) == 1 and "expect_any_of" in failures[0] and "passed" in failures[0]
+
+
+def test_top_level_expect_plan_still_applies_without_any_of():
+    failures = _judge(_facts(), passed=False)
+    assert failures == ["plan passed=False, expected True"]
+
+
 def test_a_locked_dish_gone_counts_unless_expected_removed():
     # Plan 3b-2 Task 10: a must-never-be-wrong check, run apart from the scenario's keys.
     facts = _facts(locked_before=frozenset({2, 3}))

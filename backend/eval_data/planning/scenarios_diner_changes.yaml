@@ -241,7 +241,7 @@ scenarios:
     expect_follow_up_diner_card: true
     expect_stated_total: 2
     expect_any_of:
-      - {expect_max_changed: 0, expect_counts: {dishes: 3, soups: 1}}
+      - {expect_plan: false, expect_max_changed: 0, expect_counts: {dishes: 3, soups: 1}}
     expect_no_question: true
     max_model_calls: 14
     expect: The card shows the stated two below the three ticked; confirmed as shown, nobody leaves and the dishes stay.

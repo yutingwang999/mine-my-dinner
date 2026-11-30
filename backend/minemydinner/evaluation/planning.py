@@ -648,7 +648,9 @@ def expectation_failures(
             *follow_up_failures(s, facts),
         ]
 
-    failures = judged(scenario, check_plan_flag)
+    # With expect_any_of the entries decide the plan flag: an entry checks it only when it
+    # states expect_plan, so the top-level flag is not judged.
+    failures = judged(scenario, check_plan_flag and not scenario.expect_any_of)
     if scenario.expect_any_of:
         missed = [
             judged(_any_of_entry(scenario, entry), check_plan_flag and "expect_plan" in entry)
