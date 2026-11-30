@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v13+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -708,7 +708,7 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v13+pick_v6"
     assert PROMPT_VERSIONS["parse"] == "parse_v8"
     assert load_prompt("parse") == (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
 
@@ -1454,10 +1454,13 @@ def test_follow_up_v11_is_frozen():
     assert "whose wish_targets is exactly one dish" in v11
 
 
-def test_follow_up_v12_is_in_use_and_within_budget():
-    v12 = (PROMPT_DIR / "follow_up_v12.md").read_text(encoding="utf-8")
-    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v12"
-    assert load_prompt("follow_up") == v12
+def test_follow_up_v12_is_frozen_and_within_budget():
+    import hashlib
+
+    # Used by round 18 (plan 3b-3a approach A), so it never changes.
+    reader = (PROMPT_DIR / "follow_up_v12.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "fb85889b4f261f74a9c71261d1aa5dab75e99a9708116854a4350d10c3c97207"
+    v12 = reader.decode("utf-8")
     assert len(v12) < 8000
     # v11's development run: a have-one wish still named three targets, and a name no dish
     # has was taken as a slip for an unrelated dish. v12: one replace for a have-one wish; a
@@ -1465,6 +1468,29 @@ def test_follow_up_v12_is_in_use_and_within_budget():
     assert "changes one dish: remove the one plan dish X would most naturally take the place of" in v12
     assert "not even one that seems close" in v12
     assert "slip" not in v12
+
+
+def test_follow_up_v13_is_in_use_and_within_budget():
+    """Plan 3b-3a approach C: the same rules and schema as follow_up_v12, written from scratch
+    and shorter (under 6,000 characters, user 2026-11-30)."""
+    from typing import get_args
+
+    from minemydinner.agent.follow_up import FollowUpReading
+
+    v13 = (PROMPT_DIR / "follow_up_v13.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v13"
+    assert load_prompt("follow_up") == v13
+    assert len(v13) < 6000
+    for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
+        assert f"- {kind}:" in v13
+    assert "The words decide, not how many dishes happen to match" in v13
+    assert "tired of a dish" in v13
+    assert "Never guess another dish" in v13
+    assert "Dish types are never dish names" in v13
+    assert "Add only when the words ask for more" in v13
+    assert "Praise alone is other" in v13 and "also_accepts true" in v13
+    assert "never a single food" in v13
+    assert 'no ids, marks or "Diner N"' in v13
 
 
 def test_follow_up_v10_names_every_kind_and_the_settled_rules():
