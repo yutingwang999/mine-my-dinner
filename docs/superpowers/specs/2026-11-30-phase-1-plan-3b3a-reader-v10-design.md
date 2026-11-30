@@ -73,6 +73,7 @@ For a follow-up on a plan with dishes. The distinction is in the words, never in
 | Leave a food out of this meal, for no one in particular ("不想吃 X", "今天不要 X", "不吃 X"), even when only one dish uses X | `meal_avoid` only; `remove` empty for those dishes | Every dish using X is replaced; counts stay |
 | A person's lasting rule ("我不吃 X", "小王过敏 Y") | `people` | Diner card |
 | Name something no plan dish has (a dish or a food) | Any of: a wish with no target (plan unchanged, the reply says nothing matched); ask which dish; when it is clearly a slip for a plan dish, act on that dish and say so in `reading` with `ambiguous: true` (user, 2026-11-30, Section 2.1 of the analysis) | Unchanged / which-dish question / that dish only; never an unrelated dish |
+| A complaint that a dish comes too often ("总吃 X", "又是 X", "X 吃腻了") | `remove` with `mode: replace` and `for_wish: true`, and the complaint in the user's words as `wish` (user, 2026-11-30, after round 17) | A replace slot under the wish, so the picker reads "something different", not the dish's name |
 | "再 / 加 / 多 / 另外 来一个 X" | `add` | An added slot |
 | "来一个 X / 要一个 X" with none of those words | A wish with targets: one dish of the plan becomes X; counts unchanged (user, 2026-11-30, Section 2.3) | A replace slot under the wish |
 | A dish type said as a name ("换一个素菜", "汤不要了") | The type, never a dish name: `mode: replace` with `dish_type`, or a drop of the plan's dishes of that type | No "not in the library" for a type word |

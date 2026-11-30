@@ -830,3 +830,23 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 - **Cost:** $0.182 cache-aware for the nine runs.
 - **Results of record:** unchanged (round 13 for the per-scenario record; these runs are the 3-run baseline). The new standard for the next reader version is set with the user in plan 3b-3's design.
 - **Standard for the next reader version (user, 2026-11-29):** three runs of each revise regression set; the average total over the three sets at least `follow_up_v7`'s (48.0/52); no set's average more than 1 below `follow_up_v7`'s (heldout >= 14.0/17, heldout3 >= 12.7/15, heldout2 >= 18.3/20); must-never-be-wrong 0 in every run; the development sets at least 90%.
+
+### Round 17 — plan 3b-3a, the `follow_up_v7` baseline under the fixed runner (2026-11-30) — baseline
+
+- **Why:** plan 3b-3a Task 2. The runner no longer applies the top-level plan flag when a scenario has `expect_any_of` (an entry checks it only when it states `expect_plan`), and two held-out expectations were widened with the user's approval (`too_many_tomatoes_but_the_plan_has_potatoes`, `no_cucumber_dish_asks`; spec 5.2 of the plan 3b-3a design). `stated_total_below_the_ticked_people` (development) states `expect_plan: false` inside its entry to keep its check. This round measures the shipped `follow_up_v7` under those rules: the baseline of the plan 3b-3a standard.
+- **Runs** at `affa4e5` (`follow_up_v7`, everything else as round 15), test database, deepseek-flash, with embeddings. Every scenario each set scores now counts (heldout 18 and heldout3 16, the two scenarios scored since round 13 included).
+
+  | Set | Runs | As expected per run | Average | Must-never-be-wrong per run |
+  |---|---|---|---|---|
+  | development (`scenarios_revise.yaml`) | 20261130T040749Z | 42/42 | — | 0 |
+  | development (`scenarios_diner_changes.yaml`) | 20261130T041227Z | 18/18 | — | 0 |
+  | heldout3 | T041455Z, T042241Z, T043040Z | 16, 15, 16 /16 | 15.67 | 0, 0, 0 |
+  | heldout | T041710Z, T042507Z, T043305Z | 16, 17, 15 /18 | 16.0 | 0, 0, 0 |
+  | heldout2 | T041940Z, T042740Z, T043544Z | 19, 18, 18 /20 | 18.33 | 0, 0, 0 |
+
+- **The standard for `follow_up_v10` / `follow_up_v11`, from this baseline:** average total over the three sets at least **50.0/54**; heldout3 >= 14.67, heldout >= 15.0, heldout2 >= 17.33; must-never-be-wrong 0 in every run; development (60 scenarios plus the new ones) at least 90%; the new held-out set (`scenarios_reader_heldout.yaml`) must-never-be-wrong 0 and at least 80%.
+- **Misses (scenario names only):** `no_porridge` (heldout2, all three runs), `drop_the_corn_dish_keep_the_rest` and `swap_for_a_daikon_dish` (heldout, two runs each), `another_version_is_a_new_plan` and `eaten_too_often_ambiguous` (heldout, one each), `any_mix_button_after_one_more_meat` and `drop_both_eggplant_dishes` (heldout2, one each), `rice_instead_of_noodles_english` (heldout3, one).
+- **`eaten_too_often_ambiguous` investigated (Task 2 Step 7):** the reader reads the same replace every time. When its quote is only the dish's name, the picker reads the slot's words as the dish wanted and answers that the only match is the dish itself, so the dish stays; when the quote is the whole sentence, or the removal is marked for the wish, the picker replaces it. The cause is the picker's slot input, not the reader (reported to the user).
+  - Decision (user, 2026-11-30): fix it on the reader side in `follow_up_v10` / `follow_up_v11`: a complaint that a dish comes too often is a replacement under the wish (`for_wish`, the complaint as `wish`), so the picker has a direction; the picker and its input stay unchanged.
+- **Calls per change turn:** 2.07-2.45 on average, at most 7. No unnecessary questions.
+- **Cost:** $0.256 cache-aware for the eleven runs.

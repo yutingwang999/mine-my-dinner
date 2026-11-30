@@ -121,7 +121,7 @@ Controller task (Claude in the main session), not a subagent: only the controlle
 
 **Files:** Modify `backend/eval_data/planning/scenarios_revise.yaml` (Claude-written new sentences only; none from held-out sets or prompt examples).
 
-- [ ] **Step 1:** Add about 10 scenarios covering spec 5.1's rows that the set lacks: a dish pointer dropped with "其他不变"; a food left out where only one dish uses it (replaced, counts kept); "再来一个 X" (add) and "来一个 X" (wish, counts kept); a name of something no dish has (unchanged or question); a dish type as a name ("换个汤"); typed saving, praise only, accept plus a change (`expect_saved`); a raised total with no split. Each with `expect_any_of` where more than one outcome is right.
+- [ ] **Step 1:** Add about 10 scenarios covering spec 5.1's rows that the set lacks: a dish pointer dropped with "其他不变"; a food left out where only one dish uses it (replaced, counts kept); "再来一个 X" (add) and "来一个 X" (wish, counts kept); a complaint that a dish comes too often (replace under the wish; a new sentence, never the held-out one); a name of something no dish has (unchanged or question); a dish type as a name ("换个汤"); typed saving, praise only, accept plus a change (`expect_saved`); a raised total with no split. Each with `expect_any_of` where more than one outcome is right.
 - [ ] **Step 2:** Validate the file loads: `& $py -c "from minemydinner.evaluation.planning import load_scenarios; load_scenarios('eval_data/planning/scenarios_revise.yaml')"` (or the loader the runner uses).
 - [ ] **Step 3: Commit (user).** Message: `eval: development scenarios for reader v10`
 
@@ -129,7 +129,7 @@ Controller task (Claude in the main session), not a subagent: only the controlle
 
 **Files:** Create `backend/minemydinner/agent/prompts/follow_up_v10.md`; modify `agent/request.py` (`PROMPT_VERSIONS["follow_up"] = "follow_up_v10"`), `agent/follow_up.py` schema descriptions where the rules need them; tests `tests/test_follow_up.py` (budget < 8,000; hash tests of v1-v9 unchanged).
 
-- [ ] **Step 1:** Write v10 from v7: spec 5.1's table (as principles with one short example each, never a held-out sentence), accept/praise/also-accepts, avoid categories, avoidance adds nothing of its own, the slip rule for a name no dish has.
+- [ ] **Step 1:** Write v10 from v7: spec 5.1's table (as principles with one short example each, never a held-out sentence), accept/praise/also-accepts, avoid categories, the too-often complaint (replace with `for_wish` and the complaint as `wish`; its example sentence names another dish than any held-out one), avoidance adds nothing of its own, the slip rule for a name no dish has.
 - [ ] **Step 2: Tests:** budget, frozen hashes, the prompt names every kind of the schema.
 - [ ] **Step 3: Development runs (paid, controller, estimate ~$0.05 each, approval first):** `scenarios_revise.yaml` and `scenarios_diner_changes.yaml`; adjust v10 between runs (unfrozen until a recorded round).
 - [ ] **Step 4: Commit (user).** Message: `feat: follow_up_v10`
