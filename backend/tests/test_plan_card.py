@@ -149,3 +149,62 @@ def test_a_parsed_group_word_stores_its_category(session, seeded):  # noqa: F811
     from minemydinner.agent.plan_card import parsed_avoid_categories
 
     assert parsed_avoid_categories(["肉", "香菜", "海鲜"]) == {"肉": "meat", "海鲜": "seafood"}
+
+
+# ---- a category is ignored for a word that is one dictionary food (spec 5.3 fact check) ----
+
+
+def _vegetable_ids(session) -> set[int]:
+    from minemydinner.models import Ingredient
+
+    return set(session.scalars(select(Ingredient.id).where(Ingredient.category == "vegetable")))
+
+
+def test_category_ignored_for_a_single_dictionary_food(session, seeded):  # noqa: F811
+    from minemydinner.agent.plan_card import with_meal_avoid
+    from minemydinner.extraction.normalize import match_ingredient
+
+    base = {"diner_ids": [], "guest_rules": [], "unconfirmed_diners": 0, "headcount": 1}
+    celery = match_ingredient(session, "芹菜")
+    assert celery is not None
+    out = with_meal_avoid(session, base, ["芹菜"], {"芹菜": "vegetable"})
+    assert "芹菜" not in out["meal_avoid_categories"]
+    assert [r["ingredient_id"] for r in out["guest_rules"]] == [celery.id]
+    assert len(_vegetable_ids(session)) > 1
+
+
+def test_category_kept_for_a_group_word(session, seeded):  # noqa: F811
+    from minemydinner.agent.plan_card import with_meal_avoid
+
+    base = {"diner_ids": [], "guest_rules": [], "unconfirmed_diners": 0, "headcount": 1}
+    out = with_meal_avoid(session, base, ["肉"], {"肉": "meat"})
+    assert out["meal_avoid_categories"] == {"肉": "meat"}
+    assert {r["ingredient_id"] for r in out["guest_rules"]} == _meat_ids(session)
+
+
+def test_stored_category_dropped_for_a_single_food(session, seeded):  # noqa: F811
+    from minemydinner.agent.plan_card import meal_rules, with_meal_avoid
+    from minemydinner.extraction.normalize import match_ingredient
+
+    base = {"diner_ids": [], "guest_rules": [], "unconfirmed_diners": 0, "headcount": 1}
+    earlier = {**base, "meal_avoid_categories": {"白菜": "vegetable"}}
+    out = with_meal_avoid(session, earlier, ["白菜"], {})
+    assert out["meal_avoid_categories"] == {}
+    cabbage = match_ingredient(session, "白菜")
+    assert cabbage is not None
+    assert [r["ingredient_id"] for r in out["guest_rules"]] == [cabbage.id]
+    # meal_rules alone ignores a category passed for one food too.
+    assert [r.ingredient_id for r in meal_rules(session, ["白菜"], {"白菜": "vegetable"})] == [
+        cabbage.id
+    ]
+
+
+def test_group_words_match_no_dictionary_entry(session, seeded):  # noqa: F811
+    from minemydinner.agent.plan_card import MEAL_GROUP_WORDS, parsed_avoid_categories
+    from minemydinner.extraction.normalize import match_ingredient
+
+    for word in MEAL_GROUP_WORDS:
+        assert match_ingredient(session, word) is None, word
+    assert parsed_avoid_categories(list(MEAL_GROUP_WORDS)) == {
+        word: category for word, category in MEAL_GROUP_WORDS.items()
+    }

@@ -6469,3 +6469,23 @@ def test_a_button_that_plans_anew_keeps_the_cards_avoid_categories(revise_env):
     meat = _meat_entry_ids(env.session)
     rules = [r for r in out["constraints"]["guest_rules"] if r["diner_key"] == "meal"]
     assert {r["ingredient_id"] for r in rules} == meat
+
+
+def test_a_category_for_one_food_removes_only_that_food(revise_env):
+    """Round 18 defect: the reader listed one food (芹菜) with category vegetable; code kept it,
+    so every vegetable left the meal. A word that is one dictionary food gets no category."""
+    env = revise_env
+    env.dishes["凉拌芹菜"] = make_recipe(env.session, "凉拌芹菜", "vegetable dish", [L("芹菜")])
+    titles = ("凉拌芹菜", "清炒小白菜", "紫菜蛋花汤")
+    first_meal(env, titles=titles, parse={"dishes": 2, "soups": 1, "mode": "shopping"})
+    celery, cabbage, soup = dish_ids(env, *titles)
+    reading = {
+        "kind": "change",
+        "meal_avoid": ["芹菜"],
+        "avoid_groups": [{"word": "芹菜", "category": "vegetable"}],
+    }
+    out = read(env, "不要芹菜了", reading, replies=[pick(slots=[(0, None)])])
+    assert ids_of_plan(out["current_plan"]) == [cabbage, soup]
+    assert out["constraints"]["meal_avoid_categories"] == {}
+    rules = [r for r in out["constraints"]["guest_rules"] if r["diner_key"] == "meal"]
+    assert len(rules) == 1

@@ -76,6 +76,14 @@ def _group_ingredient_ids(session: Session, category: str) -> list[int]:
     return sorted(ids)
 
 
+def _is_one_food(session: Session, word: str) -> bool:
+    """Whether `word` is itself one dictionary food (names, aliases, personal aliases). Such a
+    word gets no category: its children are covered through the ingredient hierarchy, and a
+    category the reader stated for it would leave out a whole kind of food (plan 3b-3a spec
+    5.3, fact check). Group words such as 肉 or 海鲜 match no entry and keep theirs."""
+    return bool(word) and match_ingredient(session, word) is not None
+
+
 def meal_rules(session: Session, names: list[str], categories: dict[str, str]) -> list[RuleRef]:
     """This meal's own rules for a one-meal avoidance (plan 3b-1b spec 5.4), all "dietary
     restriction" under MEAL_KEY. A word with a category in `categories` (one of CATEGORIES; the
@@ -94,9 +102,10 @@ def meal_rules(session: Session, names: list[str], categories: dict[str, str]) -
         name = raw.strip()
         if not name:
             continue
-        category = categories.get(name)
+        one_food = _is_one_food(session, name)
+        category = None if one_food else categories.get(name)
         if category not in CATEGORIES:
-            category = MEAL_GROUP_WORDS.get(name.casefold())
+            category = None if one_food else MEAL_GROUP_WORDS.get(name.casefold())
         group = _group_ingredient_ids(session, category) if category else []
         for ingredient_id in group:
             add(RuleRef(MEAL_KEY, "dietary restriction", None, ingredient_id, None))
@@ -127,7 +136,8 @@ def with_meal_avoid(
 
     Each word's category (`meal_avoid_categories`, plan 3b-3a spec 5.3) is merged across
     turns: a category stated in `categories` (one of CATEGORIES) replaces the stored one; a
-    word with none stated keeps its stored one; a word no longer in `names` loses its entry."""
+    word with none stated keeps its stored one; a word no longer in `names` loses its entry. A
+    word that is itself one dictionary food keeps no category, stated or stored."""
     kept = [r for r in constraints.get("guest_rules") or [] if r["diner_key"] != MEAL_KEY]
     names = [name for name in dict.fromkeys(n.strip() for n in names) if name]
     stored = constraints.get("meal_avoid_categories") or {}
@@ -139,7 +149,8 @@ def with_meal_avoid(
     merged = {
         name: stated.get(name) or stored[name]
         for name in names
-        if stated.get(name) or stored.get(name) in CATEGORIES
+        if (stated.get(name) or stored.get(name) in CATEGORIES)
+        and not _is_one_food(session, name)
     }
     return {
         **constraints,
