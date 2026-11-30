@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v10+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v11+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -708,7 +708,7 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v10+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v11+pick_v6"
     assert PROMPT_VERSIONS["parse"] == "parse_v8"
     assert load_prompt("parse") == (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
 
@@ -1430,12 +1430,25 @@ def test_follow_up_reading_schema_matches_follow_up_v7():
 # ---- plan 3b-3a: follow_up_v10, follow_up_v7 plus the settled rule table ----
 
 
-def test_follow_up_v10_is_in_use_and_within_budget():
-    v10 = (PROMPT_DIR / "follow_up_v10.md").read_text(encoding="utf-8")
-    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v10"
-    assert load_prompt("follow_up") == v10
+def test_follow_up_v10_is_frozen_and_within_budget():
+    import hashlib
+
+    # Used by a development run (20261130T064600Z), so it never changes; follow_up_v11 is its
+    # next step on the same line (plan 3b-3a, approach A).
+    reader = (PROMPT_DIR / "follow_up_v10.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "d84286811932aa6a382b11921da8b86488418b78b38a43554d187d1c2d7e5d0b"
+    v10 = reader.decode("utf-8")
     # Plan 3b-3a spec 3: under 8,000 characters (user, 2026-11-29).
     assert len(v10) < 8000
+
+
+def test_follow_up_v11_is_in_use_and_within_budget():
+    v11 = (PROMPT_DIR / "follow_up_v11.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v11"
+    assert load_prompt("follow_up") == v11
+    assert len(v11) < 8000
+    # The development run of v10 changed two dishes for a "来一个 X": one target only.
+    assert "whose wish_targets is exactly one dish" in v11
 
 
 def test_follow_up_v10_names_every_kind_and_the_settled_rules():
