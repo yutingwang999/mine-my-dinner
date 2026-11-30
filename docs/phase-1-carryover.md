@@ -40,8 +40,8 @@ Counts per section (2026-11-30; the earlier sections were counted 2026-11-24):
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
 | Deferred from Phase 1 plan 3b-2 (two) | 9 | 4 | 3 | 6 |
 | Deferred from Phase 1 plan 3c | 22 | 5 | 0 | 3 |
-| Deferred from Phase 1 plan 3b-3a | 7 | 1 | 0 | 0 |
-| **Total** | **181** | **30** | **4** | **93** |
+| Deferred from Phase 1 plan 3b-3a | 7 | 2 | 0 | 0 |
+| **Total** | **181** | **31** | **4** | **93** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -825,3 +825,4 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 - `Open` **Accept plus a change that changes nothing drops the acceptance silently (final review) (→ code health, or the next reader version).** When the reader reads `change` with `also_accepts` but the plan stays as it was (the change failed or found nothing), the reply gives the usual unchanged lead and never says the plan was not saved, though the user said they take it. Intended by the plan (a test pins no sentence); one fixed line pointing at "就这个了" would close it.
 - `Open` **A category stated on a change whose plan is kept is not kept on the constraints (final review) (→ code health, any step).** The kept-plan branch (`agent/graph.py`, `plan_kept`) puts the constraints back to the plan's `meal_avoid_categories`, so a category the reader newly states for a word already in `meal_avoid` survives only in the turn's request. It rarely shows: with the same words, no dish breaks the avoidance yet.
 - `Note` **A typed save commits before the checkpoint (spec 5.4, Task 4).** `save_by_words` commits the `meal_plans` row, then returns `saved_plan_id` and `saved_plans`, which the checkpoint after the node writes. If that checkpoint write fails, the plan is saved but the thread does not know it, so a later save of the same meal adds a second row. Accepted as rare; the save button keeps its stricter order (state first, then commit, each failure rolled back).
+- `Note` **Shorter reader prompts did not hold up on deepseek-flash (rounds 19 and 20; user 2026-12-01: recorded, no plan to act yet).** `follow_up_v13` (4,661 characters, a rewrite of `follow_up_v12`'s rules) lost the people-with-a-change reading on the development and diner sets, and `follow_up_v14` (v13 plus those lines) was perfect on development (73/73) but averaged 48.67/54 on the revise regression sets, below v12's 50.0, with one must-never-be-wrong. The short form fit the development sentences and generalized less well. If the reader is shortened later, add development sentences for the forms the regression misses showed (a fresh start, a food group dropped, a named swap) before the rewrite, and judge it with a full round.
