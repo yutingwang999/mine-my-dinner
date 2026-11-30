@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v11+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -708,7 +708,7 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v11+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6"
     assert PROMPT_VERSIONS["parse"] == "parse_v8"
     assert load_prompt("parse") == (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
 
@@ -1442,13 +1442,29 @@ def test_follow_up_v10_is_frozen_and_within_budget():
     assert len(v10) < 8000
 
 
-def test_follow_up_v11_is_in_use_and_within_budget():
-    v11 = (PROMPT_DIR / "follow_up_v11.md").read_text(encoding="utf-8")
-    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v11"
-    assert load_prompt("follow_up") == v11
+def test_follow_up_v11_is_frozen():
+    import hashlib
+
+    # Used by a development run (20261130T070022Z), so it never changes.
+    reader = (PROMPT_DIR / "follow_up_v11.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "30495fa69f639ea8ce02b7e9f49cf68f26f4e2f820a7003646d99ecb654be85c"
+    v11 = reader.decode("utf-8")
     assert len(v11) < 8000
     # The development run of v10 changed two dishes for a "来一个 X": one target only.
     assert "whose wish_targets is exactly one dish" in v11
+
+
+def test_follow_up_v12_is_in_use_and_within_budget():
+    v12 = (PROMPT_DIR / "follow_up_v12.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v12"
+    assert load_prompt("follow_up") == v12
+    assert len(v12) < 8000
+    # v11's development run: a have-one wish still named three targets, and a name no dish
+    # has was taken as a slip for an unrelated dish. v12: one replace for a have-one wish; a
+    # name no dish has changes nothing.
+    assert "changes one dish: remove the one plan dish X would most naturally take the place of" in v12
+    assert "not even one that seems close" in v12
+    assert "slip" not in v12
 
 
 def test_follow_up_v10_names_every_kind_and_the_settled_rules():
