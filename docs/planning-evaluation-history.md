@@ -873,23 +873,20 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 - **Cost:** $0.221 for the eleven round runs (plus $0.26 for the three development runs).
 - **After the category guard** (`3e59abe`: a category is ignored for a word that is one dictionary food, user-approved 2026-11-30): `scenarios_diner_heldout.yaml` once more with `follow_up_v12` (20261130T083353Z): **17/18, must-never-be-wrong 0** (`celery_no_longer_used` as expected; the miss is `one_person_miscounted`, the first turn's count). Cost $0.027.
 
-### Round 19 — plan 3b-3a, `follow_up_v13` (2026-11-30) — not met; `follow_up_v12` chosen
+### Round 19 — plan 3b-3a, `follow_up_v13` (2026-11-30) — invalid: the DeepSeek balance ran out mid-round
 
 - **Changed since round 18:** the reader only. `follow_up_v13` is the shorter rewrite (approach C, 4,661 characters against v12's 7,834): the same kinds and fields, eleven numbered reading rules and fewer examples. The category guard (`3e59abe`) is in place. No development iteration before the round (user, 2026-11-30).
 - **Runs** at `ad7ee98` (`follow_up_v13`), test database, deepseek-flash, with embeddings.
+- **Invalid.** The DeepSeek account ran out of balance at 09:02 UTC, during the first heldout2 run: from then on every DeepSeek call failed (HTTP 402, insufficient balance) and the fallback, `gpt-6-luna`, answered instead. The runner does not flag a fallback, and the runs ended normally, so the first report of this round read them as v13's results; they were not. Found when the next development run failed the same way (2026-11-30).
 
-  | Set | Runs | As expected per run | Average | Standard | Must-never-be-wrong per run |
-  |---|---|---|---|---|---|
-  | development (both sets) | 20261130T083929Z, T084647Z | 53/55, 13/18 = 66/73 (90.4%) | — | >= 90% | 0, 0 |
-  | heldout3 | T085432Z, T090423Z, T092249Z | 15, 15, 16 /16 | 15.33 | >= 14.67 | 0, 0, 0 |
-  | heldout | T085659Z, T090958Z, T092831Z | 16, 17, 17 /18 | 16.67 | >= 15.0 | 0, 0, 0 |
-  | heldout2 | T085955Z, T091604Z, T093439Z | 19, 16, 18 /20 | 17.67 | >= 17.33 | 0, 0, 0 |
-  | total of the three | | | **49.67/54** | >= 50.0 (v7 baseline) | |
-  | new held-out (`scenarios_reader_heldout.yaml`) | T084933Z | 12/12 | — | >= 80%, must 0 | 0 |
-  | diner held-out (reported) | T085123Z | 14/18 | — | reported | 0 |
+  | Set | Runs | As expected per run | Model |
+  |---|---|---|---|
+  | development (both sets) | 20261130T083929Z, T084647Z | 53/55, 13/18 = 66/73 (90.4%), must 0 | deepseek-flash (one fallback call) |
+  | new held-out (`scenarios_reader_heldout.yaml`) | T084933Z | 12/12, must 0 | deepseek-flash |
+  | diner held-out (reported) | T085123Z | 14/18, must 0 | deepseek-flash (one fallback call) |
+  | heldout3, heldout | T085432Z, T085659Z | 15/16, 16/18, must 0 | deepseek-flash |
+  | heldout2 | T085955Z | 19/20 | mixed: 39 of its calls on the fallback |
+  | the remaining six regression runs | T090423Z to T093439Z | not counted | `gpt-6-luna` |
 
-- **Against the standard:** not met: the total is 49.67, below 50.0. Every other gate is met, the development sets only just (90.4%). Against `follow_up_v12` (round 18): the same on heldout3, +1.0 on heldout, -1.33 on heldout2; development 66/73 against 72/73; diner held-out 14/18 against 17/18.
-- **Where v13 is weaker:** a message that changes who eats and also asks a change is read as change, not people, so no diner card is shown (`stated_total_below_the_ticked_people`, `skipped_follow_up_card`, `join_plus_removal`, `join_plus_add_no_difference` in development; `friend_joins_and_one_dish_goes`, `one_more_friend_and_start_over`, `english_guest_joins_and_one_more_dish` in the diner held-out set). v12 keeps v10's longer people line ("even when it also asks for another change") and its example.
-- **Misses in the regression sets (names only):** `not_great_another_set` (three runs), `no_porridge` (two), `no_meat_today_english` (two), `not_good_plan_again`, `remove_what_does_not_suit_after_a_kept_egg_dish`, `wants_mushroom`, `drop_the_corn_one_egg_allergy`, `swap_yuxiang_for_a_named_dish`, `all_four_spicy` (one each). Development: `must_use_potato`, `dev_have_one_spicy_is_a_change`, `person_leaves_runner_unticks` and the four above.
-- **Choice (plan 3b-3a design 5.6):** only `follow_up_v12` meets the standard, so v12 is the version to ship (pending the user's agreement); v13 stays frozen as a record.
-- **Cost:** $0.297 cache-aware for the thirteen runs.
+- **What still holds (the deepseek-flash runs):** a message that changes who eats and also asks a change is read as change, not people, so no diner card is shown (`stated_total_below_the_ticked_people`, `skipped_follow_up_card`, `join_plus_removal`, `join_plus_add_no_difference` in development; `friend_joins_and_one_dish_goes`, `one_more_friend_and_start_over`, `english_guest_joins_and_one_more_dish` in the diner held-out set). v12 keeps v10's longer people line ("even when it also asks for another change") and its example. This led to `follow_up_v14` (v13 plus that line and example, and v12's "instead of changing this one" for new_meal; user 2026-11-30).
+- **Cost:** $0.297 for the thirteen runs: $0.173 DeepSeek, $0.123 OpenAI (the fallback).
