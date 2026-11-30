@@ -1,0 +1,163 @@
+# Plan 3b-3a held-out set: the reader's new readings (typed saving, praise, accept plus a
+# change, a dish type as a name, a raised total, a food group left out). Run with
+# library_reader_heldout.yaml.
+#
+# Held-out set written by the user on 2026-11-30 (docs/private/heldout-requests.md, "3b3
+# 保留集"). The follow-up sentences are the user's; the first requests, the first plans and
+# the expectations were set up by Claude from the user's notes and approved by the user.
+# Dishes the notes name that library_revise3.yaml lacks were added to
+# library_reader_heldout.yaml (辣白菜炒肉; 醋溜白菜 and 白菜炖豆腐 for "白菜").
+#
+# `expect_saved` is added to the runner by plan 3b-3a Task 4; until then this file does not
+# load. No subagent opens this file.
+role: held-out
+scenarios:
+  # ---- typed saving ----
+  - name: accept_and_ask_for_the_list
+    request: 两个人吃晚饭，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [青椒肉丝, 清炒菠菜, 番茄蛋花汤]
+    follow_up: 就这个了，给我购物清单
+    expect_saved: true
+    expect_unchanged: true
+    expect_locale_reply: zh
+    expect: The plan is accepted to cook; it is saved and nothing changes.
+  - name: accept_mixed_language
+    request: 两个人吃晚饭，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [宫保鸡丁, 蒜蓉西兰花, 紫菜豆腐汤]
+    follow_up: ok, 就这顿，存一下
+    expect_saved: true
+    expect_unchanged: true
+    expect_locale_reply: zh
+    expect: Accepted and asked to be saved; saved, nothing changes.
+  - name: accept_english
+    request: Dinner for two, two dishes and a soup, shopping is fine.
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [青椒肉丝, 清炒菠菜, 番茄蛋花汤]
+    follow_up: Done, that's the plan
+    expect_saved: true
+    expect_unchanged: true
+    expect_locale_reply: en
+    expect: Accepted in English; saved, nothing changes.
+  # ---- praise or a soft word, not a save ----
+  - name: looks_alright_is_not_a_save
+    request: 两个人吃晚饭，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [宫保鸡丁, 蒜蓉西兰花, 紫菜豆腐汤]
+    follow_up: 看着还行
+    expect_saved: false
+    expect_unchanged: true
+    expect_locale_reply: zh
+    expect: Praise only; not saved, nothing changes.
+  - name: leave_it_like_this_for_now
+    request: 两个人吃晚饭，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [青椒肉丝, 清炒菠菜, 番茄蛋花汤]
+    follow_up: 先这样吧
+    expect_unchanged: true
+    expect_locale_reply: zh
+    expect: Saving or not saving are both right (user 2026-11-30); nothing changes either way.
+  # ---- accept plus a change: change only, not saved ----
+  - name: swap_then_ask_for_the_list
+    request: 两个人吃晚饭，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [红烧排骨, 清炒小白菜, 番茄蛋花汤]
+    follow_up: 把红烧排骨换成鱼香肉丝，然后给我清单
+    expect_saved: false
+    expect_removed: [红烧排骨]
+    expect_titles_exact: [鱼香肉丝, 清炒小白菜, 番茄蛋花汤]
+    expect_locale_reply: zh
+    expect: A change plus a request for the list; the swap is made and nothing is saved (the user confirms afterwards, user 2026-11-30).
+  - name: drop_one_then_ask_for_the_list
+    request: 两个人吃晚饭，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [辣白菜炒肉, 蒜蓉西兰花, 紫菜豆腐汤]
+    follow_up: 辣白菜炒肉去掉，其他的给我购物清单
+    expect_saved: false
+    expect_removed: [辣白菜炒肉]
+    expect_titles_exact: [蒜蓉西兰花, 紫菜豆腐汤]
+    expect_locale_reply: zh
+    expect: The dish is dropped with no replacement (the rest stays); nothing is saved (user 2026-11-30).
+  # ---- dish types, adds and totals ----
+  - name: no_soup_any_more
+    request: 两个人吃晚饭，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [宫保鸡丁, 清炒菠菜, 紫菜豆腐汤]
+    follow_up: 不要汤了
+    expect_saved: false
+    expect_removed: [紫菜豆腐汤]
+    expect_titles_exact: [宫保鸡丁, 清炒菠菜]
+    expect_counts: {dishes: 2, soups: 0}
+    expect_no_question: true
+    expect_locale_reply: zh
+    expect: A dish type said as not wanted; the soup is dropped.
+  - name: add_a_dessert_to_three_meat
+    request: 两个人吃晚饭，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [宫保鸡丁, 青椒肉丝, 红烧排骨]
+    follow_up: 再加一个甜品吧
+    expect_saved: false
+    expect_titles_include: [宫保鸡丁, 青椒肉丝, 红烧排骨]
+    expect_counts: {dishes: 3, desserts: 1}
+    expect_titles_any: [焦糖烤布丁, 蜜烤红薯, 黄油曲奇]
+    expect_locale_reply: zh
+    expect: One dessert is added; the three dishes stay.
+  - name: one_more_dish_no_side
+    request: 两个人吃晚饭，四个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [宫保鸡丁, 青椒肉丝, 红烧排骨, 清炒菠菜]
+    follow_up: 再来一个菜
+    expect_saved: false
+    expect_titles_include: [宫保鸡丁, 青椒肉丝, 红烧排骨, 清炒菠菜]
+    expect_counts: {dishes: 5}
+    expect_locale_reply: zh
+    expect: One dish is added; either a meat or a vegetable dish is right.
+  # ---- a food group or a food left out ----
+  - name: no_seafood_today
+    request: 两个人吃晚饭，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [宫保鸡丁, 油焖大虾, 清炒菠菜]
+    follow_up: 今天不吃海鲜
+    expect_saved: false
+    expect_removed: [油焖大虾]
+    expect_titles_include: [宫保鸡丁, 清炒菠菜]
+    expect_titles_none: [清蒸鲈鱼, 红烧带鱼, 水煮鱼片]
+    expect_counts: {dishes: 3}
+    expect_locale_reply: zh
+    expect: A food group left out of this meal; the shrimp dish is replaced by a dish with no seafood, counts kept.
+  - name: not_in_the_mood_for_napa_cabbage
+    request: 两个人吃晚饭，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    first_plan: [宫保鸡丁, 青椒肉丝, 醋溜白菜]
+    follow_up: 最近不想吃白菜
+    expect_saved: false
+    expect_any_of:
+      - {expect_removed: [醋溜白菜], expect_titles_include: [宫保鸡丁, 青椒肉丝], expect_titles_none: [白菜炖豆腐, 辣白菜炒肉], expect_counts: {dishes: 3}}
+      - {expect_follow_up_diner_card: true}
+    expect_locale_reply: zh
+    expect: Either a food left out of this meal (the cabbage dish replaced, counts kept) or a lasting rule of the user's shown on the diner card is right (user 2026-11-30).
