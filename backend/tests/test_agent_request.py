@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v7+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v10+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -708,7 +708,7 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v7+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v10+pick_v6"
     assert PROMPT_VERSIONS["parse"] == "parse_v8"
     assert load_prompt("parse") == (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
 
@@ -1427,6 +1427,33 @@ def test_follow_up_reading_schema_matches_follow_up_v7():
     assert "for no one in particular" in fields["meal_avoid"].description
 
 
-def test_follow_up_v7_is_in_use():
-    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v7"
-    assert load_prompt("follow_up") == _follow_up_v6_and_v7()[1]
+# ---- plan 3b-3a: follow_up_v10, follow_up_v7 plus the settled rule table ----
+
+
+def test_follow_up_v10_is_in_use_and_within_budget():
+    v10 = (PROMPT_DIR / "follow_up_v10.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v10"
+    assert load_prompt("follow_up") == v10
+    # Plan 3b-3a spec 3: under 8,000 characters (user, 2026-11-29).
+    assert len(v10) < 8000
+
+
+def test_follow_up_v10_names_every_kind_and_the_settled_rules():
+    from typing import get_args
+
+    from minemydinner.agent.follow_up import FollowUpReading
+
+    v10 = (PROMPT_DIR / "follow_up_v10.md").read_text(encoding="utf-8")
+    for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
+        assert f"- {kind}:" in v10
+    # Spec 5.1: decided by the words, not by how many dishes match; the too-often complaint;
+    # a name no dish has changes nothing (or a clear slip); a dish type is never a name;
+    # add only with 再/加/多/另外; accept, praise and also_accepts; avoid_groups.
+    assert "not from how many plan dishes happen to match" in v10
+    assert "A complaint that a dish comes too often" in v10
+    assert "Words that name a dish or food no plan dish has change no dish" in v10
+    assert "A dish type is never a dish name" in v10
+    assert "Add only when the words ask for more" in v10
+    assert "Praise alone" in v10 and "also_accepts true" in v10
+    assert "avoid_groups" in v10
+    assert 'Never use ids, the marks (LOCKED and the others) or "Diner N" in it' in v10
