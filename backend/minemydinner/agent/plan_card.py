@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import next_actions, unmet_for_user
 from minemydinner.agent.saving import card_version
+from minemydinner.constants import CATEGORIES
 from minemydinner.extraction.normalize import match_ingredient
 from minemydinner.models import Diner, Ingredient, Recipe
 from minemydinner.planning.context import MEAL_KEY, MealConstraints, PlanningContext, RuleRef
@@ -31,9 +32,17 @@ def meal_constraints(values: dict) -> MealConstraints:
 # `friend_rules` codes are diner labels such as "Diner 2", which are never shown), whether a
 # revision kept the plan and that turn's words (`wish_words`). Next-action buttons read them
 # from the stored state (plan 3b-1b). `meal_avoid` (this meal's one-meal avoidance, which a
-# later revision reads) is not shown by the client either, nor are a change's `unfinished`
+# later revision reads) and its words' categories (`meal_avoid_categories`) are not shown by
+# the client either, nor are a change's `unfinished`
 # parts (plan 3b-2 spec 5.5: a button on the card re-runs them; they hold the user's words).
-SERVER_ONLY_CARD_FIELDS = ("request", "plan_kept", "wish_words", "meal_avoid", "unfinished")
+SERVER_ONLY_CARD_FIELDS = (
+    "request",
+    "plan_kept",
+    "wish_words",
+    "meal_avoid",
+    "meal_avoid_categories",
+    "unfinished",
+)
 
 
 def client_card(card: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -67,11 +76,14 @@ def _group_ingredient_ids(session: Session, category: str) -> list[int]:
     return sorted(ids)
 
 
-def meal_rules(session: Session, names: list[str]) -> list[RuleRef]:
+def meal_rules(session: Session, names: list[str], categories: dict[str, str]) -> list[RuleRef]:
     """This meal's own rules for a one-meal avoidance (plan 3b-1b spec 5.4), all "dietary
-    restriction" under MEAL_KEY: a group word (MEAL_GROUP_WORDS) gives one ingredient rule per
-    entry of its category; another name gives the ingredient the dictionary matches (personal
-    aliases included) or else a text rule, as a stated restriction becomes."""
+    restriction" under MEAL_KEY. A word with a category in `categories` (one of CATEGORIES; the
+    reader states it, plan 3b-3a spec 5.3) gives one ingredient rule per entry of that
+    category; else a group word of the new-plan path (MEAL_GROUP_WORDS, until plan 3b-3b) gives
+    its category's; another name gives the ingredient the dictionary matches (personal aliases
+    included) or else a text rule, as a stated restriction becomes. A category outside
+    CATEGORIES is ignored, so the word is matched as one food."""
     rules: list[RuleRef] = []
 
     def add(rule: RuleRef) -> None:
@@ -82,7 +94,9 @@ def meal_rules(session: Session, names: list[str]) -> list[RuleRef]:
         name = raw.strip()
         if not name:
             continue
-        category = MEAL_GROUP_WORDS.get(name.casefold())
+        category = categories.get(name)
+        if category not in CATEGORIES:
+            category = MEAL_GROUP_WORDS.get(name.casefold())
         group = _group_ingredient_ids(session, category) if category else []
         for ingredient_id in group:
             add(RuleRef(MEAL_KEY, "dietary restriction", None, ingredient_id, None))
@@ -97,16 +111,41 @@ def meal_rules(session: Session, names: list[str]) -> list[RuleRef]:
     return rules
 
 
-def with_meal_avoid(session: Session, constraints: dict, names: list[str]) -> dict:
+def parsed_avoid_categories(names: list[str]) -> dict[str, str]:
+    """The categories of a parse's group words (the new-plan path, MEAL_GROUP_WORDS until plan
+    3b-3b), stored with the words so a later reading that states none carries them."""
+    found = {name.strip(): MEAL_GROUP_WORDS.get(name.strip().casefold()) for name in names}
+    return {name: category for name, category in found.items() if name and category}
+
+
+def with_meal_avoid(
+    session: Session, constraints: dict, names: list[str], categories: dict[str, str] | None = None
+) -> dict:
     """The state's constraints with this meal's own rules replaced by those of `names`; the
     names are kept as `meal_avoid`, which the plan card carries so a later revision knows the
-    plan's wish. A person's rules are untouched."""
+    plan's wish. A person's rules are untouched.
+
+    Each word's category (`meal_avoid_categories`, plan 3b-3a spec 5.3) is merged across
+    turns: a category stated in `categories` (one of CATEGORIES) replaces the stored one; a
+    word with none stated keeps its stored one; a word no longer in `names` loses its entry."""
     kept = [r for r in constraints.get("guest_rules") or [] if r["diner_key"] != MEAL_KEY]
     names = [name for name in dict.fromkeys(n.strip() for n in names) if name]
+    stored = constraints.get("meal_avoid_categories") or {}
+    stated = {
+        word.strip(): category
+        for word, category in (categories or {}).items()
+        if category in CATEGORIES
+    }
+    merged = {
+        name: stated.get(name) or stored[name]
+        for name in names
+        if stated.get(name) or stored.get(name) in CATEGORIES
+    }
     return {
         **constraints,
-        "guest_rules": [*kept, *(asdict(rule) for rule in meal_rules(session, names))],
+        "guest_rules": [*kept, *(asdict(rule) for rule in meal_rules(session, names, merged))],
         "meal_avoid": names,
+        "meal_avoid_categories": merged,
     }
 
 
@@ -154,6 +193,11 @@ def card_base(state_values: dict, session: Session) -> dict:
         "reasons": [],
         # This meal's one-meal avoidance (plan 3b-1b spec 5.4), the base a revision carries.
         "meal_avoid": list(state_values["constraints"].get("meal_avoid") or []),
+        # The categories of its words (plan 3b-3a spec 5.3), restored with it when a change
+        # keeps the plan.
+        "meal_avoid_categories": dict(
+            state_values["constraints"].get("meal_avoid_categories") or {}
+        ),
     }
 
 

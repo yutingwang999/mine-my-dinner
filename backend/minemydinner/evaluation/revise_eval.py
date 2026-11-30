@@ -35,7 +35,7 @@ from minemydinner.agent.edits import (
     newest_reply_id,
 )
 from minemydinner.agent.frame import RULE_BREAKS
-from minemydinner.agent.graph import WISH_UNMET_NOTE_EN, WISH_UNMET_NOTE_ZH
+from minemydinner.agent.graph import READING_INTENTS, WISH_UNMET_NOTE_EN, WISH_UNMET_NOTE_ZH
 from minemydinner.agent.labels import LabelTable, labels_scope, load_label_context
 from minemydinner.agent.plan_card import build_dishes_card, card_base, meal_constraints
 from minemydinner.agent.request import ParsedRequest
@@ -424,8 +424,9 @@ def locked_of(plan: dict | None) -> frozenset[int]:
 
 # A follow-up on a plan is read, not routed (plan 3b-2 spec 5.1): the route each reading kind
 # stands for (spec 6: change is revise, new_meal is plan; people is a change in who eats on
-# the plan, today's diner-card path, so revise too).
-ROUTE_OF_READING = {"change": "revise", "people": "revise", "new_meal": "plan", "other": "other"}
+# the plan, today's diner-card path, so revise too). It is the graph's own map
+# (`READING_INTENTS`), so a new kind cannot drift between them.
+ROUTE_OF_READING = dict(READING_INTENTS)
 
 
 def route_of(turn_events: list[list[dict]], values: dict) -> str | None:

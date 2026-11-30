@@ -2975,7 +2975,11 @@ def test_fewer_dishes_after_a_failed_add_shows_the_button_apart(revise_env):
         "dishes (meat and vegetable dishes, soups not included): 2 in the plan after what is "
         "already decided, exactly 3 stated"
     ) in text
-    assert "- Slot 0: one more vegetable dish the user asked for" in text and "Slot 1" not in text
+    # Plan 3b-3a: the raised total made untyped adds, so the one left is either kind.
+    assert (
+        "- Slot 0: one more meat or vegetable dish the user asked for, either kind" in text
+        and "Slot 1" not in text
+    )
     assert latest_record(env).request["messages"] == ["少做几道菜"]
 
 
@@ -5495,13 +5499,13 @@ def test_a_wish_only_reading_that_changes_nothing_is_asked_again_once(revise_env
     # Fresh messages, then the problem in plain words.
     assert calls[1][:-1] == calls[0]
     problem = calls[1][-1].content
-    assert "我理解为把其中一道菜换成水产类的菜。" in problem and "changes no dish" in problem
+    assert "我理解为把其中一道菜换成水产类的菜。" in problem and "changes nothing" in problem
     assert ids_of_plan(out["current_plan"]) == [beef, beans, soup]
     events = latest_record(env).events
     asks = [e for e in events if e.get("kind") == "model_call" and e["step"] == "read_follow_up"]
     assert len(asks) == 2
     [reask] = [e for e in events if e.get("kind") == "reader_reask"]
-    assert "changes no dish" in reask["problem"]
+    assert "changes nothing" in reask["problem"]
     assert reask["reading"]["wish_targets"] == []
     # The reading the turn used is the second one.
     assert out["reading"]["wish_targets"] == [cabbage]
@@ -5619,9 +5623,10 @@ def test_reading_changes_nothing_is_structural():
         changed = FollowUpReading.model_validate({**NOTHING_READING, **extra})
         assert not reading_changes_nothing(changed, []), extra
     assert reader_problem(reading) == (
-        'Your reading says "我理解为把其中一道菜换成水产类的菜。", but it changes no dish: say '
-        "which dish goes (remove) or what is added (add) for the wish. Answer again with the "
-        "whole reading."
+        'Your reading says "我理解为把其中一道菜换成水产类的菜。", but as given it changes nothing '
+        "in the plan. Read the latest message again as it is and answer with the whole reading. "
+        "Leaving the plan as it is, asking which dish is meant, or stating the change the "
+        "message asks for are all acceptable."
     )
     plain = FollowUpReading.model_validate({**NOTHING_READING, "reading": ""})
     assert reader_problem(plain).startswith('Your reading has the wish "水产的", but')
@@ -6280,3 +6285,161 @@ def test_change_after_save_keeps_own_dishes_searchable(revise_env):
     offered = {c["id"] for group in shortlist.values() for c in group["candidates"]}
     assert beans in offered
     assert cucumber not in offered
+
+
+# ---- plan 3b-3a Task 3: accept, avoid categories, the neutral re-ask (spec 5.3-5.5) ----
+
+
+def test_an_accept_reading_gets_the_other_reply_for_now(revise_env):
+    """Until typed saving (Task 4), an accept reading routes away from the change path to the
+    fixed "other" reply; the plan stays."""
+    from minemydinner.agent.graph import other_reply
+
+    env = revise_env
+    first = first_meal(env)
+    out = read(env, "就这个了", {"kind": "accept"})
+    assert out["messages"][-1].content == other_reply("zh")
+    assert out["current_plan"] == first["current_plan"]
+    assert picker_calls(env) == []
+    assert out["reading"]["kind"] == "accept"
+
+
+def test_a_change_that_also_accepts_runs_the_change(revise_env):
+    env = revise_env
+    first_meal(env)
+    beef, cabbage, soup = dish_ids(env, *MEAL)
+    reading = {
+        "kind": "change",
+        "also_accepts": True,
+        "remove": [{"id": soup, "mode": "drop", "quote": "汤"}],
+    }
+    out = read(env, "就这个了，不过把汤去掉", reading)
+    assert ids_of_plan(out["current_plan"]) == [beef, cabbage]
+    assert out["reading"]["also_accepts"] is True
+
+
+def _meat_entry_ids(session) -> set[int]:
+    from minemydinner.models import Ingredient
+
+    ids = set(session.scalars(select(Ingredient.id).where(Ingredient.category == "meat")))
+    ids |= set(session.scalars(select(Ingredient.id).where(Ingredient.parent_id.in_(ids))))
+    return ids
+
+
+@pytest.mark.parametrize("word", ["肉", "红肉"])
+def test_avoid_category_survives_a_restating_turn(revise_env, word):
+    """Review Focus 3: a later reading that restates the word with no category never narrows
+    it to one food; the meal's rules still cover every meat entry."""
+    env = revise_env
+    first_meal(env)
+    beef, cabbage, soup, beans = dish_ids(env, *MEAL, "干煸豆角")
+    turn1 = {
+        "kind": "change",
+        "meal_avoid": [word],
+        "avoid_groups": [{"word": word, "category": "meat"}],
+    }
+    out = read(env, f"今天不想吃{word}", turn1, replies=[pick(slots=[(0, None)])])
+    assert ids_of_plan(out["current_plan"]) == [cabbage, soup]
+    assert out["constraints"]["meal_avoid_categories"] == {word: "meat"}
+    meat = _meat_entry_ids(env.session)
+    assert {r["ingredient_id"] for r in out["constraints"]["guest_rules"]} == meat
+    turn2 = {
+        "kind": "change",
+        "meal_avoid": [word],
+        "avoid_groups": [],
+        "add": [{"dish_type": "vegetable dish", "count": 1}],
+    }
+    out = read(env, "再加个素菜", turn2, replies=[pick(slots=[(0, beans)])])
+    assert ids_of_plan(out["current_plan"]) == [cabbage, soup, beans]
+    assert out["constraints"]["meal_avoid_categories"] == {word: "meat"}
+    assert {r["ingredient_id"] for r in out["constraints"]["guest_rules"]} == meat
+    assert out["current_plan"]["meal_avoid_categories"] == {word: "meat"}
+
+
+def test_withdrawn_avoid_word_drops_its_category(revise_env):
+    env = revise_env
+    first_meal(env)
+    turn1 = {
+        "kind": "change",
+        "meal_avoid": ["红肉"],
+        "avoid_groups": [{"word": "红肉", "category": "meat"}],
+    }
+    read(env, "今天不想吃红肉", turn1, replies=[pick(slots=[(0, None)])])
+    out = read(env, "红肉其实也行", {"kind": "change", "meal_avoid": []})
+    assert out["constraints"]["meal_avoid"] == []
+    assert out["constraints"]["meal_avoid_categories"] == {}
+    assert [r for r in out["constraints"]["guest_rules"] if r["diner_key"] == "meal"] == []
+
+
+def test_neutral_reask_text():
+    """Spec 5.5: the re-ask says the reading changes nothing and asks for the whole reading
+    again, with no instruction to remove or add a dish."""
+    import re
+
+    from minemydinner.agent.change_step import reader_problem
+    from minemydinner.agent.follow_up import FollowUpReading
+
+    for data in (NOTHING_READING, {**NOTHING_READING, "reading": ""}):
+        text = reader_problem(FollowUpReading.model_validate(data))
+        assert not re.search(r"\b(remove|add)\b", text, re.IGNORECASE), text
+        assert "changes nothing" in text
+        assert "whole reading" in text
+
+
+def test_a_kept_turns_avoid_category_reaches_a_button(revise_env):
+    """Fix round 1 (Important 2): a kept change turn that states a category for an avoid word
+    carries it with the card's request, so a button on that card still covers the whole
+    category. 红肉 is no MEAL_GROUP_WORDS word, so the fallback cannot hide a loss."""
+    env = revise_env
+    first_meal(
+        env,
+        titles=("清炒小白菜", "紫菜蛋花汤"),
+        parse={"dishes": 1, "soups": 1, "mode": "shopping", "meal_avoid": ["红肉"]},
+    )
+    reading = {
+        "kind": "change",
+        "meal_avoid": ["红肉"],
+        "avoid_groups": [{"word": "红肉", "category": "meat"}],
+        "add": [{"dish_type": "vegetable dish", "count": 1}],
+    }
+    out = read(env, "红肉是所有红色的肉，再加个素菜", reading, replies=[pick(slots=[(0, None)])])
+    card = out["reply_plans"][out["messages"][-1].id]
+    assert card["plan_kept"] is True and "relax_split" in card["next_actions"]
+    assert card["request"]["meal_avoid_categories"] == {"红肉": "meat"}
+    # The constraints go back to the plan's own; the button must still know the category.
+    env.graph.update_state(
+        env.config,
+        {"constraints": {**out["constraints"], "meal_avoid_categories": {}}},
+    )
+    out = press(env, "relax_split", replies=[pick(slots=[(0, None)])])
+    meat = _meat_entry_ids(env.session)
+    rules = [r for r in out["constraints"]["guest_rules"] if r["diner_key"] == "meal"]
+    assert {r["ingredient_id"] for r in rules} == meat
+    titles = set(candidates_of(picker_shortlist_of(env)))
+    assert "青椒炒肉" not in titles and "土豆炖牛肉" not in titles
+
+
+def test_a_button_that_plans_anew_keeps_the_cards_avoid_categories(revise_env):
+    """Fix round 1 (Minor 2): a button on a card whose change was done plans from scratch
+    (`load_context`); the categories its card's request carries still make the rules."""
+    env = revise_env
+    first_meal(
+        env,
+        titles=("清炒小白菜", "紫菜蛋花汤"),
+        parse={"dishes": 1, "soups": 1, "mode": "shopping", "meal_avoid": ["红肉"]},
+    )
+    cabbage, soup, beans = dish_ids(env, "清炒小白菜", "紫菜蛋花汤", "干煸豆角")
+    reading = {
+        "kind": "change",
+        "meal_avoid": ["红肉"],
+        "avoid_groups": [{"word": "红肉", "category": "meat"}],
+        "add": [{"dish_type": "vegetable dish", "count": 1}],
+    }
+    out = read(env, "红肉是所有红色的肉，再加个素菜", reading, replies=[pick(slots=[(0, beans)])])
+    assert ids_of_plan(out["current_plan"]) == [cabbage, soup, beans]
+    assert out["request"]["meal_avoid_categories"] == {"红肉": "meat"}
+    out = press(env, "fewer_dishes", replies=[final_proposal([cabbage, soup])])
+    assert out["constraints"]["meal_avoid_categories"] == {"红肉": "meat"}
+    meat = _meat_entry_ids(env.session)
+    rules = [r for r in out["constraints"]["guest_rules"] if r["diner_key"] == "meal"]
+    assert {r["ingredient_id"] for r in rules} == meat

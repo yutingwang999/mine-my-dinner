@@ -379,16 +379,17 @@ class _Builder:
 
 def _side_changes(
     present: dict[str, int], total: int, ranges: dict[str, tuple[int, int]]
-) -> tuple[int, int, int, int, int]:
+) -> tuple[int, int, int, int, int, int]:
     """How the meat and vegetable sides change to meet a total and side ranges:
-    (meat drops, vegetable drops, drops of either side, meat adds, vegetable adds). A drop
-    either side may take is left to the picker; an add either side may take goes to the side
-    with fewer dishes (vegetable on a tie)."""
+    (meat drops, vegetable drops, drops of either side, meat adds, vegetable adds, adds of
+    either side). Code types only what the ranges force: a drop or an add either side may
+    take is left to the picker (plan 3b-3a spec 5.3: a raised total with no split gives
+    untyped adds, as a people turn's moved counts do)."""
     (m_low, m_high), (v_low, v_high) = ranges["meat_dishes"], ranges["vegetable_dishes"]
     meat, veg = present["meat_dishes"], present["vegetable_dishes"]
     m = min(max(meat, m_low), max(m_high, 0))
     v = min(max(veg, v_low), max(v_high, 0))
-    either = 0
+    either = either_add = 0
     gap = m + v - total
     if gap > 0:
         can_m, can_v = max(0, m - m_low), max(0, v - v_low)
@@ -396,19 +397,34 @@ def _side_changes(
         m, v = m - min(forced_m, m), v - min(forced_v, v)
         either = max(0, gap - forced_m - forced_v)
     elif gap < 0:
-        for _ in range(-gap):
-            room_m, room_v = m < m_high, v < v_high
-            if room_m and (not room_v or m < v):
-                m += 1
-            else:
-                v += 1
+        need = -gap
+        room_m, room_v = max(0, m_high - m), max(0, v_high - v)
+        if room_m + room_v >= need:
+            forced_m, forced_v = max(0, need - room_v), max(0, need - room_m)
+            m, v = m + forced_m, v + forced_v
+            either_add = need - forced_m - forced_v
+        else:
+            # The ranges cannot hold the total (a contradicting request): fill each side to
+            # its top and put the rest on the vegetable side, as before.
+            m, v = m + room_m, v + need - room_m
     return (
         max(0, meat - m),
         max(0, veg - v),
         either,
         max(0, m - meat),
         max(0, v - veg),
+        either_add,
     )
+
+
+def _drop_untyped_adds(builder: _Builder, count: int) -> None:
+    """Take up to `count` untyped adds (no type, no name) out of the frame, the last first."""
+    untyped = [s for s in builder.slots if s.kind == "add" and not s.dish_type and not s.named]
+    for slot in reversed(untyped):
+        if count <= 0:
+            return
+        builder.slots.remove(slot)
+        count -= 1
 
 
 def _meet_counts(builder: _Builder, spec: PlanSpec, stated: set[str] | None) -> None:
@@ -434,6 +450,10 @@ def _meet_counts(builder: _Builder, spec: PlanSpec, stated: set[str] | None) -> 
     if not binds("dishes") and not sides:
         return
     total = spec.dishes if binds("dishes") else present["dishes"]
+    if binds("dishes"):
+        # Untyped adds beyond what the total leaves room for go first, as new dishes not yet
+        # chosen (`remove_count`): a lower total on a button after unfilled untyped adds.
+        _drop_untyped_adds(builder, present["dishes"] + builder.untyped_adds() - total)
     # An add of any type is one of the dishes already, on whichever side the picker puts it:
     # the sides only make up the rest of the total.
     sides_total = max(total - builder.untyped_adds(), 0) if binds("dishes") else total
@@ -448,7 +468,9 @@ def _meet_counts(builder: _Builder, spec: PlanSpec, stated: set[str] | None) -> 
         builder.count_ranges["dishes"] = [total, total]
     for side in sides:
         builder.count_ranges[side] = list(ranges[side])
-    drop_m, drop_v, either, add_m, add_v = _side_changes(present, sides_total, ranges)
+    drop_m, drop_v, either, add_m, add_v, add_either = _side_changes(
+        present, sides_total, ranges
+    )
     if drop_m:
         builder.remove_count((meat_type,), drop_m)
     if drop_v:
@@ -457,6 +479,9 @@ def _meet_counts(builder: _Builder, spec: PlanSpec, stated: set[str] | None) -> 
         builder.remove_count((meat_type, veg_type), either)
     builder.add_count(meat_type, add_m, for_count=True)
     builder.add_count(veg_type, add_v, for_count=True)
+    # An add either side may take is untyped: the picker chooses its kind, and its answer is
+    # checked against the ranges (`picker.apply_picks`).
+    builder.add_count(None, add_either, for_count=True)
 
 
 def _locked_quote_ok(quote: str, message: str) -> bool:

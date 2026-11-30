@@ -4149,3 +4149,13 @@ def test_a_skip_with_no_confirmed_set_before_compares_with_none(monkeypatch, eva
         planning_module.clear_app_tables(eval_db)
     assert outcome.people_turn
     assert not any("skipped" in f for f in outcome.must_failures), outcome.must_failures
+
+
+def test_route_of_reading_follows_the_graphs_reading_intents():
+    """Plan 3b-3a Task 3 fix round 1: the evaluation's route of a reading kind is the graph's
+    own, so a new kind (accept) cannot drift between them."""
+    from minemydinner.agent.graph import READING_INTENTS
+    from minemydinner.evaluation.revise_eval import ROUTE_OF_READING
+
+    assert ROUTE_OF_READING == READING_INTENTS
+    assert ROUTE_OF_READING["accept"] == "other"

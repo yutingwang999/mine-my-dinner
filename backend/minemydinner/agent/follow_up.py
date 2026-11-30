@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from minemydinner.agent.actions import relax_split
 from minemydinner.agent.change_rules import COUNT_GROUP, fold, unset
 from minemydinner.agent.labels import SELF_LABEL, LabelTable
+from minemydinner.constants import CATEGORIES
 
 # The dish types an add may name: the keys of `CATEGORY_OF_DISH_TYPE` (plan 3b-2 (two) spec
 # 5.7 (3)); the schema carries them to the model as an enum.
@@ -116,15 +117,35 @@ class ReadConditions(BaseModel):
     )
 
 
+class ReadAvoidGroup(BaseModel):
+    """A word of `meal_avoid` that means a whole kind of food, with its dictionary category
+    (plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the
+    dictionary's categories must not fail the whole reading (a schema failure moves it to the
+    fallback model); code ignores such a value and matches the word as one food
+    (`plan_card.meal_rules`)."""
+
+    word: str = Field(description="The word, exactly as it appears in meal_avoid.")
+    category: str = Field(
+        description="The dictionary category the word covers: one of "
+        + ", ".join(CATEGORIES)
+        + "."
+    )
+
+
 class FollowUpReading(BaseModel):
     """What a follow-up message on the current plan wants."""
 
-    kind: Literal["change", "new_meal", "people", "other"] = Field(
+    kind: Literal["change", "new_meal", "people", "accept", "other"] = Field(
         description=(
             "\"change\": it changes the current plan. \"new_meal\": it asks for a different, "
             "new meal. \"people\": it changes who eats, or states a rule about what a "
-            "particular person eats. \"other\": anything else."
+            "particular person eats. \"accept\": it clearly accepts the current plan to cook, "
+            "with no change. \"other\": anything else."
         )
+    )
+    also_accepts: bool = Field(
+        default=False,
+        description="Only for \"change\": true when the message also accepts the plan to cook.",
     )
     ambiguous: bool = Field(
         default=False,
@@ -167,6 +188,13 @@ class FollowUpReading(BaseModel):
             "this message, so a withdrawn wish is simply missing from it."
         ),
     )
+    avoid_groups: list[ReadAvoidGroup] = Field(
+        default_factory=list,
+        description=(
+            "The words of meal_avoid that mean a whole kind of food, each with its dictionary "
+            "category. A word that means one food is not listed."
+        ),
+    )
     counts: ReadCounts = Field(
         default_factory=ReadCounts,
         description=(
@@ -178,6 +206,18 @@ class FollowUpReading(BaseModel):
         default_factory=ReadConditions,
         description="Changes to mode, time limit and named ingredients that the message states.",
     )
+
+
+def stated_avoid_categories(reading: FollowUpReading) -> dict[str, str]:
+    """The categories the reading states for its `meal_avoid` words (plan 3b-3a spec 5.3):
+    word to category, for words in its `meal_avoid` and categories in CATEGORIES only; any
+    other value is ignored, so the word keeps its stored category or is one food."""
+    words = {word.strip() for word in reading.meal_avoid}
+    return {
+        group.word.strip(): group.category
+        for group in reading.avoid_groups
+        if group.word.strip() in words and group.category in CATEGORIES
+    }
 
 
 def hand_edit_line(log: list[dict], titles: dict[int, str]) -> str:

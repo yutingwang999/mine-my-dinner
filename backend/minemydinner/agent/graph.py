@@ -126,6 +126,7 @@ from minemydinner.agent.follow_up import (
     hand_edit_line,
     reader_messages,
     request_after,
+    stated_avoid_categories,
 )
 from minemydinner.agent.frame import (
     RULE_BREAKS,
@@ -141,6 +142,7 @@ from minemydinner.agent.plan_card import (
     build_dishes_card,
     card_base,
     meal_constraints,
+    parsed_avoid_categories,
     with_meal_avoid,
 )
 from minemydinner.agent.picker import (
@@ -406,7 +408,14 @@ def _reads_follow_up(state: ChatState) -> bool:
 # people message is parsed as a follow-up (the plan line, `carry_unstated`), always shows the
 # diner card (`after_parse`) and then adjusts the plan on the change path (`after_diners`); a
 # new meal plans anew.
-READING_INTENTS = {"change": "revise", "people": "revise", "new_meal": "plan", "other": "other"}
+# An accept reading (plan 3b-3a spec 5.4) gets the fixed "other" reply until typed saving.
+READING_INTENTS = {
+    "change": "revise",
+    "people": "revise",
+    "new_meal": "plan",
+    "accept": "other",
+    "other": "other",
+}
 
 # The count fields of a request, as the reader's conditions name them.
 _READER_COUNTS = (
@@ -865,7 +874,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             plan, _ = live_plan(session, state["current_plan"])
             meal_avoid = list(plan["meal_avoid"])
             avoid_ids = meal_avoid_ids(
-                session, plan, with_meal_avoid(session, constraints, meal_avoid)
+                session,
+                plan,
+                with_meal_avoid(
+                    session, constraints, meal_avoid, plan.get("meal_avoid_categories")
+                ),
             )
             _, mains = dish_facts(session, [r["id"] for r in plan["recipes"]])
             # The people's rules only: this meal's avoidance is a condition, not a diner, so
@@ -1212,7 +1225,15 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         }
         with deps.session_factory() as session:
             # A one-meal avoidance is this meal's own rule, never a person's (spec 5.4).
-            constraints_state = with_meal_avoid(session, constraints_state, parsed.meal_avoid)
+            # Its group words keep the category MEAL_GROUP_WORDS gives them, so a later
+            # reading that states none carries it (plan 3b-3a spec 5.3).
+            categories = parsed_avoid_categories(parsed.meal_avoid)
+            if _button_turn(state):
+                # A button that plans anew keeps the categories its card's request carries.
+                categories.update(state["request"].get("meal_avoid_categories") or {})
+            constraints_state = with_meal_avoid(
+                session, constraints_state, parsed.meal_avoid, categories
+            )
         request = {
             "messages": [deps.client.prepare_text(t) for t in _current_request(state["messages"])],
             "parsed": map_strings(parsed.model_dump(), deps.client.prepare_text),
@@ -1720,7 +1741,10 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             if people is not None:
                 with deps.session_factory() as session:
                     stop["constraints"] = with_meal_avoid(
-                        session, people_set, list(plan["meal_avoid"])
+                        session,
+                        people_set,
+                        list(plan["meal_avoid"]),
+                        plan.get("meal_avoid_categories"),
                     )
                 stop["plan_request"] = {**base, "headcount": people["new_headcount"]}
             return Command(update=stop, goto="unclear")
@@ -1744,6 +1768,12 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # A kept turn's card request may hold a newer avoidance than the plan; an empty
             # list never clears it, so the plan's own stands then.
             meal_avoid = list(request.get("meal_avoid") or plan["meal_avoid"])
+            # The categories travel with the request too (a kept turn's card request may hold
+            # a newer category than the plan's).
+            avoid_categories = {
+                **(plan.get("meal_avoid_categories") or {}),
+                **(request.get("meal_avoid_categories") or {}),
+            }
             used = button_reading(
                 unfinished, request, spec, any_side=button == "relax_split"
             )
@@ -1756,13 +1786,26 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 spec = spec.model_copy(
                     update={name: list(request.get(name) or []) for name in ("must_use", "all_use")}
                 )
-            # The reading's whole list: a withdrawn avoidance is simply missing.
+            # The reading's whole list: a withdrawn avoidance is simply missing. A category the
+            # reading states replaces the plan's for that word; a word it states none for keeps
+            # the plan's (`with_meal_avoid`, plan 3b-3a spec 5.3).
             meal_avoid = list(request.get("meal_avoid") or [])
+            avoid_categories = {
+                **(plan.get("meal_avoid_categories") or {}),
+                **stated_avoid_categories(reading),
+            }
+            # Carried with the request, so a button on a card that kept its plan (the card
+            # keeps the plan's categories) still knows this turn's.
+            request["meal_avoid_categories"] = {
+                word: category
+                for word, category in avoid_categories.items()
+                if word in {name.strip() for name in meal_avoid}
+            }
             used = reading
         ids = [r["id"] for r in plan["recipes"]]
         named: dict[str, int] = {}
         with deps.session_factory() as session:
-            constraints = with_meal_avoid(session, people_set, meal_avoid)
+            constraints = with_meal_avoid(session, people_set, meal_avoid, avoid_categories)
             ctx = load_planning_context(
                 session,
                 meal_constraints(
@@ -2624,7 +2667,10 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # it), and the spec and the meal's avoidance go back to the plan's own.
             with deps.session_factory() as session:
                 constraints = with_meal_avoid(
-                    session, state["constraints"], current.get("meal_avoid") or []
+                    session,
+                    state["constraints"],
+                    current.get("meal_avoid") or [],
+                    current.get("meal_avoid_categories"),
                 )
             update.update(
                 spec=current["spec"],

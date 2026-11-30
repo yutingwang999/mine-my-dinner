@@ -266,3 +266,35 @@ def test_confirmed_set_lines_for_the_user_alone():
         "- 2 more people, not named",
         "- Headcount: 3",
     ]
+
+
+# ---- plan 3b-3a Task 3: accept, also_accepts and avoid categories (spec 5.3, 5.4) ----
+
+
+def test_reading_accepts_accept_kind_and_flags():
+    reading = FollowUpReading.model_validate({"kind": "accept"})
+    assert reading.kind == "accept"
+    assert reading.also_accepts is False and reading.avoid_groups == []
+    data = {
+        "kind": "change",
+        "also_accepts": True,
+        "meal_avoid": ["肉", "香菜"],
+        "avoid_groups": [{"word": "肉", "category": "meat"}],
+    }
+    reading = FollowUpReading.model_validate(data)
+    assert reading.also_accepts is True
+    assert [(g.word, g.category) for g in reading.avoid_groups] == [("肉", "meat")]
+    assert FollowUpReading.model_validate(reading.model_dump()) == reading
+    kinds = FollowUpReading.model_json_schema()["properties"]["kind"]["enum"]
+    assert kinds == ["change", "new_meal", "people", "accept", "other"]
+
+
+def test_unknown_avoid_category_passes_the_schema():
+    """Review Focus 5: a category outside the dictionary's never fails the reading (a schema
+    failure would move the whole reading to the fallback model); code ignores it
+    (`plan_card.meal_rules`)."""
+    reading = FollowUpReading.model_validate(
+        {"kind": "change", "meal_avoid": ["红肉"],
+         "avoid_groups": [{"word": "红肉", "category": "red meat"}]}
+    )
+    assert reading.avoid_groups[0].category == "red meat"

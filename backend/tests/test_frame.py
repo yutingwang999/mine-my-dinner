@@ -661,3 +661,75 @@ def test_remake_with_a_lower_count_drops_replace_slots_first():
     assert frame.drops[0] in [s.replaces for s in without.slots]
     assert frame.drops[0] not in [s.replaces for s in frame.slots]
     assert len(frame.slots) == len(without.slots) - 1
+
+
+# ---- plan 3b-3a Task 3: a raised total with no split is untyped (spec 5.3) ----
+
+MEAT_FACTS = {
+    1: DishFacts("宫保鸡丁", ["鸡肉"], "meat dish"),
+    4: DishFacts("红烧肉", ["猪肉"], "meat dish"),
+    6: DishFacts("辣子鸡", ["鸡肉"], "meat dish"),
+    60: DishFacts("凉拌黄瓜", ["黄瓜"], "vegetable dish"),
+    61: DishFacts("回锅肉", ["猪肉"], "meat dish"),
+}
+MEAT_PLAN = [1, 4, 6]
+NO_SPLIT = {"meat_dishes": None, "meat_bound": None, "vegetable_dishes": None,
+            "vegetable_bound": None}
+
+
+def test_raised_total_without_split_is_untyped():
+    """Review Focus 4: "来四个菜" on a 3-dish all-meat plan. Code no longer sends the extra dish
+    to the side with fewer dishes: it is one untyped add the picker fills, a meat or a
+    vegetable dish."""
+    from minemydinner.agent.picker import Picks, SlotPick, apply_picks
+
+    spec = _spec(dishes=4, soups=0, **NO_SPLIT)
+    frame = _frame(
+        _change(counts=ReadCounts(dishes=4)), spec=spec, plan=MEAT_PLAN, facts=MEAT_FACTS
+    )
+    assert frame.slots == [Slot(kind="add", dish_type=None, for_count=True)]
+    assert frame.drops == [] and frame.choices == []
+    assert frame.count_ranges == {"dishes": [4, 4]}
+    for recipe_id in (60, 61):
+        answer = Picks(slots=[SlotPick(index=0, recipe_id=recipe_id)])
+        outcome = apply_picks(MEAT_PLAN, frame, answer, MEAT_FACTS)
+        assert outcome.problems == [] and outcome.recipe_ids == [*MEAT_PLAN, recipe_id]
+    # A button turn (no reading, every count binds) follows the same rule.
+    button = _frame(None, spec=spec, plan=MEAT_PLAN, facts=MEAT_FACTS)
+    assert button.slots == [Slot(kind="add", dish_type=None, for_count=True)]
+
+
+def test_a_raised_total_with_a_stated_split_still_binds():
+    spec = _spec(dishes=4, soups=0, meat_dishes=3, meat_bound="exact",
+                 vegetable_dishes=None, vegetable_bound=None)
+    frame = _frame(
+        _change(counts=ReadCounts(dishes=4, meat_dishes=3)),
+        spec=spec, plan=MEAT_PLAN, facts=MEAT_FACTS,
+    )
+    assert frame.slots == [Slot(kind="add", dish_type="vegetable dish", for_count=True)]
+
+
+def test_a_raised_total_with_one_side_capped_types_only_the_forced_adds():
+    # At most 3 meat dishes and a total of 6: two adds must be vegetable dishes, the third
+    # may be either.
+    spec = _spec(dishes=6, soups=0, meat_dishes=4, meat_bound="at_most",
+                 vegetable_dishes=None, vegetable_bound=None)
+    frame = _frame(
+        _change(counts=ReadCounts(dishes=6, meat_dishes=4)),
+        spec=spec, plan=MEAT_PLAN, facts=MEAT_FACTS,
+    )
+    kinds = sorted((s.dish_type or "") for s in frame.slots)
+    assert kinds == ["", "vegetable dish", "vegetable dish"]
+
+
+def test_a_lower_total_takes_untyped_adds_first():
+    # Two untyped adds and a stated total with room for only one of them (as a fewer_dishes
+    # button's `button_reading` gives after two unfilled untyped adds): the surplus add goes
+    # first, no plan dish is dropped.
+    spec = _spec(dishes=4, soups=0, **NO_SPLIT)
+    frame = _frame(
+        _change(add=[ReadAdd(dish_type=None, count=2)], counts=ReadCounts(dishes=4)),
+        spec=spec, plan=MEAT_PLAN, facts=MEAT_FACTS,
+    )
+    assert frame.slots == [Slot(kind="add")]
+    assert frame.choices == [] and frame.drops == []

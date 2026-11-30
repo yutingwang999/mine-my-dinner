@@ -246,13 +246,13 @@ def test_meal_avoid_group_word_covers_every_meat_entry(env):
     brisket = make_recipe(env.session, "土豆炖牛腩", "meat dish", [L("牛腩"), L("土豆")])
     leg = make_recipe(env.session, "香煎鸡腿", "meat dish", [L("鸡腿", "main")])
     cabbage = env.dishes["清炒小白菜"]
-    rules = meal_rules(env.session, ["肉"])
+    rules = meal_rules(env.session, ["肉"], {})
     assert rules and all(r.diner_key == "meal" and r.text is None for r in rules)
     check = check_recipes(env.session, rules, [ribs.id, brisket.id, leg.id, cabbage.id])
     assert {c.recipe_id for c in check.hard} == {ribs.id, brisket.id, leg.id}
     # Another word is matched as before: a dictionary entry, else a text rule.
-    assert [r.text for r in meal_rules(env.session, ["不存在的食材"])] == ["不存在的食材"]
-    assert meal_rules(env.session, ["meat"]) == rules
+    assert [r.text for r in meal_rules(env.session, ["不存在的食材"], {})] == ["不存在的食材"]
+    assert meal_rules(env.session, ["meat"], {}) == rules
 
 
 def test_no_plan_reason_names_the_meal_wish():

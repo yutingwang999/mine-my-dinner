@@ -152,6 +152,7 @@ Controller task (Claude in the main session), not a subagent: only the controlle
 **Files:** Modify `agent/request.py` (the chosen version, or `follow_up_v7`); `docs/planning-evaluation-history.md` (decision), `docs/planner-what-each-model-sees.md` (+ `.zh`; the shipped reader's section), `docs/private/architecture-overview.md` (+ `.zh`), `docs/phase-1-carryover.md`.
 
 - [ ] **Step 1:** Apply the choosing rule (Global Constraints); state the numbers to the user and wait for agreement before switching.
+- [ ] **Step 1b:** If `follow_up_v10` or `follow_up_v11` ships, remove the change path's `MEAL_GROUP_WORDS` fallback in `meal_rules` (the reader states categories from then on; the new-plan path keeps the map until plan 3b-3b), with a test; tell the user which saved threads hold a group word without a stored category, and back up and clear them only after the user confirms. If `follow_up_v7` stays, keep the fallback (ruling R4).
 - [ ] **Step 2:** Carryover: close the rule table, neutral re-ask, typed saving, "素菜" as a name, and the two code-interprets places (with status lines); add every deferred finding under "Deferred from Phase 1 plan 3b-3a"; the typed-save consistency note (spec 5.4).
 - [ ] **Step 3: Browser check** on the test database (controller): "就这个了" saves and shows the list; praise does nothing; accept plus a change changes and asks to confirm; a red conflict blocks typed saving.
 - [ ] **Step 4: Commit (user).** Message: `docs: plan 3b-3a results and docs`
