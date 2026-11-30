@@ -850,3 +850,24 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
   - Decision (user, 2026-11-30): fix it on the reader side in `follow_up_v10` / `follow_up_v11`: a complaint that a dish comes too often is a replacement under the wish (`for_wish`, the complaint as `wish`), so the picker has a direction; the picker and its input stay unchanged.
 - **Calls per change turn:** 2.07-2.45 on average, at most 7. No unnecessary questions.
 - **Cost:** $0.256 cache-aware for the eleven runs.
+
+### Round 18 — plan 3b-3a, `follow_up_v12` (2026-11-30)
+
+- **Changed since round 17:** the reader. `follow_up_v10` (`follow_up_v7` plus the settled rule table, typed saving, avoid categories), then `follow_up_v11` and `follow_up_v12` after development runs (plan 3b-3a approach A; versions take the next free number, user 2026-11-30): v11 asked for one target on a have-one wish; v12 expresses a have-one wish as one replace with `for_wish`, and a name no plan dish has changes nothing (no slip guess). Code: Tasks 3 and 4 (avoid categories, untyped raised totals, the neutral re-ask, typed saving).
+- **Development runs** (both sets once per version): v10 54/55 + 17/18 (must 1: a have-one wish changed two dishes); v11 53/55 + 17/18 (must 1: three targets; a name no dish has dropped an unrelated dish as a slip); v12 54/55 + 18/18 (must 1: `button_shopping_after_seafood_wish` replaced the vegetable dish instead of the meat dish). Cost $0.08-0.09 each.
+- **Round runs** at `d68c3d7` (`follow_up_v12`), test database, deepseek-flash, with embeddings. The development part is v12's development run above (same prompts and code).
+
+  | Set | Runs | As expected per run | Average | Standard | Must-never-be-wrong per run |
+  |---|---|---|---|---|---|
+  | development (both sets) | 20261130T071355Z, T072059Z | 54/55, 18/18 = 72/73 (98.6%) | — | >= 90% | 1, 0 |
+  | heldout3 | T073241Z, T074150Z, T075031Z | 15, 16, 15 /16 | 15.33 | >= 14.67 | 0, 0, 0 |
+  | heldout | T073525Z, T074424Z, T075308Z | 16, 15, 16 /18 | 15.67 | >= 15.0 | 0, 0, 0 |
+  | heldout2 | T073831Z, T074713Z, T075600Z | 19, 20, 18 /20 | 19.0 | >= 17.33 | 0, 0, 0 |
+  | total of the three | | | **50.0/54** | >= 50.0 (v7 baseline) | |
+  | new held-out (`scenarios_reader_heldout.yaml`) | T072728Z | 12/12 | — | >= 80%, must 0 | 0 |
+  | diner held-out (reported) | T072923Z | 15/18 | — | reported | **1** |
+
+- **Against the standard:** every gate is met (the total equals the baseline). The diner held-out set, reported and not a gate, had one must-never-be-wrong: `celery_no_longer_used` (the reader listed one food, 芹菜, in `avoid_groups` as the whole `vegetable` category, so code left out every vegetable and removed two dishes the message did not touch). v7 had 14/18 there with must 0 (round 15).
+- **Misses in the regression sets (names only):** `swap_for_a_daikon_dish` (two runs), `no_porridge` (two), `no_more_dessert_one_person`, `drop_the_meat_dishes`, `remove_what_does_not_suit_after_a_kept_egg_dish`, `wants_mushroom`, `not_good_plan_again`, `drop_the_corn_dish_keep_the_rest`, `too_many_tomatoes_english`, `not_great_another_set` (one each). Diner held-out: `celery_no_longer_used` (above), `one_person_miscounted` (first turn), `english_add_another_person` (as in round 15).
+- **Calls per change turn:** 2.0-2.47 on average, at most 4. No unnecessary questions.
+- **Cost:** $0.221 for the eleven round runs (plus $0.26 for the three development runs).
