@@ -686,6 +686,10 @@ TYPED_SAVE_TEXTS = {
         "There is an unresolved conflict: keep or remove the marked dish first, then save.",
     ),
     "nothing": ("现在没有可以保存的方案。", "There is no plan to save right now."),
+    "already": (
+        "这个方案已经保存了，购物清单在方案卡下面。",
+        "This plan is already saved. The shopping list is under the plan card.",
+    ),
 }
 # A change that also accepts the plan ("就这个了，不过把汤去掉"): the change is not saved.
 ALSO_ACCEPTS_ZH = "改好了，确认没问题再点“就这个了”。"

@@ -1844,7 +1844,7 @@ button.plan-search-close {
 .plan-card p,
 .plan-card li,
 .plan-card .hint,
-.plan-card button,
+.plan-card button:not(.plan-search-close),
 .plan-card input,
 .plan-card select {
   font-size: 0.875rem;

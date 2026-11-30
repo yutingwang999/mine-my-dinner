@@ -36,11 +36,13 @@ class SaveOutcome:
       row is written. `update` writes the marked card back when the check rewrote it.
     - "nothing": no newest card, or one with no dishes (also after the check dropped dishes
       that left the library); no row is written.
+    - "already": only with `skip_saved`: the newest card, checked again, is the version already
+      saved; no row is written, so a confirmed list stays confirmed.
 
     `card` is the newest card as it now is (None without one); `rewritten` says the check
     rewrote it."""
 
-    status: Literal["saved", "blocked", "nothing"]
+    status: Literal["saved", "blocked", "nothing", "already"]
     update: dict = field(default_factory=dict)
     card: dict | None = None
     rewritten: bool = False
@@ -68,10 +70,24 @@ def locked_row(session: Session, plan_id: int) -> ShoppingList | None:
     )
 
 
-def save_newest(session: Session, thread_id: str, values: dict, locale: str) -> SaveOutcome:
+def _is_saved(values: dict, reply_id: str, card: dict) -> bool:
+    """Whether the thread's saved plan is this reply's card as it now is."""
+    entry = (values.get("saved_plans") or {}).get(str(values.get("saved_plan_id")))
+    return (
+        entry is not None
+        and entry["reply_id"] == reply_id
+        and entry["fingerprint"] == card_fingerprint(card)
+    )
+
+
+def save_newest(
+    session: Session, thread_id: str, values: dict, locale: str, skip_saved: bool = False
+) -> SaveOutcome:
     """Save the newest card of `values` (the thread's state) as the meal's plan and rebuild
     its list draft. The caller sets the label context (the card text names diners) and
-    commits."""
+    commits. With `skip_saved` (a typed save), a newest card that is already saved and
+    unchanged is not saved again ("already"): saving again would rebuild the list as an
+    unconfirmed draft. The button needs no such check: it is not shown on that card."""
     try:
         reply_id = newest_reply_id(values)
     except EditError:
@@ -92,6 +108,8 @@ def save_newest(session: Session, thread_id: str, values: dict, locale: str) -> 
             return SaveOutcome("blocked", update=update, card=card, rewritten=True)
         if not card["recipes"]:
             return SaveOutcome("nothing", update=update, card=card, rewritten=True)
+    if skip_saved and _is_saved(values, reply_id, card):
+        return SaveOutcome("already", card=card)
 
     plan_id = write_saved_plan(session, thread_id, values, card, values.get("saved_plan_id"))
     row = locked_row(session, plan_id)

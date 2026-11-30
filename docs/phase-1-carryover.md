@@ -40,8 +40,8 @@ Counts per section (2026-11-30; the earlier sections were counted 2026-11-24):
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
 | Deferred from Phase 1 plan 3b-2 (two) | 9 | 4 | 3 | 6 |
 | Deferred from Phase 1 plan 3c | 22 | 5 | 0 | 3 |
-| Deferred from Phase 1 plan 3b-3a | 5 | 1 | 0 | 0 |
-| **Total** | **179** | **30** | **4** | **93** |
+| Deferred from Phase 1 plan 3b-3a | 7 | 1 | 0 | 0 |
+| **Total** | **181** | **30** | **4** | **93** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -822,4 +822,6 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 - `Open` **Typed saving small gaps (Task 4 review) (→ code health, any step).** The `card_updated` event finds its target card by value equality, not by reply id; `turn_saved` misses a re-save of the same card; an import is out of order.
 - `Open` **Category guard small gaps (category guard review) (→ code health, any step).** `meal_rules`'s docstring does not mention that a word which is one dictionary food takes no category; `_is_one_food` runs twice per word (in `with_meal_avoid` and in `meal_rules`); a personal alias equal to a group word (for example an alias "肉") makes the word one food, untested.
 - `Open` **The evaluation runner does not flag fallback calls (round 19) (→ T1.10).** When the DeepSeek balance ran out mid-round, every call went to the fallback model and the runs ended normally, so round 19 was first read as `follow_up_v13`'s results. The runner should count calls with `fallback_used` per run, print them, and mark a run with any fallback in a judged turn as not comparable.
+- `Open` **Accept plus a change that changes nothing drops the acceptance silently (final review) (→ code health, or the next reader version).** When the reader reads `change` with `also_accepts` but the plan stays as it was (the change failed or found nothing), the reply gives the usual unchanged lead and never says the plan was not saved, though the user said they take it. Intended by the plan (a test pins no sentence); one fixed line pointing at "就这个了" would close it.
+- `Open` **A category stated on a change whose plan is kept is not kept on the constraints (final review) (→ code health, any step).** The kept-plan branch (`agent/graph.py`, `plan_kept`) puts the constraints back to the plan's `meal_avoid_categories`, so a category the reader newly states for a word already in `meal_avoid` survives only in the turn's request. It rarely shows: with the same words, no dish breaks the avoidance yet.
 - `Note` **A typed save commits before the checkpoint (spec 5.4, Task 4).** `save_by_words` commits the `meal_plans` row, then returns `saved_plan_id` and `saved_plans`, which the checkpoint after the node writes. If that checkpoint write fails, the plan is saved but the thread does not know it, so a later save of the same meal adds a second row. Accepted as rare; the save button keeps its stricter order (state first, then commit, each failure rolled back).

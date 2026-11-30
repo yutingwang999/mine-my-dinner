@@ -982,7 +982,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         locale = state.get("locale", "en")
         thread_id = config["configurable"]["thread_id"]
         with deps.session_factory() as session:
-            outcome = save_newest(session, thread_id, dict(state), locale)
+            outcome = save_newest(session, thread_id, dict(state), locale, skip_saved=True)
             if outcome.status == "saved":
                 session.commit()
         # The turn ends without planning, like "other": its reader call is not recorded.

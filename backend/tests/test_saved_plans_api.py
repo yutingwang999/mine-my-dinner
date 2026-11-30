@@ -541,6 +541,7 @@ def test_save_drops_a_dish_that_left_the_library(client, env):
 SAVED_ZH = "已保存，购物清单在方案卡下面。"
 BLOCKED_ZH = "还有未处理的冲突，先确认保留或删除标红的菜，再保存。"
 NOTHING_ZH = "现在没有可以保存的方案。"
+ALREADY_ZH = "这个方案已经保存了，购物清单在方案卡下面。"
 ALSO_ACCEPTS_ZH = "改好了，确认没问题再点“就这个了”。"
 
 
@@ -624,6 +625,38 @@ def test_typed_save_without_dishes(client, env):
     assert replies(events) == [NOTHING_ZH]
     assert plan_rows(env, tid) == 0
     assert values_of(env, tid).get("saved_plan_id") is None
+
+
+def test_typed_save_of_a_saved_card_writes_nothing(client, env):
+    """Final review (Important 1): accepting again a card that is already saved, unchanged,
+    writes nothing, so a confirmed list stays confirmed, and the reply says it is saved."""
+    tid = with_egg(client, env)
+    assert replies(accept(client, env, tid)) == [SAVED_ZH]
+    plan_id = values_of(env, tid)["saved_plan_id"]
+    view = thread(client, tid)["lists"][str(plan_id)]
+    body = {"items": view["items"], "removed_keys": view["removed_keys"], "rev": view["rev"]}
+    assert client.post(lists_url(tid, plan_id, "/confirm"), json=body).status_code == 200
+    row = list_row(env, plan_id)
+    rev, updated_at = row.rev, row.updated_at
+    events = accept(client, env, tid, "好，就这个了")
+    assert replies(events) == [ALREADY_ZH]
+    assert not [data for name, data in events if name in ("saved", "card_updated")]
+    assert plan_rows(env, tid) == 1
+    env.session.expire_all()
+    row = list_row(env, plan_id)
+    assert row.confirmed is True and row.rev == rev and row.updated_at == updated_at
+
+
+def test_typed_save_of_a_saved_card_still_marks_a_new_conflict(client, env):
+    """A rule added after the save still blocks and marks the saved card: the check runs
+    before the already-saved answer."""
+    tid = planned_thread(client, env, with_wang=True)
+    reply_id = newest(client, tid)
+    assert replies(accept(client, env, tid)) == [SAVED_ZH]
+    rule(env.session, env.wang.id, "dietary restriction", ingredient="小白菜")
+    events = accept(client, env, tid)
+    assert replies(events) == [BLOCKED_ZH]
+    assert values_of(env, tid)["reply_plans"][reply_id]["edit"]["conflicts"]
 
 
 def test_save_newest_with_no_card_saves_nothing(env):
