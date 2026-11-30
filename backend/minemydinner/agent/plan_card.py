@@ -87,11 +87,10 @@ def _is_one_food(session: Session, word: str) -> bool:
 def meal_rules(session: Session, names: list[str], categories: dict[str, str]) -> list[RuleRef]:
     """This meal's own rules for a one-meal avoidance (plan 3b-1b spec 5.4), all "dietary
     restriction" under MEAL_KEY. A word with a category in `categories` (one of CATEGORIES; the
-    reader states it, plan 3b-3a spec 5.3) gives one ingredient rule per entry of that
-    category; else a group word of the new-plan path (MEAL_GROUP_WORDS, until plan 3b-3b) gives
-    its category's; another name gives the ingredient the dictionary matches (personal aliases
-    included) or else a text rule, as a stated restriction becomes. A category outside
-    CATEGORIES is ignored, so the word is matched as one food."""
+    reader states it, plan 3b-3a spec 5.3; the new-plan path passes `parsed_avoid_categories`)
+    gives one ingredient rule per entry of that category; another name gives the ingredient the
+    dictionary matches (personal aliases included) or else a text rule, as a stated restriction
+    becomes. A category outside CATEGORIES is ignored, so the word is matched as one food."""
     rules: list[RuleRef] = []
 
     def add(rule: RuleRef) -> None:
@@ -105,7 +104,7 @@ def meal_rules(session: Session, names: list[str], categories: dict[str, str]) -
         one_food = _is_one_food(session, name)
         category = None if one_food else categories.get(name)
         if category not in CATEGORIES:
-            category = None if one_food else MEAL_GROUP_WORDS.get(name.casefold())
+            category = None
         group = _group_ingredient_ids(session, category) if category else []
         for ingredient_id in group:
             add(RuleRef(MEAL_KEY, "dietary restriction", None, ingredient_id, None))

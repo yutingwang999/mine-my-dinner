@@ -3416,7 +3416,12 @@ def test_meal_avoid_is_not_a_rule(revise_env):
     beef, cabbage, soup = dish_ids(env, *MEAL)
     rules = _rule_count(env.session)
     # The beef dish breaks this meal's wish; no meat dish fits it, so it is removed (spec 5.5).
-    out = read(env, "今天不想吃肉", {"kind": "change", "meal_avoid": ["肉"]}, replies=[pick(slots=[(0, None)])])
+    out = read(
+        env,
+        "今天不想吃肉",
+        {"kind": "change", "meal_avoid": ["肉"], "avoid_groups": [{"word": "肉", "category": "meat"}]},
+        replies=[pick(slots=[(0, None)])],
+    )
     # No diner card: the change ran on the current plan.
     assert "__interrupt__" not in out
     assert len(picker_calls(env)) == 1 and out["current_plan"]["passed"]
@@ -3424,7 +3429,7 @@ def test_meal_avoid_is_not_a_rule(revise_env):
     assert "土豆炖牛肉去掉了：这顿不吃肉，也没找到可以替换的菜。" in out["messages"][-1].content
     assert out["request"]["meal_avoid"] == ["肉"]
     # The wish is this meal's own rule, never a person's, and never saved.
-    # "肉" is a group word: one ingredient rule per meat entry of the dictionary.
+    # "肉" is a group word the reader states as meat: one ingredient rule per meat entry.
     rules_now = out["constraints"]["guest_rules"]
     assert rules_now and {r["diner_key"] for r in rules_now} == {"meal"}
     assert {r["rule_type"] for r in rules_now} == {"dietary restriction"}
@@ -6415,7 +6420,7 @@ def test_neutral_reask_text():
 def test_a_kept_turns_avoid_category_reaches_a_button(revise_env):
     """Fix round 1 (Important 2): a kept change turn that states a category for an avoid word
     carries it with the card's request, so a button on that card still covers the whole
-    category. 红肉 is no MEAL_GROUP_WORDS word, so the fallback cannot hide a loss."""
+    category. 红肉 is no MEAL_GROUP_WORDS word, so only the carried category can cover it."""
     env = revise_env
     first_meal(
         env,

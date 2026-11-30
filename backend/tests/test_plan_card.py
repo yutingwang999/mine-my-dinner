@@ -112,6 +112,16 @@ def test_unknown_avoid_category_falls_back(session, seeded):  # noqa: F811
     assert meal_rules(session, ["红肉"], {}) == rules
 
 
+def test_group_word_without_a_category_is_one_food(session, seeded):  # noqa: F811
+    """Plan 3b-3a Task 8: meal_rules no longer falls back to MEAL_GROUP_WORDS. A group word
+    covers its category only when one is given (the reader states it, the new-plan path
+    passes `parsed_avoid_categories`); without one it is matched as one food."""
+    from minemydinner.agent.plan_card import meal_rules
+
+    assert [(r.ingredient_id, r.text) for r in meal_rules(session, ["肉"], {})] == [(None, "肉")]
+    assert {r.ingredient_id for r in meal_rules(session, ["肉"], {"肉": "meat"})} == _meat_ids(session)
+
+
 def test_with_meal_avoid_merges_categories_across_turns(session, seeded):  # noqa: F811
     from minemydinner.agent.plan_card import with_meal_avoid
 
