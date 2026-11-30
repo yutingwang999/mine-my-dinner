@@ -40,7 +40,8 @@ Counts per section (2026-11-29; the earlier sections were counted 2026-11-24):
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
 | Deferred from Phase 1 plan 3b-2 (two) | 12 | 4 | 4 | 2 |
 | Deferred from Phase 1 plan 3c | 24 | 5 | 0 | 1 |
-| **Total** | **179** | **29** | **5** | **87** |
+| Deferred from Phase 1 plan 3b-3a | 0 | 1 | 0 | 0 |
+| **Total** | **179** | **30** | **5** | **87** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -799,3 +800,7 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
   - Status (2026-11-29): closed by the plan 3c final review fix: every list write sends the list revision (`rev`) it was built on and is refused as 409 `stale_list` when the list moved on, so a body from another tab never reaches the merge. Removal by omission stays for hand-added lines, which is now safe; the client reads the list again on `stale_list` and says so.
 
 </details>
+
+## Deferred from Phase 1 plan 3b-3a
+
+- `Note` **A typed save commits before the checkpoint (spec 5.4, Task 4).** `save_by_words` commits the `meal_plans` row, then returns `saved_plan_id` and `saved_plans`, which the checkpoint after the node writes. If that checkpoint write fails, the plan is saved but the thread does not know it, so a later save of the same meal adds a second row. Accepted as rare; the save button keeps its stricter order (state first, then commit, each failure rolled back).

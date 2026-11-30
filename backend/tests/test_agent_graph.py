@@ -6290,18 +6290,30 @@ def test_change_after_save_keeps_own_dishes_searchable(revise_env):
 # ---- plan 3b-3a Task 3: accept, avoid categories, the neutral re-ask (spec 5.3-5.5) ----
 
 
-def test_an_accept_reading_gets_the_other_reply_for_now(revise_env):
-    """Until typed saving (Task 4), an accept reading routes away from the change path to the
-    fixed "other" reply; the plan stays."""
-    from minemydinner.agent.graph import other_reply
+def test_an_accept_reading_saves_the_plan(revise_env):
+    """Plan 3b-3a spec 5.4: an accept reading saves the newest card in code (no change path,
+    no picker); the reply is the fixed saved text and the plan stays."""
+    from minemydinner.models import MealPlan
 
     env = revise_env
     first = first_meal(env)
+    reply_id = [m.id for m in first["messages"] if m.id in first["reply_plans"]][-1]
     out = read(env, "就这个了", {"kind": "accept"})
-    assert out["messages"][-1].content == other_reply("zh")
+    assert out["messages"][-1].content == "已保存，购物清单在方案卡下面。"
     assert out["current_plan"] == first["current_plan"]
     assert picker_calls(env) == []
     assert out["reading"]["kind"] == "accept"
+    plan_id = out["saved_plan_id"]
+    assert out["saved_plans"][str(plan_id)]["reply_id"] == reply_id
+    env.session.expire_all()
+    assert env.session.get(MealPlan, plan_id).thread_id == env.config["configurable"]["thread_id"]
+
+
+def test_an_accept_reading_in_english(revise_env):
+    env = revise_env
+    first_meal(env)
+    out = read(env, "Let's go with this", {"kind": "accept"}, locale="en")
+    assert out["messages"][-1].content == "Saved. The shopping list is under the plan card."
 
 
 def test_a_change_that_also_accepts_runs_the_change(revise_env):
@@ -6316,6 +6328,20 @@ def test_a_change_that_also_accepts_runs_the_change(revise_env):
     out = read(env, "就这个了，不过把汤去掉", reading)
     assert ids_of_plan(out["current_plan"]) == [beef, cabbage]
     assert out["reading"]["also_accepts"] is True
+    # Plan 3b-3a spec 5.4: the change is not saved; the reply ends with the fixed sentence.
+    text = out["messages"][-1].content
+    assert text.endswith("改好了，确认没问题再点“就这个了”。")
+    assert "紫菜蛋花汤" in text
+    assert out.get("saved_plan_id") is None and not out.get("saved_plans")
+
+
+def test_a_kept_plan_that_also_accepts_adds_no_sentence(revise_env):
+    """The fixed sentence says the plan changed: a change that kept the plan does not add it."""
+    env = revise_env
+    first_meal(env)
+    reading = {"kind": "change", "also_accepts": True, "wish": "想吃点辣的"}
+    out = read(env, "就这个了，再辣一点", reading, replies=[])
+    assert "改好了" not in out["messages"][-1].content
 
 
 def _meat_entry_ids(session) -> set[int]:

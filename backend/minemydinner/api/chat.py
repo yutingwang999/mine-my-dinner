@@ -236,6 +236,18 @@ def _events_for_update(namespace: tuple, node: str, update: Any) -> Iterator[str
         if message.id is not None and message.id in reply_plans:
             # The reply's id rides with its card: card actions name it (plan 3c spec 5.1).
             yield event("plan", {**client_card(reply_plans[message.id]), "reply_id": message.id})
+    if node == "save_by_words":
+        # A typed save (plan 3b-3a spec 5.4). A card the save's check rewrote (a conflict
+        # marked, a dish that left the library) replaces the shown one in place, as after the
+        # save button; a saved plan tells the client to read the thread's saved state again.
+        # The rewritten card is the newest one, which the update also writes as the current
+        # plan (`recheck`); the other cards in `reply_plans` are unchanged.
+        rewritten = update.get("current_plan")
+        changed = [i for i, card in reply_plans.items() if card == rewritten]
+        if rewritten is not None and changed:
+            yield event("card_updated", {**client_card(rewritten), "reply_id": changed[-1]})
+        if update.get("saved_plan_id") is not None:
+            yield event("saved", {"plan_id": update["saved_plan_id"]})
 
 
 def _fail_record(runtime: ChatRuntime, config: dict) -> None:

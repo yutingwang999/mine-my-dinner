@@ -188,6 +188,10 @@ export type ChatEvent =
   | { event: "progress"; data: { step: string } }
   | { event: "message"; data: { role: "assistant"; text: string } }
   | { event: "plan"; data: ChatPlan & { reply_id: string } }
+  /** A typed save's check rewrote an earlier reply's card (a conflict marked): it replaces that card in place. */
+  | { event: "card_updated"; data: ChatPlan & { reply_id: string } }
+  /** A typed save saved the newest card (plan 3b-3a): the thread's saved state changed. */
+  | { event: "saved"; data: { plan_id: number } }
   | { event: "interrupt"; data: Pending }
   | { event: "error"; data: { code: string } }
   | { event: "token"; data: { text: string } }

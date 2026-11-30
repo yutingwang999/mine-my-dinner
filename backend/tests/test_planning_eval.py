@@ -4159,3 +4159,29 @@ def test_route_of_reading_follows_the_graphs_reading_intents():
 
     assert ROUTE_OF_READING == READING_INTENTS
     assert ROUTE_OF_READING["accept"] == "other"
+
+
+def test_expect_saved_key(tmp_path):
+    """Plan 3b-3a Task 4: expect_saved judges whether the judged turn saved a plan."""
+    from minemydinner.evaluation.revise_eval import turn_saved
+
+    [s] = _load_one(tmp_path, follow_up="就这个了", expect_saved=True)
+    assert s.expect_saved is True
+    with pytest.raises(ValueError):
+        _load_one(tmp_path, follow_up="x", expect_saved="yes")
+    # It judges a follow-up turn, so it needs one.
+    with pytest.raises(ValueError):
+        _load_one(tmp_path, expect_saved=True)
+    assert _judge(_facts(saved=True), expect_saved=True) == []
+    assert _judge(_facts(saved=False), expect_saved=False) == []
+    [failure] = _judge(_facts(saved=False), expect_saved=True)
+    assert "saved" in failure
+    assert _judge(_facts(saved=True), expect_saved=False)
+    # An expect_any_of entry may hold it.
+    assert _judge(_facts(saved=True), expect_any_of=[{"expect_saved": True}]) == []
+    # The turn saved when the thread's saved plans changed: a new row, or the same row
+    # saved again from another card.
+    assert turn_saved(None, {"7": {"reply_id": "a"}}) is True
+    assert turn_saved({"7": {"reply_id": "a"}}, {"7": {"reply_id": "b"}}) is True
+    assert turn_saved({"7": {"reply_id": "a"}}, {"7": {"reply_id": "a"}}) is False
+    assert turn_saved(None, None) is False

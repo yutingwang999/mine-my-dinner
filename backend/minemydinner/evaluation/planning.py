@@ -101,6 +101,7 @@ from minemydinner.evaluation.revise_eval import (
     replace_first_plan,
     route_of,
     title_problems,
+    turn_saved,
     unnecessary_question,
     wish_unmet_said,
     zero_dish_texts,
@@ -324,6 +325,8 @@ class Scenario:
     expect_route: str | None = None
     # The follow-up ends with a question to the user and no new plan version.
     expect_question: bool | None = None
+    # Plan 3b-3a: the follow-up saved the plan (a typed accept, spec 5.4), or did not.
+    expect_saved: bool | None = None
     # The dishes after the follow-up equal those before it.
     expect_unchanged: bool | None = None
     # Each is gone after the follow-up.
@@ -1624,6 +1627,7 @@ def run_scenario(
     follow_up_sent = False
     before: dict[str, Any] | None = None
     versions_before = 0
+    saved_before: dict[str, Any] | None = None
     run_mark = 0
     # The last llm_calls row before the judged follow-up: its calls come after.
     call_mark = watermark
@@ -1645,9 +1649,10 @@ def run_scenario(
     last_follow_up = not scenario.button_after
 
     def mark_turn() -> None:
-        nonlocal before, versions_before, run_mark, call_mark, follow_up_sent
+        nonlocal before, versions_before, run_mark, call_mark, follow_up_sent, saved_before
         values = graph.get_state(config).values
         before = values.get("current_plan")
+        saved_before = values.get("saved_plans")
         versions_before = len(values.get("plan_versions") or [])
         with factory() as session:
             run_mark = session.scalar(
@@ -1852,6 +1857,7 @@ def run_scenario(
         facts = TurnFacts(
             **shared,
             question=versions_now == versions_before and (asked or revise_asked),
+            saved=turn_saved(saved_before, state.get("saved_plans")),
             before=plan_dishes(before),
             after=plan_dishes(after_plan),
             locked_before=locked_of(before),
