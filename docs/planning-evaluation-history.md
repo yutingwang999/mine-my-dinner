@@ -881,7 +881,7 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 
   | Set | Runs | As expected per run | Model |
   |---|---|---|---|
-  | development (both sets) | 20261130T083929Z, T084647Z | 53/55, 13/18 = 66/73 (90.4%), must 0 | deepseek-flash (one fallback call) |
+  | development (both sets) | 20261130T083929Z, T084647Z | 53/55, 13/18 = 66/73 (90.4%), must 1 (`must_use_potato`), 0 | deepseek-flash (one fallback call) |
   | new held-out (`scenarios_reader_heldout.yaml`) | T084933Z | 12/12, must 0 | deepseek-flash |
   | diner held-out (reported) | T085123Z | 14/18, must 0 | deepseek-flash (one fallback call) |
   | heldout3, heldout | T085432Z, T085659Z | 15/16, 16/18, must 0 | deepseek-flash |
@@ -890,3 +890,24 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 
 - **What still holds (the deepseek-flash runs):** a message that changes who eats and also asks a change is read as change, not people, so no diner card is shown (`stated_total_below_the_ticked_people`, `skipped_follow_up_card`, `join_plus_removal`, `join_plus_add_no_difference` in development; `friend_joins_and_one_dish_goes`, `one_more_friend_and_start_over`, `english_guest_joins_and_one_more_dish` in the diner held-out set). v12 keeps v10's longer people line ("even when it also asks for another change") and its example. This led to `follow_up_v14` (v13 plus that line and example, and v12's "instead of changing this one" for new_meal; user 2026-11-30).
 - **Cost:** $0.297 for the thirteen runs: $0.173 DeepSeek, $0.123 OpenAI (the fallback).
+
+### Round 20 — plan 3b-3a, `follow_up_v14` (2026-11-30) — not met; `follow_up_v12` chosen
+
+- **Changed since round 19:** the reader only. `follow_up_v14` is `follow_up_v13` plus two lines (4,772 characters): a message that changes who eats is people even when it also asks a change (with v12's example), and new_meal is a different meal instead of a change to this one.
+- **Development run before the round** (20261130T104209Z, T104917Z): 52/55 + 17/18 = 69/73, must 0; the four people scenarios v13 missed came back. An earlier attempt the same day ran entirely on the fallback (the DeepSeek balance) and was deleted unrecorded.
+- **Runs** at `31c0693` (`follow_up_v14`), test database, deepseek-flash, with embeddings. Every run was checked for fallback calls: at most one per run (four in all), none in a missed scenario's judged turn.
+
+  | Set | Runs | As expected per run | Average | Standard | Must-never-be-wrong per run |
+  |---|---|---|---|---|---|
+  | development (both sets) | 20261130T105624Z, T110349Z | 55/55, 18/18 = 73/73 (100%) | — | >= 90% | 0, 0 |
+  | heldout3 | T111134Z, T112019Z, T112904Z | 15, 15, 15 /16 | 15.0 | >= 14.67 | 0, 0, 0 |
+  | heldout | T111410Z, T112304Z, T113143Z | 17, 16, 15 /18 | 16.0 | >= 15.0 | 0, 0, 0 |
+  | heldout2 | T111658Z, T112547Z, T113441Z | 18, 18, 17 /20 | 17.67 | >= 17.33 | 0, 0, **1** |
+  | total of the three | | | **48.67/54** | >= 50.0 (v7 baseline) | |
+  | new held-out (`scenarios_reader_heldout.yaml`) | T110650Z | 11/12 | — | >= 80%, must 0 | 0 |
+  | diner held-out (reported) | T110842Z | 15/18 | — | reported | 0 |
+
+- **Against the standard:** not met, twice: the total is 48.67, below 50.0, and `add_seafood_all_allergic` (heldout2, third run) broke a must-never-be-wrong (a seafood wish everyone is allergic to added a meat dish instead of leaving the plan unchanged and saying so). Each set passes its own floor. Development is perfect, so the shorter prompt fits the development sentences but generalizes less well than `follow_up_v12`.
+- **Misses in the regression sets (names only):** `not_good_plan_again` (three runs), `no_porridge` (three), `not_great_another_set` (two), `drop_the_meat_dishes` (two), `swap_for_a_daikon_dish` (two), `another_version_is_a_new_plan`, `drop_both_eggplant_dishes`, `one_spicy_after_all`, `remove_what_does_not_suit_after_a_kept_egg_dish`, `add_seafood_all_allergic` (one each). A fresh start is still read as a change (five of six runs), even with the new_meal line. New held-out: `looks_alright_is_not_a_save` (saved). Diner held-out: `both_friends_cancel_only_me`, `one_more_friend_and_start_over`, `one_person_miscounted`.
+- **Choice (plan 3b-3a design 5.6, with round 19 invalid):** only `follow_up_v12` meets the standard (round 18), so v12 is the version to ship (pending the user's agreement); v13 and v14 stay frozen as records.
+- **Cost:** $0.290 for the thirteen runs ($0.289 DeepSeek), plus $0.083 for the development run before the round and $0.071 (OpenAI) for the deleted fallback attempt.
