@@ -6,7 +6,7 @@ This document follows one user message through the planning conversation: which 
 
 ## How to read this document
 
-The document describes the code **as of Phase 1 plan 3b-2 (two)** (diner changes), including its final review fixes. Prompt versions: `route_v6`, `parse_v8`, `planner_v5`, `follow_up_v7`, `pick_v6` (`PROMPT_VERSIONS` in `backend/minemydinner/agent/request.py`).
+The document describes the code **as of Phase 1 plan 3b-3a** (the reader: its rule table, avoid categories, typed saving). Prompt versions: `route_v6`, `parse_v8`, `planner_v5`, `follow_up_v12`, `pick_v6` (`PROMPT_VERSIONS` in `backend/minemydinner/agent/request.py`).
 
 Three labels separate what the code does now from what it did before:
 
@@ -31,7 +31,7 @@ In the diagrams, boxes are LangGraph nodes (code names in brackets), diamonds ar
 ```mermaid
 flowchart TD
     S([The user sends a message]) --> RF{"_reads_follow_up:<br/>the current plan has dishes,<br/>and the message is not the fixed<br/>plan-again or button text?"}
-    RF -->|"yes"| RD["Reader read_follow_up<br/>(model call 1: follow_up_v7,<br/>answers FollowUpReading;<br/>read again when a wish changes nothing)"]
+    RF -->|"yes"| RD["Reader read_follow_up<br/>(model call 1: follow_up_v12,<br/>answers FollowUpReading;<br/>read again when a wish changes nothing)"]
     RF -->|"no"| R["Route route_intent"]
 
     RD -->|"kind = change"| BC["Change branch build_change<br/>(Section 3)"]
@@ -122,9 +122,9 @@ flowchart TD
 **One-meal avoidance**: words about this meal only ("今天不想吃土豆") are nobody's lasting rule and show no card.
 - First turn: the parse puts it in `meal_avoid` (`parse_v8`).
 - Follow-up: the reader gives this meal's **whole** `meal_avoid` list after the message, so "香菜其实放点也行" takes 香菜 off the list and the avoidance is withdrawn.
-- It is this meal's own rule (diner key `meal`, `with_meal_avoid`) and goes into no profile. A word that means a whole kind of food covers the dictionary's whole category: on a follow-up the reader states the category (`avoid_groups`, plan 3b-3a; a value outside `CATEGORIES` is ignored and the word is one food, and so is a category for a word that is itself one dictionary food, such as 芹菜); on a new plan the parse's group words ("肉", "海鲜", ...) are mapped through `MEAL_GROUP_WORDS`. The categories are kept with the words (`constraints["meal_avoid_categories"]`, on the card, and in the turn's request, so a button on a card that kept its plan, or one that plans anew, still has them): a stated category replaces the kept one, a word restated with none keeps its own, a withdrawn word loses it.
+- It is this meal's own rule (diner key `meal`, `with_meal_avoid`) and goes into no profile. A word that means a whole kind of food covers the dictionary's whole category: on a follow-up the reader states the category (`avoid_groups`, plan 3b-3a; a value outside `CATEGORIES` is ignored and the word is one food, and so is a category for a word that is itself one dictionary food, such as 芹菜); on a new plan the parse's group words ("肉", "海鲜", ...) are mapped through `MEAL_GROUP_WORDS` until plan 3b-3b (a change never falls back to that map: a word with no stated or kept category is one food). The categories are kept with the words (`constraints["meal_avoid_categories"]`, on the card, and in the turn's request, so a button on a card that kept its plan, or one that plans anew, still has them): a stated category replaces the kept one, a word restated with none keeps its own, a withdrawn word loses it.
 - Taste words ("这顿不要辣的", "豆腐有点多") are a wish (`wish` / `query`), not an avoidance; a lasting rule ("我先生以后都不吃羊肉") is read as `people`.
-- Code replaces a dish that breaks the avoidance, so the reader leaves `remove` empty for the dishes it touches (`follow_up_v7`; `drop` is only for words that ask for fewer dishes).
+- Code replaces a dish that breaks the avoidance, so the reader leaves `remove` empty for the dishes it touches, even when only one dish uses the food (since `follow_up_v7`; `drop` is only for words that point at a dish and say it is not wanted).
 
 The plan card keeps `meal_avoid` and `meal_avoid_categories` for later turns (server only).
 
@@ -227,7 +227,7 @@ When it is asked again, the same messages get one more user message with the pro
 
 | Field | Meaning |
 |---|---|
-| `kind` | `change` (change this plan) / `new_meal` (a different meal) / `people` (a change in who eats, or a lasting rule about someone) / `accept` (clearly accepts the plan to cook, no change) / `other` (not about this meal's plan) |
+| `kind` | `change` (change this plan) / `new_meal` (a different meal) / `people` (a change in who eats, or a lasting rule about someone) / `accept` (clearly accepts the plan to cook, no change) / `other` (not about this meal's plan; praise alone is `other`) |
 | `also_accepts` | Only for `change`: the message also accepts the plan to cook |
 | `ambiguous` / `reading` | Whether the message is ambiguous; one sentence on how it was read, shown only when ambiguous |
 | `remove` | Dishes to remove: each an id, a `mode` (`drop`: just not wanted, the plan gets smaller; `replace`: another dish in its place), the `quote` of the user's words that point at it, and for a replace the dish the user named, `with_name`; `for_wish` when it is replaced only to meet the wish |
@@ -375,7 +375,7 @@ Saving calls no model. The button "就这个了" on the newest card posts to an 
 | Path | Calls |
 |---|---|
 | A first message, a message after an early stop | route 1 + parse 1 + the planner's 1–6 per attempt (search round trips included), at most 3 attempts; a route answer other: route 1 only |
-| On a plan with dishes, read as other | reader 1 |
+| On a plan with dishes, read as other or accept | reader 1 (an accept then saves in code, no further call) |
 | On a plan with dishes, read as change | reader 1 + the picker when needed, 1–3 per attempt, at most 2 attempts, re-asks included, at most 6 picker calls a turn; when the reader is asked again, reader 2 + at most 5 picker calls. So at most 7. Usually 2 in all; 1 when no new dish and no choice of which dishes go is needed (a stated lower count with more candidates than dishes to drop calls the picker even with no new dish). Evaluation round 11: 2.1–2.3 on average, 4 at most |
 | On a plan with dishes, read as people | reader 1 (2 when asked again) + parse 1 + the picker when needed, from the same budget of 6 less the parse (and a reader re-ask). So at most 7 |
 | On a plan with dishes, read as new_meal | reader 1 (2 when asked again) + parse 1 + the planner's calls per attempt, at most 3 attempts |
