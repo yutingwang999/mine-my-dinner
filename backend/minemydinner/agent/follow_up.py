@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from minemydinner.agent.actions import relax_split
 from minemydinner.agent.change_rules import COUNT_GROUP, fold, unset
 from minemydinner.agent.labels import SELF_LABEL, LabelTable
+from minemydinner.agent.request import ReadAvoidGroup
 from minemydinner.constants import CATEGORIES
 from minemydinner.planning.fingerprint import schema_version
 
@@ -115,21 +116,6 @@ class ReadConditions(BaseModel):
             "Ingredients the conditions require that the message says no longer need to be "
             "used. Empty when it takes none back."
         ),
-    )
-
-
-class ReadAvoidGroup(BaseModel):
-    """A word of `meal_avoid` that means a whole kind of food, with its dictionary category
-    (plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the
-    dictionary's categories must not fail the whole reading (a schema failure moves it to the
-    fallback model); code ignores such a value and matches the word as one food
-    (`plan_card.meal_rules`)."""
-
-    word: str = Field(description="The word, exactly as it appears in meal_avoid.")
-    category: str = Field(
-        description="The dictionary category the word covers: one of "
-        + ", ".join(CATEGORIES)
-        + "."
     )
 
 

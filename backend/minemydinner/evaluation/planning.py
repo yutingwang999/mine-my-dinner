@@ -221,6 +221,9 @@ class RunOutcome:
     fallbacks: int = 0
     # Model calls of the scenario that went to the fallback model (`fallback_used`).
     fallback_calls: int = 0
+    # The parse's re-asks of the scenario (`parse_reask` events: a `meal_avoid` word matched
+    # nothing, plan 3b-3b spec 5.2).
+    parse_reasks: int = 0
     # With button_after after a follow-up that ran the revise step: that revise turn's
     # planning_eval model calls (turn_model_calls holds the button turn's). Counted in the
     # calls per revise turn; None otherwise.
@@ -454,6 +457,7 @@ def summarize(all_runs: list[RunOutcome]) -> dict[str, Any]:
         "fallbacks": sum(r.fallbacks for r in runs),
         "fallback_scenarios": sum(r.fallbacks > 0 for r in runs),
         "fallback_calls": sum(r.fallback_calls for r in runs),
+        "parse_reasks": sum(r.parse_reasks for r in runs),
         "must_violations": sum(len(r.must_failures) for r in runs),
         "must_violation_scenarios": sum(bool(r.must_failures) for r in runs),
         "unnecessary_questions": asked,
@@ -1957,6 +1961,7 @@ def run_scenario(
         wish_unmet_missed=scenario.expect_wish_unmet is True and not facts.wish_unmet_said,
         fallbacks=fallback_count(r.events for r in runs),
         fallback_calls=fallback_call_count(rows),
+        parse_reasks=parse_reask_count(r.events for r in runs),
         earlier_revise_calls=earlier_revise_calls,
         must_failures=must,
         change_allowed=change_allowed(scenario),
@@ -1969,6 +1974,14 @@ def run_scenario(
 def fallback_call_count(rows: Any) -> int:
     """How many of the recorded model calls went to the fallback model. Pure."""
     return sum(bool(row.fallback_used) for row in rows)
+
+
+def parse_reask_count(runs_events: Any) -> int:
+    """How many times the parse was asked again (`parse_reask` events) over the runs' events.
+    Pure."""
+    return sum(
+        event.get("kind") == "parse_reask" for events in runs_events for event in events
+    )
 
 
 def _run_row(run: PlanningRun | None) -> dict[str, Any] | None:
@@ -2105,6 +2118,8 @@ def print_outcome(outcome: RunOutcome) -> None:
         )
     if outcome.fallback_calls:
         print(f"  model calls on the fallback model: {outcome.fallback_calls}")
+    if outcome.parse_reasks:
+        print(f"  parse re-asks: {outcome.parse_reasks}")
     if outcome.fallbacks:
         print(f"  planner gave no answer, code picked the dishes: {outcome.fallbacks} attempts")
     if outcome.unnecessary_question:
@@ -2168,6 +2183,7 @@ def print_summary(outcomes: list[RunOutcome]) -> None:
         f"{s['fallback_scenarios']} scenarios"
     )
     print(f"  model calls on the fallback model: {s['fallback_calls']}")
+    print(f"  parse re-asks:           {s['parse_reasks']}")
     # Plan 3b-2 spec 6: the two layers, and the change path's calls.
     print(
         f"  must-never-be-wrong:     {s['must_violations']} violations in "
@@ -2395,7 +2411,8 @@ METRICS_BASIS = (
     "sign; target 0), buttons (as expected after a next-action button, deferred left "
     "out), fallbacks (attempts whose dishes code picked because the planner gave no "
     "answer), fallback_scenarios and fallback_calls (model calls that went to the fallback "
-    "model, `fallback_used`; also per scenario). Plan 3b-2: a revision is a turn of the change path "
+    "model, `fallback_used`; also per scenario), parse_reasks (times the parse was asked "
+    "again because a meal_avoid word matched no food; also per scenario). Plan 3b-2: a revision is a turn of the change path "
     "(reader, frame, picker; its run records `revision`), and its pass rate is the share "
     "that made a new version. two_layers: must_violations (what must never be wrong, over "
     "every scenario, deferred included; target 0) and must_violation_scenarios; "
@@ -2528,6 +2545,7 @@ def group_metrics(
             "fallbacks": s["fallbacks"],
             "fallback_scenarios": s["fallback_scenarios"],
             "fallback_calls": s["fallback_calls"],
+            "parse_reasks": s["parse_reasks"],
         },
         "notes": {
             "checked": len(checked),

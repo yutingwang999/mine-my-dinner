@@ -66,6 +66,7 @@ from minemydinner.agent.change_text import (
     locked_count_kept,
     must_unmet_names,
     open_conflict_ids,
+    parse_problem,
     partial_text,
     reading_sentence,
     remade_sentence,
@@ -74,6 +75,7 @@ from minemydinner.agent.change_text import (
     unchanged_card,
     unchanged_note,
     unfinished_sentence,
+    unmatched_sentence,
     which_dish_question,
     who_eats_sentence,
     wish_matched_nothing,
@@ -145,7 +147,9 @@ from minemydinner.agent.plan_card import (
     build_dishes_card,
     card_base,
     meal_constraints,
-    parsed_avoid_categories,
+    parsed_categories,
+    text_rule_words,
+    unmatched_avoid_words,
     with_meal_avoid,
 )
 from minemydinner.agent.picker import (
@@ -1025,6 +1029,35 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         messages = [SystemMessage(load_prompt("parse")), *conversation]
         result = deps.client.invoke_structured(deps.task, messages, ParsedRequest)
         parsed = _restore_parsed(result.parsed.model_dump())
+        events = [_model_call_event(deps.client, "parse", messages, result)]
+        if not (_revises(state) and _has_dishes(state)):
+            # Plan 3b-3b spec 5.2: on a turn whose parse `meal_avoid` becomes the meal's rules,
+            # a word that gets no category and matches no dictionary entry makes the parse be
+            # asked again once, with the fixed problem text. The second answer is used as it
+            # is (as the reader's re-ask); a word still unmatched is said in the reply.
+            with deps.session_factory() as session:
+                unmatched = unmatched_avoid_words(session, ParsedRequest.model_validate(parsed))
+            if unmatched:
+                problem = parse_problem(unmatched)
+                first_avoid = list(parsed.get("meal_avoid") or [])
+                messages = [*messages, HumanMessage(problem)]
+                result = deps.client.invoke_structured(deps.task, messages, ParsedRequest)
+                parsed = _restore_parsed(result.parsed.model_dump())
+                with deps.session_factory() as session:
+                    still = unmatched_avoid_words(session, ParsedRequest.model_validate(parsed))
+                events.append(
+                    {
+                        "kind": "parse_reask",
+                        "problem": deps.client.prepare_text(problem),
+                        "unmatched_before": map_strings(unmatched, deps.client.prepare_text),
+                        "unmatched_after": map_strings(still, deps.client.prepare_text),
+                        "meal_avoid_before": map_strings(first_avoid, deps.client.prepare_text),
+                        "meal_avoid_after": map_strings(
+                            list(parsed.get("meal_avoid") or []), deps.client.prepare_text
+                        ),
+                    }
+                )
+                events.append(_model_call_event(deps.client, "parse", messages, result))
         # The number the message itself states, before the plan's request fills a null.
         parsed_headcount = parsed.get("headcount")
         if _revises(state):
@@ -1035,10 +1068,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         return {
             "request": parsed,
             "parsed_headcount": parsed_headcount,
-            "model_calls": [
-                *(state.get("model_calls") or []),
-                _model_call_event(deps.client, "parse", messages, result),
-            ],
+            "model_calls": [*(state.get("model_calls") or []), *events],
         }
 
     def _restore_parsed(parsed: dict) -> dict:
@@ -1061,7 +1091,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
 
     def after_parse(state: ChatState) -> str:
         parsed = ParsedRequest.model_validate(state["request"])
-        if request_problem(parsed):
+        if _count_problem(state, parsed):
             # A contradiction is asked about whatever the style, once per new user message.
             if len(state["messages"]) > state.get("problem_asked_at", -1):
                 return "ask_question"
@@ -1088,6 +1118,15 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         elif diner_card_needed(state, parsed):
             return "select_diners"
         return "load_context"
+
+    def _count_problem(state: ChatState, parsed: ParsedRequest) -> str | None:
+        """`request_problem` for this turn's parse. On a revise turn the counts may be the plan
+        request's, carried by `carry_unstated`: two exact sides below the total are not a new
+        statement there (nor on "plan again", which reuses the stored request), and `ranges_for`
+        still reads them as minimums (plan 3b-3b spec 5.1)."""
+        return request_problem(
+            parsed, exact_sides_below_total=not (_revises(state) or _reuses_parse(state))
+        )
 
     def friend_deleted_since(state: ChatState) -> bool:
         """A friend in the settled set no longer exists; read from the database."""
@@ -1218,7 +1257,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
 
     def ask_question(state: ChatState) -> dict:
         parsed = ParsedRequest.model_validate(state["request"])
-        problem = request_problem(parsed)
+        problem = _count_problem(state, parsed)
         update: dict[str, Any] = {}
         if problem:
             asked = {"kind": "question", "fields": ["composition"], "problem": problem}
@@ -1256,9 +1295,9 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         }
         with deps.session_factory() as session:
             # A one-meal avoidance is this meal's own rule, never a person's (spec 5.4).
-            # Its group words keep the category MEAL_GROUP_WORDS gives them, so a later
-            # reading that states none carries it (plan 3b-3a spec 5.3).
-            categories = parsed_avoid_categories(parsed.meal_avoid)
+            # Its group words keep the category the parse states for them, so a later
+            # reading that states none carries it (plan 3b-3a spec 5.3, plan 3b-3b spec 5.2).
+            categories = parsed_categories(parsed)
             if _button_turn(state):
                 # A button that plans anew keeps the categories its card's request carries.
                 categories.update(state["request"].get("meal_avoid_categories") or {})
@@ -1671,6 +1710,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 chosen = {*plan["next_actions"], *wish_unmet_actions(spec)}
                 plan["next_actions"] = [a for a in NEXT_ACTION_ORDER if a in chosen]
             note = "\n\n".join(part for part in parts if part)
+        # A `meal_avoid` word that stayed a text rule (matched no dictionary entry, even after
+        # the parse was asked again): the reply says how little was left out (plan 3b-3b 5.2).
+        said = [unmatched_sentence(word, locale) for word in text_rule_words(state["constraints"])]
+        if said:
+            note = "\n\n".join(part for part in (note, " ".join(said)) if part)
         # The card keeps the request it was built from, for a button on it (spec 5.5).
         plan = _reply_card(plan, state["request"])
         # The run is over: its query embeddings are no longer needed.
@@ -1780,7 +1824,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 stop["plan_request"] = {**base, "headcount": people["new_headcount"]}
             return Command(update=stop, goto="unclear")
 
-        if request_problem(parsed):
+        if request_problem(parsed, exact_sides_below_total=False):
             # Stated counts that contradict each other: nothing changes (no question, spec
             # 5.6); the reply asks for the counts again.
             return unclear_exit()

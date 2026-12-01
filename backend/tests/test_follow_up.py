@@ -298,3 +298,14 @@ def test_unknown_avoid_category_passes_the_schema():
          "avoid_groups": [{"word": "红肉", "category": "red meat"}]}
     )
     assert reading.avoid_groups[0].category == "red meat"
+
+
+def test_reader_schema_unchanged():
+    """Plan 3b-3b Task 3: `ReadAvoidGroup` moved to `agent/request.py` for the parse's own
+    `avoid_groups`; the reader's schema (`follow_up_v12`) must not change. The fingerprint is
+    the one Task 2b archived (eval_data/planning/schemas/follow_up_cf0dd64dba2a.json)."""
+    from minemydinner.agent.follow_up import READER_SCHEMA_VERSION, ReadAvoidGroup
+    from minemydinner.agent.request import ReadAvoidGroup as MovedAvoidGroup
+
+    assert READER_SCHEMA_VERSION == "cf0dd64dba2a"
+    assert ReadAvoidGroup is MovedAvoidGroup

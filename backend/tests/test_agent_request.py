@@ -321,10 +321,56 @@ def test_split_inside_the_total_stays_exact():
     assert (spec.meat_bound, spec.vegetable_bound) == ("exact", None)
 
 
-def test_named_split_below_the_total_becomes_minimums():
-    spec, _, _, _ = apply_defaults(P(dishes=3, meat_dishes=1, vegetable_dishes=1))
+def test_exact_sides_below_total_is_a_contradiction():
+    """Plan 3b-3b spec 5.1: code no longer rewrites two exact sides below the total into
+    minimums; the parse states "at least", and a parse that does not gets the count question."""
+    request = P(
+        dishes=3, meat_dishes=1, meat_bound="exact", vegetable_dishes=1, vegetable_bound="exact"
+    )
+    assert request_problem(request) == "split_conflicts_total"
+    # A side with no bound counts as exact.
+    assert request_problem(P(dishes=3, meat_dishes=1, vegetable_dishes=1)) == "split_conflicts_total"
+    # The change path keeps its own rule (`ranges_for` reads them as minimums).
+    assert request_problem(request, exact_sides_below_total=False) is None
+
+
+def test_at_least_sides_below_total_is_fine():
+    request = P(
+        dishes=3, meat_dishes=1, meat_bound="at_least", vegetable_dishes=1,
+        vegetable_bound="at_least",
+    )
+    assert request_problem(request) is None
+    spec, _, _, _ = apply_defaults(request)
     assert (spec.dishes, spec.meat_dishes, spec.vegetable_dishes) == (3, 1, 1)
     assert (spec.meat_bound, spec.vegetable_bound) == ("at_least", "at_least")
+
+
+def test_exact_sides_equal_total_is_fine():
+    request = P(
+        dishes=3, meat_dishes=2, meat_bound="exact", vegetable_dishes=1, vegetable_bound="exact"
+    )
+    assert request_problem(request) is None
+
+
+def test_exact_sides_without_total_is_fine():
+    request = P(meat_dishes=1, meat_bound="exact", vegetable_dishes=1, vegetable_bound="exact")
+    assert request_problem(request) is None
+    spec, _, _, _ = apply_defaults(request)
+    assert (spec.dishes, spec.meat_bound, spec.vegetable_bound) == (2, "exact", "exact")
+
+
+def test_stored_parsed_request_without_new_fields_loads():
+    """A request stored before `avoid_groups` existed loads, with the field empty."""
+    stored = {"dishes": 2, "meal_avoid": ["肉"], "guests": [{"name": "Alex"}]}
+    parsed = ParsedRequest.model_validate(stored)
+    assert parsed.avoid_groups == [] and parsed.meal_avoid == ["肉"]
+
+
+def test_avoid_groups_is_limited_to_ten():
+    group ={"word": "肉", "category": "meat"}
+    assert len(ParsedRequest.model_validate({"avoid_groups": [group] * 10}).avoid_groups) == 10
+    with pytest.raises(ValidationError):
+        ParsedRequest.model_validate({"avoid_groups": [group] * 11})
 
 
 def test_parsed_bounds_reach_the_spec():
@@ -343,7 +389,11 @@ def test_split_above_the_total_is_a_problem():
     assert request_problem(P(dishes=2, meat_dishes=3)) == "split_conflicts_total"
     assert request_problem(P(dishes=2, meat_dishes=2, vegetable_dishes=1)) == "split_conflicts_total"
     assert request_problem(P(dishes=2, meat_dishes=1, vegetable_dishes=1)) is None
-    assert request_problem(P(dishes=3, meat_dishes=1, vegetable_dishes=1)) is None
+    # Two exact sides below the total are a contradiction now (plan 3b-3b); "at least" is not.
+    assert request_problem(P(dishes=3, meat_dishes=1, vegetable_dishes=1)) == "split_conflicts_total"
+    assert request_problem(
+        P(dishes=3, meat_dishes=1, meat_bound="at_least", vegetable_dishes=1, vegetable_bound="at_least")
+    ) is None
     assert request_problem(P(meat_dishes=2)) is None
     assert request_problem(P()) is None
 

@@ -89,6 +89,7 @@ def test_summarize_rates_and_averages():
         "fallbacks": 0,
         "fallback_scenarios": 0,
         "fallback_calls": 0,
+        "parse_reasks": 0,
         "must_violations": 0,
         "must_violation_scenarios": 0,
         "unnecessary_questions": 0,
@@ -682,7 +683,7 @@ def test_run_folder_layout_and_summary(tmp_path):
     }
     assert m["replies"] == {
         "zero_dishes_shown": 0, "wish_unmet_not_said": 0, "buttons": "0/0", "fallbacks": 0,
-        "fallback_scenarios": 0, "fallback_calls": 0,
+        "fallback_scenarios": 0, "fallback_calls": 0, "parse_reasks": 0,
     }
     assert m["outcomes"]["as_expected_by_role"] == {"unset": "1/2"}
     assert m["scenarios"] == 2 and m["outcomes"]["as_expected"] == "1/2"
@@ -4326,3 +4327,26 @@ def _info_for_fallbacks():
         "finished_at": "2026-12-01T10:01:00+00:00",
         "conditions": {},
     }
+
+
+def test_run_summary_counts_parse_reasks(capsys):
+    from minemydinner.evaluation.planning import parse_reask_count, print_summary
+
+    runs = [
+        [{"kind": "model_call"}, {"kind": "parse_reask"}],
+        [{"kind": "parse_reask"}, {"kind": "parse_reask"}],
+        [],
+    ]
+    assert parse_reask_count(runs) == 3
+    assert parse_reask_count([]) == 0
+
+    def run(name, count):
+        return RunOutcome(name, True, True, 0, Decimal("0"), 0, 3, parse_reasks=count)
+
+    outcomes = [run("a", 3), run("b", 0)]
+    assert summarize(outcomes)["parse_reasks"] == 3
+    summary = build_summary("RID", _info_for_fallbacks(), outcomes, 0)
+    assert summary["metrics"]["groups"]["all"]["replies"]["parse_reasks"] == 3
+    assert {s["name"]: s["parse_reasks"] for s in summary["scenarios"]} == {"a": 3, "b": 0}
+    print_summary(outcomes)
+    assert "parse re-asks" in capsys.readouterr().out

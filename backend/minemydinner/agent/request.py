@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from minemydinner.constants import ALLERGENS
+from minemydinner.constants import ALLERGENS, CATEGORIES
 from minemydinner.models import AppPreference
 from minemydinner.planning.composition import Bound, ranges_for
 from minemydinner.planning.context import MealConstraints
@@ -144,6 +144,23 @@ class StatedFriendRules(StatedRules):
     )
 
 
+# Defined here, not in follow_up.py, so the parse and the reader share one class and one import
+# order (follow_up.py imports it; the reader's schema must stay byte for byte, plan 3b-3b).
+class ReadAvoidGroup(BaseModel):
+    """A word of `meal_avoid` that means a whole kind of food, with its dictionary category
+    (plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the
+    dictionary's categories must not fail the whole reading (a schema failure moves it to the
+    fallback model); code ignores such a value and matches the word as one food
+    (`plan_card.meal_rules`)."""
+
+    word: str = Field(description="The word, exactly as it appears in meal_avoid.")
+    category: str = Field(
+        description="The dictionary category the word covers: one of "
+        + ", ".join(CATEGORIES)
+        + "."
+    )
+
+
 class ParsedRequest(BaseModel):
     """What the user asked for in this conversation. A null field was not stated."""
 
@@ -237,6 +254,15 @@ class ParsedRequest(BaseModel):
             "Ingredients or ingredient groups the user does not want at this meal only "
             "(\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to "
             "query) and never a lasting rule of a person (\"我不吃肉\" goes to self_rules)."
+        ),
+    )
+    # Plan 3b-3b spec 5.2: the parse states which `meal_avoid` words mean a whole kind of food.
+    avoid_groups: list[ReadAvoidGroup] = Field(
+        default_factory=list,
+        max_length=10,
+        description=(
+            "The words of meal_avoid that mean a whole kind of food, each with its dictionary "
+            "category. A word that means one food is not listed."
         ),
     )
     # None on requests parsed before parse_v6; a revision then compares counts with the
@@ -347,13 +373,20 @@ def _parsed_ranges(parsed: ParsedRequest, total: int) -> dict[str, tuple[int, in
 
 
 def request_problem(
-    parsed: ParsedRequest,
+    parsed: ParsedRequest, exact_sides_below_total: bool = True
 ) -> Literal["split_conflicts_total", "too_many"] | None:
     """A contradiction in the stated counts, which is always asked about (design 5.1, 5.11):
-    a meat or vegetable range that comes out empty against the dish total, or more than
-    MAX_TOTAL_COUNT items in total."""
+    a meat or vegetable range that comes out empty against the dish total, two exact sides that
+    sum below a stated total, or more than MAX_TOTAL_COUNT items in total.
+
+    Two exact sides below the total (plan 3b-3b spec 5.1): the parse states "at least" for
+    such a request, so code no longer reads them as minimums on a new plan. A request built by
+    the change path or carried from a plan passes `exact_sides_below_total=False`: there
+    `ranges_for` still reads them as minimums and no count question exists."""
     total = dish_total(parsed, parsed.headcount or 1)
     if any(low > high for low, high in _parsed_ranges(parsed, total).values()):
+        return "split_conflicts_total"
+    if exact_sides_below_total and _exact_sides_below_total(parsed):
         return "split_conflicts_total"
     everything = (
         total + (parsed.soups or 0) + (parsed.staples or 0)
@@ -362,6 +395,18 @@ def request_problem(
     if everything > MAX_TOTAL_COUNT:
         return "too_many"
     return None
+
+
+def _exact_sides_below_total(parsed: ParsedRequest) -> bool:
+    """Both sides named exactly, a total stated, and the sides sum below it."""
+    return (
+        parsed.dishes is not None
+        and parsed.meat_dishes is not None
+        and parsed.vegetable_dishes is not None
+        and _bound(parsed.meat_dishes, parsed.meat_bound) == "exact"
+        and _bound(parsed.vegetable_dishes, parsed.vegetable_bound) == "exact"
+        and parsed.meat_dishes + parsed.vegetable_dishes < parsed.dishes
+    )
 
 
 def _stated_counts(parsed: ParsedRequest) -> bool:
@@ -409,14 +454,6 @@ def apply_defaults(
         # The stated zeros are dropped with the rest, so no split rides on the default total.
         meat_dishes = vegetable_dishes = meat_bound = vegetable_bound = None
         assumed.update(("dishes", "soups"))
-    if (
-        meat_dishes is not None
-        and vegetable_dishes is not None
-        and meat_bound == vegetable_bound == "exact"
-        and meat_dishes + vegetable_dishes < dishes
-    ):
-        # Both sides named exactly below the total: the total wins, the sides are minimums.
-        meat_bound = vegetable_bound = "at_least"
     mode = parsed.mode
     if mode is None:
         mode = "fridge_only"

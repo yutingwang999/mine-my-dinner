@@ -113,9 +113,9 @@ def test_unknown_avoid_category_falls_back(session, seeded):  # noqa: F811
 
 
 def test_group_word_without_a_category_is_one_food(session, seeded):  # noqa: F811
-    """Plan 3b-3a Task 8: meal_rules no longer falls back to MEAL_GROUP_WORDS. A group word
-    covers its category only when one is given (the reader states it, the new-plan path
-    passes `parsed_avoid_categories`); without one it is matched as one food."""
+    """Plan 3b-3a Task 8: meal_rules no longer falls back to a map of group words. A group word
+    covers its category only when one is given (the reader and the parse state it); without
+    one it is matched as one food."""
     from minemydinner.agent.plan_card import meal_rules
 
     assert [(r.ingredient_id, r.text) for r in meal_rules(session, ["肉"], {})] == [(None, "肉")]
@@ -153,12 +153,53 @@ def test_withdrawn_avoid_word_drops_its_category(session, seeded):  # noqa: F811
     assert [(r["ingredient_id"], r["text"]) for r in back["guest_rules"]] == [(None, "红肉")]
 
 
-def test_a_parsed_group_word_stores_its_category(session, seeded):  # noqa: F811
-    """The new-plan path: a parse's group word keeps the category MEAL_GROUP_WORDS gives it,
-    so a later reading that states none carries it."""
-    from minemydinner.agent.plan_card import parsed_avoid_categories
+def test_parsed_categories_come_from_the_parses_avoid_groups(session, seeded):  # noqa: F811
+    """Plan 3b-3b Task 3: the parse states each group word's category; code keeps those whose
+    word is in `meal_avoid` (the category check stays in `with_meal_avoid`)."""
+    from minemydinner.agent.plan_card import parsed_categories
+    from minemydinner.agent.request import ParsedRequest
 
-    assert parsed_avoid_categories(["肉", "香菜", "海鲜"]) == {"肉": "meat", "海鲜": "seafood"}
+    parsed = ParsedRequest(
+        meal_avoid=["肉", " 海鲜 ", "香菜"],
+        avoid_groups=[
+            {"word": "肉", "category": "meat"},
+            {"word": "海鲜", "category": "seafood"},
+            {"word": "鱼", "category": "seafood"},
+        ],
+    )
+    assert parsed_categories(parsed) == {"肉": "meat", "海鲜": "seafood"}
+    assert parsed_categories(ParsedRequest(meal_avoid=["肉"])) == {}
+
+
+def test_unmatched_avoid_words(session, seeded):  # noqa: F811
+    """A `meal_avoid` word is unmatched when it has no valid category from the parse and
+    matches no dictionary entry; a word with a category or an entry is matched."""
+    from minemydinner.agent.plan_card import unmatched_avoid_words
+    from minemydinner.agent.request import ParsedRequest
+
+    parsed = ParsedRequest(
+        meal_avoid=["内脏", "牛肉", "红肉", "海鲜", "宵夜", "香菜"],
+        avoid_groups=[
+            {"word": "红肉", "category": "meat"},
+            {"word": "宵夜", "category": "not a category"},
+        ],
+    )
+    assert unmatched_avoid_words(session, parsed) == ["内脏", "海鲜", "宵夜"]
+    assert unmatched_avoid_words(session, ParsedRequest()) == []
+
+
+def test_unmatched_words_of_the_meals_text_rules():
+    from minemydinner.agent.plan_card import text_rule_words
+
+    constraints = {
+        "guest_rules": [
+            {"diner_key": "meal", "ingredient_id": None, "text": "内脏"},
+            {"diner_key": "meal", "ingredient_id": 5, "text": None},
+            {"diner_key": "diner:3", "ingredient_id": None, "text": "香菜"},
+        ]
+    }
+    assert text_rule_words(constraints) == ["内脏"]
+    assert text_rule_words({}) == []
 
 
 # ---- a category is ignored for a word that is one dictionary food (spec 5.3 fact check) ----
@@ -207,14 +248,3 @@ def test_stored_category_dropped_for_a_single_food(session, seeded):  # noqa: F8
     assert [r.ingredient_id for r in meal_rules(session, ["白菜"], {"白菜": "vegetable"})] == [
         cabbage.id
     ]
-
-
-def test_group_words_match_no_dictionary_entry(session, seeded):  # noqa: F811
-    from minemydinner.agent.plan_card import MEAL_GROUP_WORDS, parsed_avoid_categories
-    from minemydinner.extraction.normalize import match_ingredient
-
-    for word in MEAL_GROUP_WORDS:
-        assert match_ingredient(session, word) is None, word
-    assert parsed_avoid_categories(list(MEAL_GROUP_WORDS)) == {
-        word: category for word, category in MEAL_GROUP_WORDS.items()
-    }

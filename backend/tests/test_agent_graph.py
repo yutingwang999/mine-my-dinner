@@ -847,6 +847,7 @@ def test_summary_states_counts_split_minimum_and_other_categories(
     env = make_graph_env(tmp_path, session)
     parse = {
         "mode": "shopping", "dishes": 3, "meat_dishes": 1, "vegetable_dishes": 1,
+        "meat_bound": "at_least", "vegetable_bound": "at_least",
         "soups": 1, "staples": 1, "must_use": ["猪肉"], "prefer_use": ["土豆"],
     }
     out = plan(env, "dinner", parse=parse, replies=[final_proposal([veg.id])])
@@ -6494,3 +6495,197 @@ def test_a_category_for_one_food_removes_only_that_food(revise_env):
     assert out["constraints"]["meal_avoid_categories"] == {}
     rules = [r for r in out["constraints"]["guest_rules"] if r["diner_key"] == "meal"]
     assert len(rules) == 1
+
+
+# ---- plan 3b-3b Task 3: the parse states "at least" and group categories ----
+
+
+def test_graph_asks_when_parse_gives_exact_sides_below_total(graph_env, veg):  # noqa: F811
+    """Spec 5.1: code no longer rewrites two exact sides below the total; the count question is
+    asked and the planner does not run."""
+    parse = {
+        "dishes": 3, "meat_dishes": 1, "meat_bound": "exact",
+        "vegetable_dishes": 1, "vegetable_bound": "exact",
+    }
+    out = plan(graph_env, "三个菜，一荤一素", parse=parse, replies=[final_proposal([veg.id])])
+    expected = {"kind": "question", "fields": ["composition"], "problem": "split_conflicts_total"}
+    assert [i.value for i in out["__interrupt__"]] == [expected]
+    assert planner_requests(graph_env) == []
+    # The same counts stated as "at least" are planned.
+    at_least = {**parse, "meat_bound": "at_least", "vegetable_bound": "at_least"}
+    out = resume(graph_env, "三个菜，至少一荤一素", parse=at_least)
+    assert "__interrupt__" not in out
+    assert out["current_plan"]["spec"]["meat_bound"] == "at_least"
+
+
+MEAL_PARSE = {"dishes": 1, "soups": 1, "mode": "shopping"}
+LIGHT_MEAL = ("清炒小白菜", "紫菜蛋花汤")
+
+
+def first_parse_meal(env, parses: list[dict], locale="zh") -> dict:
+    """A first turn whose parse answers come from `parses` in order (the last one repeats)."""
+    env.model.structured["ParsedRequest"] = [{**MEAL_PARSE, **p} for p in parses]
+    return say(
+        env, "今晚吃什么", "plan", replies=[final_proposal(dish_ids(env, *LIGHT_MEAL))],
+        locale=locale,
+    )
+
+
+def _meal_rules_of(out) -> list[dict]:
+    return [r for r in out["constraints"]["guest_rules"] if r["diner_key"] == "meal"]
+
+
+def test_parse_category_builds_category_rules(revise_env):
+    env = revise_env
+    out = first_parse_meal(
+        env, [{"meal_avoid": ["荤腥"], "avoid_groups": [{"word": "荤腥", "category": "meat"}]}]
+    )
+    assert {r["ingredient_id"] for r in _meal_rules_of(out)} == _meat_entry_ids(env.session)
+    assert out["constraints"]["meal_avoid_categories"] == {"荤腥": "meat"}
+    assert len(model_calls_by_prompt(env, "parse")) == 1
+
+
+def test_parse_category_on_one_food_is_ignored(revise_env):
+    """Review Focus 2: 芹菜 stays one food however the parse labels it."""
+    env = revise_env
+    out = first_parse_meal(
+        env,
+        [{"meal_avoid": ["芹菜"], "avoid_groups": [{"word": "芹菜", "category": "vegetable"}]}],
+    )
+    assert len(_meal_rules_of(out)) == 1
+    assert out["constraints"]["meal_avoid_categories"] == {}
+
+
+def test_parse_avoid_group_outside_meal_avoid_is_ignored(revise_env):
+    """Review Focus 3."""
+    env = revise_env
+    out = first_parse_meal(
+        env, [{"meal_avoid": ["牛肉"], "avoid_groups": [{"word": "肉", "category": "meat"}]}]
+    )
+    assert len(_meal_rules_of(out)) == 1
+    assert out["constraints"]["meal_avoid_categories"] == {}
+
+
+def test_parse_unknown_category_is_matched_as_one_food(revise_env):
+    """Review Focus 3: a category outside the dictionary's makes the word a single food (here
+    a text rule, as it matches no entry), never a failure of the parse."""
+    env = revise_env
+    out = first_parse_meal(
+        env, [{"meal_avoid": ["红肉"], "avoid_groups": [{"word": "红肉", "category": "red meat"}]}]
+    )
+    assert [(r["ingredient_id"], r["text"]) for r in _meal_rules_of(out)] == [(None, "红肉")]
+    assert out["constraints"]["meal_avoid_categories"] == {}
+
+
+def test_parse_word_without_category_is_one_food(revise_env):
+    """The fixed map of group words is gone: 肉 with no stated category is one food."""
+    env = revise_env
+    out = first_parse_meal(env, [{"meal_avoid": ["肉"]}])
+    assert [(r["ingredient_id"], r["text"]) for r in _meal_rules_of(out)] == [(None, "肉")]
+
+
+def test_parse_category_kept_on_later_change(revise_env):
+    env = revise_env
+    first = first_parse_meal(
+        env, [{"meal_avoid": ["肉"], "avoid_groups": [{"word": "肉", "category": "meat"}]}]
+    )
+    meat = _meat_entry_ids(env.session)
+    assert {r["ingredient_id"] for r in _meal_rules_of(first)} == meat
+    beans = dish_ids(env, "干煸豆角")[0]
+    reading = {
+        "kind": "change", "meal_avoid": ["肉"], "avoid_groups": [],
+        "add": [{"dish_type": "vegetable dish", "count": 1}],
+    }
+    out = read(env, "再加个素菜", reading, replies=[pick(slots=[(0, beans)])])
+    assert out["constraints"]["meal_avoid_categories"] == {"肉": "meat"}
+    assert {r["ingredient_id"] for r in _meal_rules_of(out)} == meat
+
+
+def test_parse_group_as_listed_foods(revise_env):
+    """Spec 5.2, a group narrower than a category: the parse lists the foods it covers and no
+    category; no pork, beef or lamb dish is on the shortlist, a chicken dish is."""
+    env = revise_env
+    env.dishes["孜然羊肉"] = make_recipe(env.session, "孜然羊肉", "meat dish", [L("羊肉", "main")])
+    env.dishes["宫保鸡丁"] = make_recipe(env.session, "宫保鸡丁", "meat dish", [L("鸡肉", "main")])
+    out = first_parse_meal(env, [{"meal_avoid": ["猪肉", "牛肉", "羊肉"]}])
+    assert len(model_calls_by_prompt(env, "parse")) == 1
+    on_list = {title for title, recipe in env.dishes.items() if recipe.id in out["shortlist_ids"]}
+    assert on_list.isdisjoint({"土豆炖牛肉", "青椒炒肉", "孜然羊肉"})
+    assert "宫保鸡丁" in on_list
+
+
+def test_unmatched_avoid_word_reasks_parse_once(revise_env):
+    """Spec 5.2: 内脏 gets no category and matches no entry, so the parse is asked again with
+    the fixed problem text; its second answer is used and the re-ask is recorded."""
+    env = revise_env
+    out = first_parse_meal(env, [{"meal_avoid": ["内脏"]}, {"meal_avoid": ["猪肝"]}])
+    calls = model_calls_by_prompt(env, "parse")
+    assert len(calls) == 2
+    problem = calls[1][-1]
+    assert problem.type == "human" and "内脏" in problem.content
+    assert calls[1][:-1] == calls[0]
+    assert out["request"]["meal_avoid"] == ["猪肝"]
+    assert [r["text"] for r in _meal_rules_of(out)] == [None]
+    events = latest_record(env).events
+    [reask] = [e for e in events if e["kind"] == "parse_reask"]
+    assert reask["unmatched_before"] == ["内脏"] and reask["unmatched_after"] == []
+    assert reask["meal_avoid_before"] == ["内脏"] and reask["meal_avoid_after"] == ["猪肝"]
+    # Both parse calls are recorded like any other model call, the re-ask between them.
+    assert [e.get("step") or e["kind"] for e in events[:4]] == [
+        "route", "parse", "parse_reask", "parse",
+    ]
+    assert "不在食材字典里" not in out["messages"][-1].content
+
+
+def test_matched_words_do_not_reask(revise_env):
+    env = revise_env
+    out = first_parse_meal(env, [{"meal_avoid": ["牛肉"]}])
+    assert len(model_calls_by_prompt(env, "parse")) == 1
+    assert not [e for e in latest_record(env).events if e["kind"] == "parse_reask"]
+    assert "不在食材字典里" not in out["messages"][-1].content
+
+
+def test_still_unmatched_word_is_said_in_reply(revise_env):
+    env = revise_env
+    out = first_parse_meal(env, [{"meal_avoid": ["内脏"]}])
+    assert len(model_calls_by_prompt(env, "parse")) == 2
+    assert [(r["ingredient_id"], r["text"]) for r in _meal_rules_of(out)] == [(None, "内脏")]
+    assert "“内脏”不在食材字典里，只排除了配料名里含“内脏”的菜。" in out["messages"][-1].content
+    [reask] = [e for e in latest_record(env).events if e["kind"] == "parse_reask"]
+    assert reask["unmatched_after"] == ["内脏"]
+
+
+def test_still_unmatched_word_is_said_in_english(revise_env):
+    env = revise_env
+    out = first_parse_meal(env, [{"meal_avoid": ["offal"]}], locale="en")
+    assert (
+        "“offal” is not in the ingredient dictionary, so only dishes with “offal” in an "
+        "ingredient name were left out."
+    ) in out["messages"][-1].content
+
+
+def test_parse_reask_text_names_the_words():
+    from minemydinner.agent.change_text import parse_problem, unmatched_sentence
+
+    text = parse_problem(["内脏", "红肉"])
+    assert "“内脏”" in text and "“红肉”" in text and "dictionary" in text
+    assert unmatched_sentence("内脏", "zh") == "“内脏”不在食材字典里，只排除了配料名里含“内脏”的菜。"
+
+
+def test_plan_again_after_a_reader_split_change_plans_with_minimums(revise_env):
+    """The reader's request may hold two exact sides below the total; "plan again" reuses it
+    and plans (`ranges_for` reads minimums) instead of asking the count question."""
+    env = revise_env
+    beef, cabbage, soup = dish_ids(env, *MEAL)
+    first_meal(env)
+    reading = {
+        "kind": "change",
+        "counts": {"dishes": 3, "meat_dishes": 1, "vegetable_dishes": 1},
+    }
+    read(env, "三个菜，一荤一素", reading, replies=[pick(slots=[(0, None)])])
+    env.model.replies = [final_proposal([beef, cabbage, soup])]
+    out = env.graph.invoke(
+        {"messages": [HumanMessage(REPLAN_MESSAGE["zh"])], "locale": "zh"}, env.config
+    )
+    assert "__interrupt__" not in out
+    assert out["current_plan"]["spec"]["dishes"] == 3

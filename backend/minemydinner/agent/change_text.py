@@ -295,6 +295,30 @@ def revision_defaults(defaults_used: list[str], old_spec: dict, new_spec: PlanSp
     ]
 
 
+def parse_problem(words: list[str]) -> str:
+    """The problem the parse is asked again with when `meal_avoid` words match nothing (plan
+    3b-3b spec 5.2). Fixed text naming the words as said; it states the fact and the ways out
+    and asks for the whole request again."""
+    named = ", ".join(f"“{word}”" for word in words)
+    return (
+        f"In your answer, meal_avoid has {named}, which matches no food in the ingredient "
+        "dictionary. Write each of these words as the foods it covers, or as a category "
+        "(avoid_groups), or keep it as written if it is meant as written. Read the latest "
+        "message again and answer with the whole request."
+    )
+
+
+def unmatched_sentence(word: str, locale: str) -> str:
+    """The reply's fixed sentence for a `meal_avoid` word that stayed a text rule (plan 3b-3b
+    spec 5.2): it states how little was left out, so the reply never implies more."""
+    if is_zh(locale):
+        return f"“{word}”不在食材字典里，只排除了配料名里含“{word}”的菜。"
+    return (
+        f"“{word}” is not in the ingredient dictionary, so only dishes with “{word}” in an "
+        "ingredient name were left out."
+    )
+
+
 def meal_avoid_reason(names: list[str], locale: str) -> str:
     """Why a locked dish changed for this meal's one-meal avoidance, for `locked_changed_text`
     ("这顿不吃肉")."""
