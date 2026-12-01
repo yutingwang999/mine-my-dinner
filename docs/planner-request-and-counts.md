@@ -10,7 +10,7 @@ A model does two things only: it understands the user's words, and it chooses th
 
 | Step | Who | Where | Takes | Gives |
 |---|---|---|---|---|
-| 1. Parse | Model (`parse_v8`) | `parse_request` in `agent/graph.py` | The conversation | The parsed request: what the user said, field by field; unstated fields stay empty |
+| 1. Parse | Model (`parse_v10`) | `parse_request` in `agent/graph.py` | The conversation | The parsed request: what the user said, field by field; unstated fields stay empty |
 | 2. Defaults | Code | `apply_defaults` in `agent/request.py` | The parsed request | The spec: the hard requirements every later step follows |
 | 3. Feasibility check | Code | `planning/feasibility.py` | The spec, the library, the fridge | Go ahead, or stop early with reasons |
 | 4. First message | Code | `agent/graph.py` | The spec and the candidate list | The text the planner reads (candidate list, then request summary) |

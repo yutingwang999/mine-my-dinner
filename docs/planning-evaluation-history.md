@@ -979,3 +979,32 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 - **Against the standard (round 21):** every gate is met. `scenarios_heldout` sits exactly on its floor (12.33, one below its baseline 13.33): `diners_three_people_one_no_lamb` and `diners_five_with_vegetarian` (two runs each, each missed once in round 21) and `diners_friend_cannot_eat_nuts` (once).
 - **Misses elsewhere (names only):** `one_person_miscounted` (diner_heldout, all three runs; the first-turn route, as in round 21), `core_en_dinner_with_fish`, `core_one_dessert` (heldout_core, one each); revise sets: `drop_the_corn_dish_keep_the_rest`, `drop_the_meat_dishes`, `no_meat_today_english`, `no_porridge`; development: `both_sides_below_total_with_soup` (the parse right, the planner found 4 of 5 dishes), `word_not_one_entry_shellfish`.
 - **Cost:** $0.325 for the twenty-six runs, plus $0.011 for the held-out run.
+
+### Plan 3b-3b short-rewrite development runs (2026-12-01) — not a round
+
+- **Why:** plan 3b-3b Task 8 (user chose to build the short version, 2026-12-01). `parse_v11` is a rewrite of `parse_v10`'s 50 rules in at most 10,000 characters (9,961, 17 examples); after a review restored three rules that had been narrowed to literal phrases (any mix of sides, named ingredients no longer required, "at most" on soups and staples). Test database, deepseek-flash, with embeddings; no fallback call.
+
+  | Run | Commit | Prompt | `scenarios_parse` | `scenarios_diner_changes` | Must-never-be-wrong |
+  |---|---|---|---|---|---|
+  | 1 | `9892b63` | `parse_v11` | 20261201T153625Z 16/18 | T153846Z 18/18 | 0, 0 |
+  | 2 | `63f4a8f` | `parse_v12` | T154741Z 18/18 | T154958Z 18/18 | 0, 0 |
+
+- **Run 1:** `narrower_group_poultry` gave the poultry word the `meat` category on the first answer; `unnamed_restated_on_new_meal` read "that friend" (a guest shown by label in the who-eats lines) as a new person, so a third person was added. `parse_v12` (`parse_v11` frozen) adds two principles within the budget (9,988): check that a word covers every food of a category before giving it, and words that point back at someone the who-eats lines include mean that person already eats.
+- **Cost:** $0.040 + $0.041 = $0.081.
+
+### Round 23 — plan 3b-3b, `parse_v12` (2026-12-01) — not met; stopped early; `parse_v10` kept
+
+- **Runs** at `63f4a8f` (`parse_v12`), test database, deepseek-flash, with embeddings; no fallback call. The single runs came first:
+
+  | Set | Run | As expected | Must-never-be-wrong |
+  |---|---|---|---|
+  | development (`scenarios_diner_changes` + `scenarios_parse`) | 20261201T155546Z, T155829Z | 18/18 + 17/18 | 0, 0 |
+  | new held-out (`scenarios_parse_heldout`) | T160109Z | **8/11 (72.7%)** | 0 |
+  | `scenarios_revise_heldout` | T160245Z | 16/18 | 0 |
+  | `scenarios_revise_heldout2` | T160535Z | 19/20 | **1** (`add_seafood_all_allergic`) |
+  | `scenarios_revise_heldout3` | T160926Z | 15/16 | **1** (`one_spicy_after_all`) |
+
+- **Stopped:** the held-out set is below its 80% gate and two revise runs broke a must-never-be-wrong, so `parse_v12` could not meet the standard whatever the gate sets scored. The three passes over the gate sets were stopped at the start of the first pass to save their cost (about $0.27); no gate-set run finished, and the stopped runs left the test database unemptied, which was then cleared with the runner's own `clear_app_tables` (test database only).
+- **Held-out misses:** `five_dishes_three_meat_one_vegetable_english` and `four_dishes_two_meat_one_vegetable` (two plain sides below the total read as exact again, so the count question was asked: the at-least rule did not hold in the short form), `two_people_he_dislikes_spicy` (the other diner rightly read as already eating, but the dislike of spicy food went to `query` and the spicy dish stayed). `parse_v10` met all three in round 22.
+- **Choice (design 4; the user agreed on 2026-12-02):** only `parse_v10` meets the standard (round 22), so `parse_v10` ships; `parse_v11` and `parse_v12` stay frozen as records. As with the reader (rounds 19-20), the short form fit the development sentences (36/36) and generalized less well.
+- **Cost:** $0.107 for the six finished runs, plus a few calls of the stopped runs.

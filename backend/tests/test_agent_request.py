@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v12+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -760,9 +760,11 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v12+planner_v5+follow_up_v12+pick_v6"
-    assert PROMPT_VERSIONS["parse"] == "parse_v12"
-    assert load_prompt("parse") == (PROMPT_DIR / "parse_v12.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSION == "route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6"
+    # Plan 3b-3b Task 9: parse_v10 ships; the short rewrites (parse_v11, parse_v12) stay as
+    # records (round 23).
+    assert PROMPT_VERSIONS["parse"] == "parse_v10"
+    assert load_prompt("parse") == (PROMPT_DIR / "parse_v10.md").read_text(encoding="utf-8")
 
 
 def test_revise_v1_v2_v3_are_frozen_and_revise_v4_keeps_its_rules():
@@ -1247,8 +1249,13 @@ def test_parse_v11_is_frozen_and_parse_v12_adds_two_development_run_fixes():
     assert hashlib.sha256(v11).hexdigest() == (
         "862b313f8a3eb6834604848809c4a4e9010358ea151b5472e5025b33360af12b"
     )
-    assert PROMPT_VERSIONS["parse"] == "parse_v12"
-    current = load_prompt("parse")
+    v12 = (PROMPT_DIR / "parse_v12.md").read_bytes().replace(b"\r\n", b"\n")
+    # parse_v12 was used by plan 3b-3b Task 8 development runs and round 23, so it must never
+    # change. It was not adopted; parse_v10 ships.
+    assert hashlib.sha256(v12).hexdigest() == (
+        "d65ef85d0f3ab1bf74e7996b9f71f69851a7b5086f5d8e2f30f31dc8a626f659"
+    )
+    current = v12.decode("utf-8")
     # Plan 3b-3b Task 8: the short rewrite's budget.
     assert len(current) <= 10000
     # Every rule of parse_v11 stays; three phrases of the narrower-group rule are reworded,
