@@ -63,8 +63,10 @@ Controller task, not a subagent: only the controller may read the sentences.
   - `test_set_lost_allows_others_moved_to_unnamed_rows`: before `others` 2, no guests; after `others` 1 and one new guest key with name None; card accepted as shown, no stated total → no failure.
   - `test_set_lost_still_fails_when_others_drop_without_rows`: before `others` 2; after `others` 1, no new guest → the "set lost others" failure.
   - `test_set_lost_fails_when_rows_do_not_match_the_drop`: before `others` 2; after `others` 0 and one new unnamed guest → failure.
+  - `test_expect_headcount_checks_the_set_after`: a new `Scenario.expect_headcount: int | None` (allowed in `expect_any_of`) fails when the judged turn's `settled_after["headcount"]` differs, and passes when equal; with no `settled_after` it fails with "no confirmed set".
+  - `test_run_summary_counts_fallback_calls`: a run whose recorded model calls include two with `fallback_used` true → the run summary's `fallback_calls` is 2, and each scenario's result lists its own count; the console summary prints it (carryover "The evaluation runner does not flag fallback calls", plan 3b-3a).
 - [ ] **Step 2: Run, expect failures.** `& $py -m pytest tests/test_planning_eval.py -k set_lost -q`
-- [ ] **Step 3: Implement:** `others` going down by k is not a loss when exactly k guest keys absent from `settled_before` and with name None are in `settled_after`; `others_answer` must still match.
+- [ ] **Step 3: Implement:** `others` going down by k is not a loss when exactly k guest keys absent from `settled_before` and with name None are in `settled_after`; `others_answer` must still match. Add `expect_headcount` (scenario key, loader, judgement) and the fallback-call count (per scenario in `results.jsonl`, per run in `summary.json` and the printed summary) from the model-call records' `fallback_used`. Then the controller's `scenarios_parse_heldout.yaml` (Task 1) loads; commit it with this task.
 - [ ] **Step 4: Run.** Same command, then `& $py -m pytest -q`.
 - [ ] **Step 5: Commit (user).** Message: `eval: set-lost check allows others moved to rows`
 - [ ] **Step 6: Baseline (paid, controller; give the estimate from recent runs' costs, about $0.3; approval first):** at that commit (`parse_v8` shipped), with embeddings: the seven gate sets three times each, the three revise regression sets once each, `scenarios_diner_changes.yaml` once. Check `fallback_used` in every run.
@@ -78,6 +80,7 @@ Controller task, not a subagent: only the controller may read the sentences.
 **Interfaces:**
 - Produces `ParsedRequest.avoid_groups: list[ReadAvoidGroup]` (default empty, `max_length` 10), description adapted from the reader's: the words of `meal_avoid` that mean a whole kind of food, each with its dictionary category; nothing for a word that means one food.
 - Produces `parsed_categories(parsed: ParsedRequest) -> dict[str, str]` in `agent/plan_card.py`: word → category for each `avoid_groups` entry whose word (stripped) is in `meal_avoid`; the category check stays in `with_meal_avoid`.
+- Produces `unmatched_avoid_words(session, parsed: ParsedRequest) -> list[str]` in `agent/plan_card.py` (words of `meal_avoid` with no valid category from `parsed_categories` and no `match_ingredient` entry), the re-ask in `parse_request` (`agent/graph.py`) only on turns whose parse `meal_avoid` becomes the meal's rules, the fixed problem text and the fixed reply sentence in `agent/change_text.py` or `agent/card_text.py` (spec 5.2 wording), a `parse_reask` record event, and `parse_reasks` in the evaluation run summary.
 - Produces `request_problem(parsed)` returning `"split_conflicts_total"` also when `meat_dishes` and `vegetable_dishes` are both set, both bounds exact (`_bound`), `dishes` is set, and their sum is below `dishes`. `ranges_for` (`planning/composition.py`) is unchanged (spec 5.1).
 
 - [ ] **Step 1: Failing tests:**
@@ -89,11 +92,16 @@ Controller task, not a subagent: only the controller may read the sentences.
   - `test_parse_category_builds_category_rules`: scripted first turn, `meal_avoid ["荤腥"]`, `avoid_groups [{"word": "荤腥", "category": "meat"}]` → constraints' meal rules cover every `meat` entry; `meal_avoid_categories == {"荤腥": "meat"}`.
   - `test_parse_category_on_one_food_is_ignored` (Review Focus 2): `["芹菜"]` with category `vegetable` → one rule for 芹菜 only.
   - `test_parse_avoid_group_outside_meal_avoid_is_ignored` and `test_parse_unknown_category_is_matched_as_one_food` (Review Focus 3).
+  - `test_parse_group_as_listed_foods`: scripted first turn, `meal_avoid ["猪肉", "牛肉", "羊肉"]`, no `avoid_groups` → no pork, beef or lamb dish on the shortlist; a chicken dish is still on it (spec 5.2, a group narrower than a category).
+  - `test_unmatched_avoid_word_reasks_parse_once`: scripted parse 1 gives `meal_avoid ["内脏"]` (no category, no dictionary entry); the parse is called a second time with the problem text naming "内脏"; its answer `meal_avoid ["猪肝"]` is used; a `parse_reask` record event holds both word lists.
+  - `test_matched_words_do_not_reask`: `meal_avoid ["牛肉"]` → one parse call.
+  - `test_still_unmatched_word_is_said_in_reply`: both parses give `["内脏"]` → a text rule as today, and the new-plan reply holds the fixed unmatched sentence with “内脏” (zh and en texts per spec 5.2).
+  - `test_run_summary_counts_parse_reasks` in `test_planning_eval.py`: the run summary's `parse_reasks` counts the `parse_reask` events.
   - `test_parse_word_without_category_is_one_food`: `meal_avoid ["肉"]`, no `avoid_groups` → matched as one food (the map is gone).
   - `test_parse_category_kept_on_later_change`: turn 1 parse gives `肉 → meat`; a later reading restates `meal_avoid ["肉"]` with no category → meat entries still covered.
   - `test_stored_parsed_request_without_new_fields_loads`: `ParsedRequest.model_validate` of a dict without `avoid_groups` (and guests without `already_eating`) works.
   - `test_reader_schema_unchanged`: `FollowUpReading.model_json_schema()` equals a fixture saved from the commit before this task.
-- [ ] **Step 2: Run, expect failures.** `& $py -m pytest tests/test_agent_request.py tests/test_plan_card.py tests/test_agent_graph.py tests/test_follow_up.py -k "contradiction or sides or parse_category or avoid_group or unknown_category or without_category or new_fields or reader_schema" -q`
+- [ ] **Step 2: Run, expect failures.** `& $py -m pytest tests/test_agent_request.py tests/test_plan_card.py tests/test_agent_graph.py tests/test_follow_up.py -k "contradiction or sides or parse_category or avoid_group or unknown_category or without_category or new_fields or reader_schema or listed_foods or reask or unmatched" -q` (and `tests/test_planning_eval.py -k parse_reasks`)
 - [ ] **Step 3: Implement** per Interfaces. Remove the `apply_defaults` branch (unreachable after `request_problem`). The button-turn update of categories from the card's request stays. Check `carry_unstated` and `on_plan_counts` for reliance on the removed branch (spec 5.1); report what was found.
 - [ ] **Step 4: Run.** Same command, then `& $py -m pytest -q`. Existing tests that pinned the old rewrite or `MEAL_GROUP_WORDS` change to the new rule; list each in the report.
 - [ ] **Step 5: Docs:** `docs/planner-what-each-model-sees.md` (parse output fields; "Who decides what": the defaults row and the group-word grey area; "Code interprets here" items for counts and group words removed, the `ranges_for` remainder named), `docs/planner-request-and-counts.md`, `design.md` where it states the at-least rule or the map, and their `.zh` copies.
@@ -154,7 +162,7 @@ Controller task, not a subagent: only the controller may read the sentences.
 
 **Files:** Create `backend/minemydinner/agent/prompts/parse_v9.md`; modify `agent/request.py` (`PROMPT_VERSIONS["parse"] = "parse_v9"`), `docs/prompt-versions.md`; tests `tests/test_agent_request.py` (budget <= 16,500; `parse_v8` pinned by hash).
 
-- [ ] **Step 1:** Write v9 from v8: the at-least rule with spec 5.1's table as examples (the v8 example "三个菜，一荤一素 … exact" replaced); `avoid_groups` (a whole kind of food gets a category; one food gets none); reading the who-eats lines and `already_eating`. No held-out sentence.
+- [ ] **Step 1:** Write v9 from v8: the at-least rule with spec 5.1's table as examples (the v8 example "三个菜，一荤一素 … exact" replaced); `avoid_groups` (a whole kind of food gets a category; one food gets none; a group that is neither is written in `meal_avoid` as the foods it covers, which the model judges, spec 5.2); reading the who-eats lines and `already_eating`. No held-out sentence.
 - [ ] **Step 2: Tests:** budget, frozen hashes.
 - [ ] **Step 3: Development runs (paid, controller, estimate first, approval first):** `scenarios_parse.yaml` and `scenarios_diner_changes.yaml`; adjust v9 between runs (unfrozen until a recorded round). Check `fallback_used`.
 - [ ] **Step 4: Commit (user).** Message: `feat: parse_v9`
@@ -178,6 +186,6 @@ Controller task, not a subagent: only the controller may read the sentences.
 
 - [ ] **Step 1:** Apply the choosing rule; state the numbers to the user and wait for agreement before switching.
 - [ ] **Step 1b:** If neither version meets the standard: tell the user that keeping `parse_v8` needs Tasks 3 and 4's behaviour reverted (v8 relies on the at-least rewrite and the group-word map, and does not state `already_eating`); give the exact `git revert` commands for those commits and wait. Task 2's check and Task 5's fixes stay.
-- [ ] **Step 2:** Carryover: close "Code interprets the user's words" (status line: the parse's three places done; the `ranges_for` remainder on the change path added as a new `Open` item → the next reader plan); close the `stated_headcount` and `locked_count_kept` items; mark the unnamed-guest `Note` `Superseded`; add every deferred finding under "Deferred from Phase 1 plan 3b-3b"; update the counts table.
+- [ ] **Step 2:** Carryover: close "Code interprets the user's words" (status line: the parse's three places done; the `ranges_for` remainder on the change path added as a new `Open` item → the next reader plan; a second new `Open` item → the next reader plan: the reader may also express a group narrower than a category as the foods it covers, spec 5.2); close the `stated_headcount` and `locked_count_kept` items; mark the unnamed-guest `Note` `Superseded`; add every deferred finding under "Deferred from Phase 1 plan 3b-3b"; update the counts table.
 - [ ] **Step 3: Browser check** on the test database (controller): "三个菜，一荤一素" plans with the third dish of either side; "今天不想吃荤腥" leaves meat out; after a set with two unnamed friends, "有个朋友不吃辣" puts the rule on one of them with the total unchanged.
 - [ ] **Step 4: Commit (user).** Message: `docs: plan 3b-3b results and docs`
