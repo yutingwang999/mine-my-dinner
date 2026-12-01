@@ -1252,6 +1252,15 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # the commit would create a saved guest twice.
             asked = {"kind": "diners", "summary": answer_summary(session, chosen)}
             update["questions"] = [*(state.get("questions") or []), _question(state, asked)]
+            if (
+                stated is None
+                and before is not None
+                and (_reuses_parse(state) or _is_action_message(state))
+            ):
+                # A turn with no parse (a plan-again or a button) keeps the set's own stated
+                # headcount, so a later message that repeats it asks nothing new. A typed
+                # turn whose parse states none stores None, as the set's size may have moved.
+                stated = before.get("stated_headcount")
             settled = apply_answer(
                 session, chosen, ctx.table, stated_headcount=stated, settled=before
             )
@@ -2646,11 +2655,16 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                     )
                 have = count_categories(types[i] for i in result_ids if i in types)
                 reached = {k: have[k] for k in moved}
-                if any(have[k] > v for k, v in moved.items()):
-                    # A count the new headcount lowers that the result still exceeds: the
-                    # dishes it would drop are all locked (spec 5.4, a drop never takes a
-                    # locked dish).
-                    locked_text = locked_count_kept(locale)
+                over = [k for k, v in moved.items() if have[k] > v]
+                if over:
+                    # Plan 3b-3b spec 5.5: say the dishes were kept by hand only when that is
+                    # the cause: for every count still exceeded, every dish of that type
+                    # in the result is locked (a drop never takes a locked dish), so the
+                    # sentence is true of every dish that stayed.
+                    held = (locked_ids(live) - open_conflict_ids(live)) & set(result_ids)
+                    held_types = count_categories(types[i] for i in held if i in types)
+                    if all(held_types[k] == have[k] for k in over):
+                        locked_text = locked_count_kept(locale)
             skipped_text = diners_unchanged_sentence(locale) if diner_change["skipped"] else ""
             remade_text = ""
             if diner_change["remade"]:

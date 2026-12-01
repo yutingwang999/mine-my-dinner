@@ -1874,6 +1874,25 @@ def test_graph_plan_again_asks_when_a_settled_friend_was_deleted(tmp_path, sessi
     assert [row["diner_id"] for row in card.value["rows"]] == [me.id]
 
 
+def test_restated_headcount_after_no_parse_card_asks_nothing(tmp_path, session, seeded, veg):
+    """Plan 3b-3b spec 5.4: a plan-again shows the card because a friend was deleted. The
+    confirmed set keeps the headcount the parse stated earlier (2), so a typed message that
+    states 2 again changes nothing and shows no card."""
+    env, me, wang, _ = settle_me_and_wang(tmp_path, session, veg)
+    session.delete(wang)
+    session.flush()
+    out = plan(env, REPLAN_MESSAGE["zh"], locale="zh")
+    (card,) = out["__interrupt__"]
+    assert card.value["kind"] == "diners"
+    env.model.replies = [final_proposal([veg.id])]
+    out = resume(env, {card.id: {"selected": [me.id], "headcount": 2, "others": 1}})
+    out = plan(
+        env, "换个辣的", parse={"headcount": 2, "dishes": 1, "query": "辣"},
+        replies=[final_proposal([veg.id])], locale="zh",
+    )
+    assert "__interrupt__" not in out
+
+
 def test_graph_button_card_does_not_use_an_earlier_stated_headcount(
     tmp_path, session, seeded, veg
 ):
@@ -5837,6 +5856,113 @@ def test_people_turn_cannot_drop_locked_dishes(revise_env):
     assert reply.split("\n\n")[0] == "现在是 1 个人吃。"
     assert "少了" not in reply
     assert out["constraints"]["headcount"] == 1
+
+
+def test_count_not_met_blames_locks_only_when_locked(revise_env):
+    """Plan 3b-3b spec 5.5: every dish above the moved count is locked, so the reply says
+    the dishes stayed because they were kept by hand."""
+    from minemydinner.agent.change_text import locked_count_kept
+
+    env = revise_env
+    me = self_diner(env.session)
+    titles = ("土豆炖牛肉", "青椒炒肉", "清炒小白菜", "紫菜蛋花汤")
+    first = meal_for(env, 5, titles, {"dishes": 3, "soups": 1})
+    ids = dish_ids(env, *titles)
+    env.graph.update_state(
+        env.config, {"current_plan": {**first["current_plan"], "locked": list(ids)}}
+    )
+    _, out = people_turn(
+        env, "就我自己吃", {"selected": [me.id], "headcount": 1}, parse={"headcount": 1}
+    )
+    assert ids_of_plan(out["current_plan"]) == ids
+    assert locked_count_kept("zh") in out["messages"][-1].content
+
+
+def test_count_not_met_without_locks_states_no_cause(revise_env, monkeypatch):
+    """5 to 3 people moves the dishes from 3 to 2. Only one dish is locked, so the drop is
+    the picker's choice; none is made (the fallback drops nothing). The result still
+    exceeds the count, but locks are not the cause, so no sentence blames them."""
+    from minemydinner.agent import graph as graph_module
+    from minemydinner.agent.change_text import locked_count_kept
+    from minemydinner.agent.picker import Picks
+
+    monkeypatch.setattr(
+        graph_module, "fallback_pick", lambda frame: (frame.model_copy(update={"choices": []}), Picks())
+    )
+
+    env = revise_env
+    me = self_diner(env.session)
+    titles = ("土豆炖牛肉", "青椒炒肉", "清炒小白菜", "紫菜蛋花汤")
+    first = meal_for(env, 5, titles, {"dishes": 3, "soups": 1})
+    ids = dish_ids(env, *titles)
+    env.graph.update_state(
+        env.config, {"current_plan": {**first["current_plan"], "locked": [ids[0]]}}
+    )
+    _, out = people_turn(
+        env, "少两个人", {"selected": [me.id], "headcount": 3}, parse={"headcount": 3},
+        replies=[pick()],
+    )
+    assert "__interrupt__" not in out
+    assert out["change"]["diner_change"]["moved"] == {"dishes": 2}
+    assert ids_of_plan(out["current_plan"]) == ids
+    assert locked_count_kept("zh") not in out["messages"][-1].content
+
+
+def test_count_not_met_with_a_mix_of_locked_and_unlocked_states_no_cause(
+    revise_env, monkeypatch
+):
+    """5 to 1 people moves the dishes from 3 to 1. Two dishes and the soup are locked, one
+    dish is not, and no drop is made: the locked dishes alone exceed the count, but the
+    sentence would be false for the unlocked one, so it is not said."""
+    from minemydinner.agent.change_text import locked_count_kept
+
+    # Code would drop the one unlocked dish itself (the pool is no larger than the drop), so
+    # the frame builder is patched to withhold every count drop, as a withheld drop does.
+    from minemydinner.agent import frame as frame_module
+
+    monkeypatch.setattr(frame_module._Builder, "remove_count", lambda self, types, count: None)
+    env = revise_env
+    me = self_diner(env.session)
+    titles = ("土豆炖牛肉", "青椒炒肉", "清炒小白菜", "紫菜蛋花汤")
+    first = meal_for(env, 5, titles, {"dishes": 3, "soups": 1})
+    ids = dish_ids(env, *titles)
+    env.graph.update_state(
+        env.config,
+        {"current_plan": {**first["current_plan"], "locked": [ids[0], ids[1], ids[3]]}},
+    )
+    _, out = people_turn(
+        env, "就我自己吃", {"selected": [me.id], "headcount": 1}, parse={"headcount": 1},
+        replies=[pick()],
+    )
+    assert "__interrupt__" not in out
+    assert out["change"]["diner_change"]["moved"] == {"dishes": 1, "soups": 0}
+    assert ids_of_plan(out["current_plan"]) == ids
+    assert locked_count_kept("zh") not in out["messages"][-1].content
+
+
+def test_typed_add_without_a_number_does_not_keep_the_stated_headcount(
+    tmp_path, session, seeded, veg
+):
+    """A set confirmed from a stated 3, then a typed "add 小王" with no number confirmed to
+    4: the stored stated headcount is None, so a later typed "three people" shows the card
+    (the set has four)."""
+    me = self_diner(session)
+    wang = add_friend(session, "小王")
+    env = labelled_env(tmp_path, session)
+    (card,) = plan(env, "我们三个人吃", parse={"headcount": 3, "dishes": 1}, locale="zh")[
+        "__interrupt__"
+    ]
+    env.model.replies = [final_proposal([veg.id])]
+    out = resume(env, {card.id: {"selected": [me.id], "headcount": 3}})
+    assert out["settled_diners"]["stated_headcount"] == 3
+    (card,) = plan(env, "再加上小王", parse={"dishes": 1}, locale="zh")["__interrupt__"]
+    env.model.replies = [final_proposal([veg.id])]
+    out = resume(env, {card.id: {"selected": [me.id, wang.id], "headcount": 4}})
+    assert out["settled_diners"]["headcount"] == 4
+    assert out["settled_diners"]["stated_headcount"] is None
+    out = plan(env, "还是三个人", parse={"headcount": 3, "dishes": 1}, locale="zh")
+    (card,) = out["__interrupt__"]
+    assert card.value["kind"] == "diners"
 
 
 def test_people_turn_untyped_add_that_finds_no_dish_is_not_said_as_added(revise_env):
