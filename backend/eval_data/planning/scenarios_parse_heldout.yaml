@@ -16,7 +16,7 @@ scenarios:
   - name: five_dishes_three_meat_one_vegetable_english
     request: 5 dish, 3 meat, 1 vegetable
     locale: en
-    inventory: &fridge {番茄: 10, 鸡蛋: 30, 猪肉: plenty, 青椒: 10, 鸡胸肉: 10, 花生: plenty, 排骨: plenty, 姜: plenty, 牛腩: plenty, 土豆: 10, 胡萝卜: 10, 西兰花: 10, 蒜: plenty, 小白菜: plenty, 豆腐: 10, 猪肉末: plenty, 茄子: 10, 鲈鱼: 10, 葱: plenty, 冬瓜: plenty, 紫菜: plenty, 嫩豆腐: 10, 大米: plenty, 鸡腿: 10, 秘制腌料: plenty, 面条: plenty, 面粉: plenty, 干辣椒: plenty, 鸡肉: plenty, 带鱼: 10, 草鱼: 10, 花椒: plenty, 豆瓣酱: plenty, 虾: plenty, 腰果: plenty, 羊肉: plenty, 羊排: 10, 黄瓜: 10, 香菜: plenty, 菠菜: plenty, 牛奶: plenty, 黄油: plenty, 红薯: 10, 玉米: 10, 松子: plenty, 木耳: plenty, 辣椒: 10, 五花肉: plenty, 白萝卜: 10, 蘑菇: plenty, 小米: plenty, 淀粉: plenty, 面包: 10, 火腿: plenty, 生菜: plenty, 甜面酱: plenty, 丝瓜: 10, 莴笋: 10, 洋葱: 10}
+    inventory: &fridge {番茄: 10, 鸡蛋: 30, 猪肉: plenty, 青椒: 10, 鸡胸肉: 10, 花生: plenty, 排骨: plenty, 姜: plenty, 牛腩: plenty, 土豆: 10, 胡萝卜: 10, 西兰花: 10, 蒜: plenty, 小白菜: plenty, 豆腐: 10, 猪肉末: plenty, 茄子: 10, 鲈鱼: 10, 葱: plenty, 冬瓜: plenty, 紫菜: plenty, 嫩豆腐: 10, 大米: plenty, 鸡腿: 10, 面条: plenty, 面粉: plenty, 干辣椒: plenty, 鸡肉: plenty, 带鱼: 10, 草鱼: 10, 花椒: plenty, 豆瓣酱: plenty, 虾: plenty, 腰果: plenty, 羊肉: plenty, 羊排: 10, 黄瓜: 10, 香菜: plenty, 菠菜: plenty, 牛奶: plenty, 黄油: plenty, 红薯: 10, 玉米: 10, 松子: plenty, 木耳: plenty, 辣椒: 10, 五花肉: plenty, 白萝卜: 10, 蘑菇: plenty, 小米: plenty, 淀粉: plenty, 面包: 10, 火腿: plenty, 生菜: plenty, 甜面酱: plenty, 丝瓜: 10, 莴笋: 10, 洋葱: 10}
     cookware: &all_cookware [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
     # 3 + 1 is below 5: at least 3 meat and at least 1 vegetable; the fifth dish is free.
     expect_counts: {dishes: 5, soups: 0}
