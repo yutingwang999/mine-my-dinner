@@ -360,10 +360,12 @@ def test_exact_sides_without_total_is_fine():
 
 
 def test_stored_parsed_request_without_new_fields_loads():
-    """A request stored before `avoid_groups` existed loads, with the field empty."""
-    stored = {"dishes": 2, "meal_avoid": ["肉"], "guests": [{"name": "Alex"}]}
+    """A request stored before `avoid_groups` and `already_eating` existed loads, with the
+    fields at their defaults (a guest reads as joining now)."""
+    stored = {"dishes": 2, "meal_avoid": ["肉"], "guests": [{"name": "Alex"}, {"name": None}]}
     parsed = ParsedRequest.model_validate(stored)
     assert parsed.avoid_groups == [] and parsed.meal_avoid == ["肉"]
+    assert [guest.already_eating for guest in parsed.guests] == [False, False]
 
 
 def test_avoid_groups_is_limited_to_ten():

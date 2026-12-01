@@ -96,6 +96,7 @@ from minemydinner.agent.diners import (
     card_needed,
     constraints_from,
     guest_key,
+    match_unnamed,
     not_yet_known,
     profile_rules,
     settled_friend_deleted,
@@ -283,7 +284,15 @@ _PLAN_LINE_CATEGORIES = (
 
 
 # Marks the plan line as the app's, so the parse does not take it for the user's newest words.
-PLAN_LINE_PREFIX = "[App note, not written by the user] Current plan: "
+APP_NOTE_PREFIX = "[App note, not written by the user] "
+PLAN_LINE_PREFIX = f"{APP_NOTE_PREFIX}Current plan: "
+# Heads the who-eats lines the parse gets with a confirmed set (plan 3b-3b spec 5.3).
+WHO_EATS_HEADER = "Who eats this meal:"
+
+
+def who_eats_text(lines: list[str]) -> str:
+    """The who-eats lines (`confirmed_set_lines`, labels only) under their header."""
+    return "\n".join([WHO_EATS_HEADER, *lines])
 
 
 def current_plan_line(plan: dict) -> str:
@@ -1022,10 +1031,21 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         conversation = parse_messages(
             state["messages"], state.get("questions") or [], state.get("locale", "en")
         )
+        # Plan 3b-3b spec 5.3: with a confirmed set the parse sees who eats, by label only
+        # (the reader's lines), so it can state whether an unnamed person already eats.
+        settled = state.get("settled_diners")
+        who = None
+        if settled:
+            table = current_labels.get().table
+            who = who_eats_text(confirmed_set_lines(settled, table, settled["headcount"]))
         if _revises(state):
             # A relative count ("再加一道") needs the plan's size (spec 5.3). The line is
-            # marked as the app's, not the user's; parse_v6 counts from it.
-            conversation.append(HumanMessage(current_plan_line(state["current_plan"])))
+            # marked as the app's, not the user's; parse_v6 counts from it. The who-eats
+            # lines join this note.
+            note = current_plan_line(state["current_plan"])
+            conversation.append(HumanMessage(f"{note}\n{who}" if who else note))
+        elif who:
+            conversation.append(HumanMessage(f"{APP_NOTE_PREFIX}{who}"))
         messages = [SystemMessage(load_prompt("parse")), *conversation]
         result = deps.client.invoke_structured(deps.task, messages, ParsedRequest)
         parsed = _restore_parsed(result.parsed.model_dump())
@@ -1162,8 +1182,15 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 known = [*saved[diner_id], *settled_rules(settled, f"diner:{diner_id}")]
                 for item in items:
                     uncovered += not_yet_known(stated_to_rules(session, item), known)
-            for guest in parsed.guests:
-                key = guest_key(settled, guest.name)
+            # An unnamed guest whose rules go on a settled unnamed row is checked against that
+            # row's rules, as the card proposes them (`match_unnamed`, plan 3b-3b spec 5.3).
+            on_row = {
+                index: key
+                for key, indexes in match_unnamed(parsed, settled).rules_on_rows.items()
+                for index in indexes
+            }
+            for index, guest in enumerate(parsed.guests):
+                key = on_row.get(index) or guest_key(settled, guest.name)
                 known = settled_rules(settled, key) if key else []
                 uncovered += not_yet_known(stated_to_rules(session, guest), known)
         return card_needed(

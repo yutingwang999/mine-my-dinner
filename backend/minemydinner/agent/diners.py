@@ -135,19 +135,72 @@ def guest_key(settled: dict | None, name: str | None) -> str | None:
     return None
 
 
+@dataclass
+class UnnamedMatch:
+    """Where each unnamed parsed guest goes against the confirmed set (plan 3b-3b spec 5.3).
+    Every list holds indexes into `parsed.guests`; named guests are in none of them."""
+
+    # Already eating with no rule: an existing unnamed person, nothing new on the card.
+    covered: list[int]
+    # Settled unnamed guest key -> the guests whose rules are proposed on that row.
+    rules_on_rows: dict[str, list[int]]
+    # Already eating with a rule and no unnamed row left: one of `others` becomes an unnamed
+    # guest row carrying the rule; the total does not change.
+    from_others: list[int]
+    # Listed as new guests: joining now, on a turn with no set, or with no unnamed person left.
+    new: list[int]
+
+
+def _states_rule(guest: StatedRules) -> bool:
+    return bool(guest.allergens or guest.avoid or guest.diet_words)
+
+
+def match_unnamed(parsed: ParsedRequest, settled: dict | None) -> UnnamedMatch:
+    """Match the unnamed guests the parse states as already eating against the confirmed
+    set, as a fact check (spec 5.3's table): in `parsed.guests` order, one with a rule takes
+    the first unused unnamed guest row by guest number, else one of `others`; one with no
+    rule takes any unused unnamed person (rows first, then `others`) and is covered. With
+    none left, or not already eating, or no set (a first turn), it is new."""
+    match = UnnamedMatch(covered=[], rules_on_rows={}, from_others=[], new=[])
+    names = (settled or {}).get("guest_names") or {}
+    rows = sorted(
+        (key for key, name in names.items() if _guest_name(name) is None), key=_guest_number
+    )
+    others = int((settled or {}).get("others") or 0)
+    for index, guest in enumerate(parsed.guests):
+        if _guest_name(guest.name) is not None:
+            continue
+        if settled is None or not guest.already_eating:
+            match.new.append(index)
+        elif _states_rule(guest) and rows:
+            match.rules_on_rows.setdefault(rows.pop(0), []).append(index)
+        elif _states_rule(guest) and others > 0:
+            others -= 1
+            match.from_others.append(index)
+        elif rows:
+            rows.pop(0)
+            match.covered.append(index)
+        elif others > 0:
+            others -= 1
+            match.covered.append(index)
+        else:
+            match.new.append(index)
+    return match
+
+
 def _guests_covered(parsed: ParsedRequest, settled: dict) -> bool:
-    """Every parsed guest is in the settled set: a named one by name, and the unnamed ones
-    by the settled set's unnamed guests and unmatched people."""
-    names = settled.get("guest_names") or {}
-    unnamed_room = sum(1 for name in names.values() if _guest_name(name) is None)
-    unnamed_room += int(settled.get("others") or 0)
-    unnamed = 0
+    """Every parsed guest is in the settled set: a named one by name, an unnamed one when
+    `match_unnamed` does not list it as new (its stated rules are checked separately). An
+    unnamed guest matched to a row or taken from `others` with a diet word is not covered:
+    a diet word never becomes a rule, so only the card's hint carries it to the user."""
     for guest in parsed.guests:
-        if _guest_name(guest.name) is None:
-            unnamed += 1
-        elif guest_key(settled, guest.name) is None:
+        if _guest_name(guest.name) is not None and guest_key(settled, guest.name) is None:
             return False
-    return unnamed <= unnamed_room
+    match = match_unnamed(parsed, settled)
+    matched = [*match.from_others, *(i for rows in match.rules_on_rows.values() for i in rows)]
+    if any(parsed.guests[index].diet_words for index in matched):
+        return False
+    return not match.new
 
 
 def settled_friend_deleted(
@@ -408,7 +461,9 @@ def build_follow_up_card(
     """The diner card of a follow-up (spec 5.2): it starts from the confirmed set. Rows are
     the non-solo shape; everyone in the set who still exists and every matched friend is
     selected, with the set's meal-only rules proposed (ticked with "save" off, they stay as
-    they are). The set's guests come first, then the parse's new guests (`key` None). A
+    they are). The set's guests come first, then the parse's new guests (`key` None). An
+    unnamed guest the parse states as already eating is matched by `match_unnamed` (plan 3b-3b
+    spec 5.3): covered, its rules on an unnamed guest row, or a row taken from `others`. A
     stated headcount never unticks anyone: below the people on the card it only shows as
     `stated_total`."""
     diners = list(session.scalars(select(Diner)))
@@ -427,18 +482,16 @@ def build_follow_up_card(
     )
     names = settled.get("guest_names") or {}
     stated_by_key: dict[str, list[StatedRules]] = {}
-    unnamed_room = sum(1 for name in names.values() if _guest_name(name) is None)
-    unnamed_room += int(settled.get("others") or 0)
+    # Unnamed guests by the parse's statement, matched against the set (spec 5.3; the same
+    # match as `card_needed`).
+    unnamed = match_unnamed(parsed, settled)
+    for key, indexes in unnamed.rules_on_rows.items():
+        stated_by_key[key] = [parsed.guests[index] for index in indexes]
+    from_others = [parsed.guests[index] for index in unnamed.from_others]
     new_guests = []
-    for guest in parsed.guests:
+    for index, guest in enumerate(parsed.guests):
         if _guest_name(guest.name) is None:
-            # An unnamed guest is new only beyond the set's unnamed room (as `card_needed`),
-            # unless it states a rule: that is always listed, so the rule is not lost.
-            if guest.allergens or guest.avoid or guest.diet_words:
-                new_guests.append(guest)
-            elif unnamed_room > 0:
-                unnamed_room -= 1
-            else:
+            if index in unnamed.new:
                 new_guests.append(guest)
         elif (key := guest_key(settled, guest.name)) is not None:
             stated_by_key.setdefault(key, []).append(guest)
@@ -461,6 +514,9 @@ def build_follow_up_card(
                 "diet_words": _diet_words(stated_by_key.get(key, [])),
             }
         )
+    # One of the set's unnamed others becomes a guest row with the stated rules: it is
+    # preselected, so `others` below is one lower and the total stays (it is not counted as
+    # a new guest in the headcount).
     guests += [
         {
             "key": None,
@@ -468,7 +524,7 @@ def build_follow_up_card(
             "proposed": [rule.model_dump() for rule in stated_to_rules(session, guest)],
             "diet_words": _diet_words([guest]),
         }
-        for guest in new_guests
+        for guest in [*from_others, *new_guests]
     ]
     preselected = sum(1 for row in rows if row["selected"]) + len(guests)
     stated_total = None

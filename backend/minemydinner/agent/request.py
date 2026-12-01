@@ -134,6 +134,13 @@ class StatedGuest(StatedRules):
     name: str | None = Field(
         default=None, description="The person as the user named them, or null when unnamed."
     )
+    already_eating: bool = Field(
+        default=False,
+        description=(
+            "True when the words are about someone the who-eats lines already include; "
+            "false when the person joins now."
+        ),
+    )
 
 
 class StatedFriendRules(StatedRules):

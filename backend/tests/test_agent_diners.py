@@ -709,11 +709,14 @@ def test_follow_up_card_restated_unnamed_guest_is_not_added(session, seeded):
     wang = friend(session, "小王")
     state = follow_up_set(me, wang)  # others = 1
     table = LabelTable.from_state(None, me.id)
-    one = ParsedRequest(guests=[{"name": None}])
+    # The parse states both as already eating (plan 3b-3b spec 5.3): one fills the set's
+    # unnamed other, the second finds nobody left and is new.
+    restated = {"name": None, "already_eating": True}
+    one = ParsedRequest(guests=[restated])
     card = build_follow_up_card(session, one, table, [], "还有一个人", state, None)
     assert card["headcount"] == state["headcount"]
     assert [g["name"] for g in card["guests"]] == ["小李"]
-    two = ParsedRequest(guests=[{"name": None}, {"name": None}])
+    two = ParsedRequest(guests=[restated, restated])
     card = build_follow_up_card(session, two, table, [], "还有两个人", state, None)
     assert card["headcount"] == state["headcount"] + 1
     assert [g["key"] for g in card["guests"]] == ["guest:1", None]
@@ -789,3 +792,177 @@ def test_follow_up_card_adds_exactly_what_the_message_names(session, seeded):
     assert result.guest_names == {"guest:1": "小李", "guest:2": "小赵"}
     assert result.others == 1 and result.others_answer == "unsure"
     assert result.headcount == state["headcount"] + 1
+
+
+# ---- plan 3b-3b spec 5.3: the parse states who an unnamed person is ----
+
+
+def _unnamed_set(me, rows=(), others=0, headcount=None) -> dict:
+    """A confirmed set of the user, unnamed guest rows `rows` (guest keys), and `others`."""
+    return {
+        "diner_ids": [me.id], "meal_rules": [], "guest_names": {key: None for key in rows},
+        "others": others, "others_answer": "unsure" if others else None,
+        "headcount": headcount or 1 + len(rows) + others, "stated_headcount": None,
+    }
+
+
+def _rule_names(proposed) -> list[str]:
+    return [r.get("ingredient_name") or r.get("text") or r.get("allergen") for r in proposed]
+
+
+CHILI = {"name": "辣椒", "kind": "dislike"}
+
+
+def test_restated_unnamed_without_rule_is_covered(session, seeded):
+    from minemydinner.agent.diners import build_follow_up_card, match_unnamed
+
+    me = self_diner(session)
+    state = _unnamed_set(me, others=2)
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(guests=[{"name": None, "already_eating": True}])
+    match = match_unnamed(parsed, state)
+    assert match.covered == [0] and match.new == [] and match.from_others == []
+    card = build_follow_up_card(session, parsed, table, [], "那个朋友也来", state, None)
+    assert card["guests"] == [] and card["headcount"] == 3 and card["others"] == 2
+    assert not card_needed(parsed, [], [], state, set(), self_id=me.id)
+
+
+def test_restated_unnamed_rule_goes_on_the_row(session, seeded):
+    from minemydinner.agent.diners import build_follow_up_card, match_unnamed
+
+    me = self_diner(session)
+    state = _unnamed_set(me, rows=("guest:3", "guest:2"))
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(guests=[{"name": None, "already_eating": True, "avoid": [CHILI]}])
+    match = match_unnamed(parsed, state)
+    assert match.rules_on_rows == {"guest:2": [0]} and match.new == []
+    card = build_follow_up_card(session, parsed, table, [], "那个朋友不吃辣椒", state, None)
+    assert [g["key"] for g in card["guests"]] == ["guest:2", "guest:3"]
+    assert _rule_names(card["guests"][0]["proposed"]) == ["辣椒"]
+    assert card["guests"][1]["proposed"] == []
+    assert card["headcount"] == 3 and card["others"] == 0
+    assert not card_needed(parsed, [], [], state, set(), self_id=me.id)
+
+
+def test_restated_unnamed_rule_from_others(session, seeded):
+    from minemydinner.agent.diners import apply_answer, build_follow_up_card, match_unnamed
+
+    me = self_diner(session)
+    state = _unnamed_set(me, others=2)
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(guests=[{"name": None, "already_eating": True, "avoid": [CHILI]}])
+    match = match_unnamed(parsed, state)
+    assert match.from_others == [0] and match.new == [] and match.rules_on_rows == {}
+    card = build_follow_up_card(session, parsed, table, [], "其中一个朋友不吃辣椒", state, None)
+    (guest,) = card["guests"]
+    assert guest["key"] is None and guest["name"] is None
+    assert _rule_names(guest["proposed"]) == ["辣椒"]
+    assert card["headcount"] == 3 and card["others"] == 1
+    result = apply_answer(session, default_answer(card), table, None, state)
+    (key,) = result.guest_names
+    assert result.guest_names[key] is None
+    assert result.others == 1 and result.headcount == 3
+
+
+def test_restated_unnamed_diet_word_on_the_row_needs_the_card(session, seeded):
+    """A diet word never becomes a rule, so a guest already eating with only a diet word
+    still shows the card, whose hint carries the word on the matched row (review fix)."""
+    from minemydinner.agent.diners import build_follow_up_card, match_unnamed
+
+    me = self_diner(session)
+    state = _unnamed_set(me, rows=("guest:1",))
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(guests=[{"name": None, "already_eating": True, "diet_words": ["吃素"]}])
+    assert match_unnamed(parsed, state).rules_on_rows == {"guest:1": [0]}
+    assert card_needed(parsed, [], [], state, set(), self_id=me.id)
+    card = build_follow_up_card(session, parsed, table, [], "那个朋友吃素", state, None)
+    (guest,) = card["guests"]
+    assert guest["key"] == "guest:1" and guest["diet_words"] == ["吃素"]
+    assert card["headcount"] == 2
+
+
+def test_restated_unnamed_diet_word_from_others_needs_the_card(session, seeded):
+    from minemydinner.agent.diners import build_follow_up_card, match_unnamed
+
+    me = self_diner(session)
+    state = _unnamed_set(me, others=2)
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(guests=[{"name": None, "already_eating": True, "diet_words": ["吃素"]}])
+    assert match_unnamed(parsed, state).from_others == [0]
+    assert card_needed(parsed, [], [], state, set(), self_id=me.id)
+    card = build_follow_up_card(session, parsed, table, [], "其中一个朋友吃素", state, None)
+    (guest,) = card["guests"]
+    assert guest["key"] is None and guest["diet_words"] == ["吃素"]
+    assert card["headcount"] == 3 and card["others"] == 1
+
+
+def test_two_restated_unnamed_guests_take_row_then_others(session, seeded):
+    from minemydinner.agent.diners import build_follow_up_card, match_unnamed
+
+    me = self_diner(session)
+    state = _unnamed_set(me, rows=("guest:1",), others=1)
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(
+        guests=[
+            {"name": None, "already_eating": True, "avoid": [CHILI]},
+            {"name": None, "already_eating": True, "allergens": ["peanut"]},
+        ]
+    )
+    match = match_unnamed(parsed, state)
+    assert match.rules_on_rows == {"guest:1": [0]} and match.from_others == [1]
+    assert match.new == [] and match.covered == []
+    card = build_follow_up_card(session, parsed, table, [], "他们俩一个不吃辣椒一个花生过敏",
+                                state, None)
+    assert [(g["key"], _rule_names(g["proposed"])) for g in card["guests"]] == [
+        ("guest:1", ["辣椒"]), (None, ["peanut"])
+    ]
+    assert card["headcount"] == 3 and card["others"] == 0
+
+
+def test_already_eating_without_room_is_new(session, seeded):
+    from minemydinner.agent.diners import build_follow_up_card, match_unnamed
+
+    me = self_diner(session)
+    wang = friend(session, "小王")
+    state = follow_up_set(me, wang, others=0, headcount=3)  # the user, 小王 and 小李
+    table = LabelTable.from_state(None, me.id)
+    for guest in ({"name": None, "already_eating": True},
+                  {"name": None, "already_eating": True, "avoid": [CHILI]}):
+        parsed = ParsedRequest(guests=[guest])
+        assert match_unnamed(parsed, state).new == [0]
+        card = build_follow_up_card(session, parsed, table, [], "那个朋友", state, None)
+        assert [g["key"] for g in card["guests"]] == ["guest:1", None]
+        assert card["headcount"] == 4
+        assert card_needed(parsed, [], [], state, {wang.id}, self_id=me.id)
+
+
+def test_joining_unnamed_is_new(session, seeded):
+    from minemydinner.agent.diners import build_follow_up_card, match_unnamed
+
+    me = self_diner(session)
+    state = _unnamed_set(me, rows=("guest:1",), others=2)
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(guests=[{"name": None}])
+    assert parsed.guests[0].already_eating is False
+    assert match_unnamed(parsed, state).new == [0]
+    card = build_follow_up_card(session, parsed, table, [], "又来了个朋友", state, None)
+    assert [g["key"] for g in card["guests"]] == ["guest:1", None]
+    assert card["headcount"] == 5 and card["others"] == 2
+    assert card_needed(parsed, [], [], state, set(), self_id=me.id)
+
+
+def test_first_turn_ignores_already_eating(session, seeded):
+    from minemydinner.agent.diners import match_unnamed
+
+    me = self_diner(session)
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(
+        headcount=3,
+        guests=[{"name": None, "already_eating": True},
+                {"name": None, "already_eating": True, "avoid": [CHILI]}],
+    )
+    match = match_unnamed(parsed, None)
+    assert match.new == [0, 1] and match.covered == [] and match.from_others == []
+    card = build_card(session, parsed, table, [], "我和两个朋友")
+    assert len(card["guests"]) == 2
+    assert card_needed(parsed, [], [], None, set())

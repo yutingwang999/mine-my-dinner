@@ -6689,3 +6689,50 @@ def test_plan_again_after_a_reader_split_change_plans_with_minimums(revise_env):
     )
     assert "__interrupt__" not in out
     assert out["current_plan"]["spec"]["dishes"] == 3
+
+
+def test_parse_gets_who_eats_lines_with_a_set(tmp_path, session, seeded, veg):
+    """Plan 3b-3b spec 5.3: with a confirmed set the parse sees who eats by label (the
+    reader's `confirmed_set_lines`): a separate app note on a new-plan turn (its re-ask
+    included), inside the plan line on a people turn. A first turn gets none."""
+    me = self_diner(session)
+    wang = add_friend(session, "小王")
+    env = labelled_env(tmp_path, session)
+    first = {"headcount": 3, "dishes": 1, "mode": "shopping", "guests": [{"name": "Alex"}]}
+    (card,) = plan(env, "我和小王还有Alex吃饭", parse=first, locale="zh")["__interrupt__"]
+    assert not any("Who eats" in m.content for m in model_calls_by_prompt(env, "parse")[-1])
+    env.model.replies = [final_proposal([veg.id])]
+    chosen = {"selected": [me.id, wang.id], "guests": [{"name": "Alex"}], "headcount": 3}
+    out = resume(env, {card.id: chosen})
+    assert "__interrupt__" not in out and out["settled_diners"]["headcount"] == 3
+
+    def who_eats(note: str) -> None:
+        assert "Diner 1 (the user)" in note and "guest for this meal only" in note
+        assert "Headcount: 3" in note
+        assert "小王" not in note and "Alex" not in note
+
+    # A new meal on the thread: the parse (and its re-ask) end with the who-eats note.
+    env.model.structured["FollowUpReading"] = [{"kind": "new_meal"}]
+    again = {"headcount": 3, "dishes": 1, "mode": "shopping"}
+    env.model.structured["ParsedRequest"] = [{**again, "meal_avoid": ["怪怪词"]}, again]
+    env.model.replies = [final_proposal([veg.id])]
+    out = env.graph.invoke(
+        {"messages": [HumanMessage("明天也帮我配一顿")], "locale": "zh"}, env.config
+    )
+    assert "__interrupt__" not in out
+    first_call, reask = model_calls_by_prompt(env, "parse")[-2:]
+    note = first_call[-1]
+    assert note.type == "human"
+    assert note.content.startswith("[App note, not written by the user] Who eats this meal:")
+    who_eats(note.content)
+    assert reask[-2] == note and "怪怪词" in reask[-1].content
+    # A people turn: the who-eats lines join the plan line.
+    env.model.structured["FollowUpReading"] = [{"kind": "people"}]
+    env.model.structured["ParsedRequest"] = [{}]
+    out = env.graph.invoke(
+        {"messages": [HumanMessage("那个朋友不吃辣")], "locale": "zh"}, env.config
+    )
+    assert out["__interrupt__"]
+    note = model_calls_by_prompt(env, "parse")[-1][-1].content
+    assert note.startswith(PLAN_NOTE) and "\nWho eats this meal:\n" in note
+    who_eats(note)

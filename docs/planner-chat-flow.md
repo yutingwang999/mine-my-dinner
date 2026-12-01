@@ -53,7 +53,7 @@ flowchart TD
     P0 --> PR
     RP --> AP
 
-    PR["Parse parse_request<br/>(model call 2: parse_v8)<br/>with intent revise, one line is added at the end:<br/>[App note] Current plan: ..."] --> AP{"after_parse<br/>(code only)"}
+    PR["Parse parse_request<br/>(model call 2: parse_v8)<br/>with intent revise, one line is added at the end:<br/>[App note] Current plan: ...<br/>with a confirmed set, the who-eats lines by label<br/>(in that note, or as their own app note)"] --> AP{"after_parse<br/>(code only)"}
 
     AP -->|"the request contradicts itself (request_problem)<br/>and this message has not been asked about"| Q["⏸ Question ask_question<br/>(one node: the contradiction if any,<br/>otherwise the mode / dish count)"] --> PR
     AP -->|"contradiction, already asked"| U["unclear: the fixed did-not-understand reply"] --> E2([End])
@@ -110,9 +110,11 @@ flowchart TD
 - **The total**:
   - when the message states a headcount (`parsed_headcount`), that number, never below the people preselected. When the stated number is below, the card shows a notice (`stated_total`) and code unticks nobody;
   - otherwise the set's headcount plus the people the message adds (new guests and newly matched friends). A turn with no parse (a button, or plan again) states no number: `parsed_headcount` is reset by every new message.
-- **Unnamed people in the message**:
-  - one with a stated rule (allergy, avoid item or diet word) is always listed as a new guest, so the rule is never lost;
-  - one with no rule is covered by the set's unnamed people first (unnamed guests and unmatched people), and is a new guest only beyond them.
+- **Unnamed people in the message** (plan 3b-3b): the parse, which sees who eats by label whenever a set is confirmed, states for each unnamed guest whether that person already eats (`already_eating`). Code only matches the statement against the set (`match_unnamed`, shared with `card_needed`), in the parse's order:
+  - joining now (or a first turn, with no set): a new guest;
+  - already eating, no rule: takes one of the set's unnamed people (unnamed guest rows first, then unmatched people) and is not listed;
+  - already eating, with a rule (allergy, avoid item or diet word): the rule is proposed on the first unused unnamed guest row by guest number; with no such row, one of the unmatched people becomes an unnamed guest row with the rule (`others` one lower, the total unchanged); a diet word, which never becomes a rule, always shows the card (`card_needed`), so its hint on that row reaches the user;
+  - already eating, with no unnamed person left: the set contradicts the statement, so a new guest (the user unticks).
 - **Frontend, follow-up card only** (the card carries `others_answer`, even when null):
   - unticking a person or removing a guest lowers the total by one; ticking back or adding one guest raises it by one;
   - "fill in" on the unmatched people turns them into named guests and keeps the total.
