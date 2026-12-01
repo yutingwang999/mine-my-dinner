@@ -6795,6 +6795,9 @@ def test_parse_reask_text_names_the_words():
 
     text = parse_problem(["内脏", "红肉"])
     assert "“内脏”" in text and "“红肉”" in text and "dictionary" in text
+    # A category never moves the word out of meal_avoid (an avoid_groups entry whose word is
+    # not in meal_avoid is ignored).
+    assert "keep it in meal_avoid and give its category in avoid_groups" in text
     assert unmatched_sentence("内脏", "zh") == "“内脏”不在食材字典里，只排除了配料名里含“内脏”的菜。"
 
 
@@ -6826,7 +6829,10 @@ def test_parse_gets_who_eats_lines_with_a_set(tmp_path, session, seeded, veg):
     env = labelled_env(tmp_path, session)
     first = {"headcount": 3, "dishes": 1, "mode": "shopping", "guests": [{"name": "Alex"}]}
     (card,) = plan(env, "我和小王还有Alex吃饭", parse=first, locale="zh")["__interrupt__"]
-    assert not any("Who eats" in m.content for m in model_calls_by_prompt(env, "parse")[-1])
+    # The system prompt (parse_v9) names the header; only the conversation must lack it.
+    first_parse = model_calls_by_prompt(env, "parse")[-1]
+    assert first_parse[0].type == "system"
+    assert not any("Who eats" in m.content for m in first_parse[1:])
     env.model.replies = [final_proposal([veg.id])]
     chosen = {"selected": [me.id, wang.id], "guests": [{"name": "Alex"}], "headcount": 3}
     out = resume(env, {card.id: chosen})

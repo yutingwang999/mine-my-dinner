@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v9+planner_v5+follow_up_v12+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -760,9 +760,9 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6"
-    assert PROMPT_VERSIONS["parse"] == "parse_v8"
-    assert load_prompt("parse") == (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSION == "route_v6+parse_v9+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSIONS["parse"] == "parse_v9"
+    assert load_prompt("parse") == (PROMPT_DIR / "parse_v9.md").read_text(encoding="utf-8")
 
 
 def test_revise_v1_v2_v3_are_frozen_and_revise_v4_keeps_its_rules():
@@ -967,9 +967,8 @@ def test_parse_v7_is_frozen_and_parse_v8_only_adds_the_amount_rule():
     assert hashlib.sha256(v7).hexdigest() == (
         "364f75bf5f12212497ea77124b3cc14d614e01e237f18f1214e6dd0765db774f"
     )
-    assert PROMPT_VERSIONS["parse"] == "parse_v8"
     old = v7.decode("utf-8").splitlines()
-    new = load_prompt("parse").splitlines()
+    new = (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8").splitlines()
     # Every parse_v7 line stays, unchanged and in order: parse_v8 adds one rule and one
     # example.
     rest = iter(new)
@@ -991,14 +990,84 @@ def test_parse_v7_is_frozen_and_parse_v8_only_adds_the_amount_rule():
     assert "鸡蛋" not in "\n".join(added)
 
 
+def test_parse_v8_is_frozen_and_parse_v9_keeps_its_rules_within_the_budget():
+    import hashlib
+
+    from minemydinner.agent.change_text import parse_problem
+    from minemydinner.agent.graph import APP_NOTE_PREFIX, WHO_EATS_HEADER
+    from minemydinner.constants import CATEGORIES
+
+    v8 = (PROMPT_DIR / "parse_v8.md").read_bytes().replace(b"\r\n", b"\n")
+    # parse_v8 was used by recorded runs (rounds up to 21), so it must never change.
+    assert hashlib.sha256(v8).hexdigest() == (
+        "8df4bf7eafd304b5b8706290ffac053a6582458fec1e15f1f32b1c63afcacce7"
+    )
+    assert PROMPT_VERSIONS["parse"] == "parse_v9"
+    current = load_prompt("parse")
+    # Plan 3b-3b: the parse prompt's budget.
+    assert len(current) <= 16500
+    old = v8.decode("utf-8").splitlines()
+    new = current.splitlines()
+    # Every parse_v8 line stays, in order, except the one example spec 5.1 replaces.
+    replaced = (
+        '- "三个菜，一荤一素" → dishes 3, meat_dishes 1, meat_bound "exact", '
+        'vegetable_dishes 1, vegetable_bound "exact".'
+    )
+    assert replaced in old and replaced not in new
+    kept = [line for line in old if line != replaced]
+    changed = {
+        '- "今天不想吃肉" → meal_avoid ["肉"]; self_rules null.',
+        '- "no pork tonight" → meal_avoid ["pork"].',
+    }
+    # Two v8 lines gain words (the who-eats lines after the plan note; the group exception
+    # to "as said"); each is otherwise the same line.
+    extended = {
+        old[4]: old[4]
+        .replace("a line that starts", "an app note that starts")
+        .replace(
+            'Current plan:". ',
+            'Current plan:" (the who-eats lines below may follow it). ',
+        ),
+        old[49]: old[49].replace(
+            "as said,", "as said (except a group narrower than a kind of food, below),"
+        ),
+    }
+    for line, now in extended.items():
+        assert now != line and now in new
+    rest = iter(new)
+    assert all(
+        any(line == other for other in rest)
+        for line in kept
+        if line not in changed and line not in extended
+    )
+    # Spec 5.1: both sides named below the total are "at least".
+    assert '"三个菜，一荤一素" → dishes 3, meat_dishes 1, meat_bound "at_least"' in current
+    assert '"三个菜，两荤一素" → dishes 3, meat_dishes 2, meat_bound "exact"' in current
+    assert "两个菜，三个荤菜" in current and "code asks the user" in current
+    # Spec 5.2: categories as the schema lists them, groups as foods, the re-ask's text.
+    assert "avoid_groups: for each meal_avoid word that means a whole kind of food" in current
+    assert ", ".join(CATEGORIES) in current
+    assert "A group narrower than a kind of food" in current
+    assert '"In your answer, meal_avoid has"' in current
+    assert parse_problem(["X"]).startswith("In your answer, meal_avoid has")
+    # Spec 5.3: the who-eats lines, by their exact header, and already_eating.
+    assert f'"{WHO_EATS_HEADER}"' in current
+    assert f'"{APP_NOTE_PREFIX}{WHO_EATS_HEADER}"' in current
+    assert "already_eating, on each guest" in current
+    assert "With no who-eats lines, every guest is new" in current
+    # Kept out on purpose: the design's own wording of the guest examples.
+    assert "那个朋友不吃辣" not in current and "又来了个朋友" not in current
+
+
 def test_parse_v5_is_no_longer_than_parse_v3():
     v3 = (PROMPT_DIR / "parse_v3.md").read_text(encoding="utf-8").splitlines()
     v5 = (PROMPT_DIR / "parse_v5.md").read_text(encoding="utf-8").splitlines()
     assert len(v5) <= len(v3) == 79
     current = load_prompt("parse")
     # The current prompt may grow only a little past parse_v5 (parse_v7 adds the one-meal
-    # versus lasting rule; parse_v8 the amount rule and its example).
-    assert len(current.splitlines()) <= 102
+    # versus lasting rule; parse_v8 the amount rule and its example; parse_v9 the at-least,
+    # avoid_groups, re-ask and who-eats rules with their examples).
+    assert len(current.splitlines()) <= 113
     # A named removal is not a count change (spec 5.2).
     assert "汤就不要了" not in current and "那道汤不要了" in current
     for field in ("guests", "friend_rules", "self_rules", "diet_words"):
