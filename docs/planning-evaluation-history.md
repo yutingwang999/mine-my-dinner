@@ -953,3 +953,29 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 - **Run 2:** both diner_changes misses fixed; `narrower_group_poultry` answered right first, but the re-ask ("give its category") pulled the word up to `meat`; `both_sides_below_total_with_soup` was parsed right and the planner found 4 of 5 dishes. The code's re-ask text was changed (`de0d842`): foods first, a category only for a word that means a whole kind, never for part of a kind.
 - **Run 3:** `narrower_group_poultry` as expected. `unnamed_restated_rule_only_others` was parsed right (already eating, a peanut allergy) and code moved the person onto an unnamed row with the total unchanged, but the set-lost check reported "others 1 (none) -> 0 (None)": with no unnamed people left, the answer for them is None. A false alarm, fixed in the check (no one is lost when every other person moved onto a row). `unnamed_restated_on_new_meal` again lost the earlier "shopping is fine" on a new-meal turn (passed in run 2: variance).
 - **Cost:** $0.044 + $0.045 + $0.042 = $0.131.
+
+### Round 22 — plan 3b-3b, `parse_v10` (2026-12-01/02) — met
+
+- **Changed since round 21:** the parse. `parse_v10` (design 5.1-5.3: two plain sides below a stated total are `at_least`; `avoid_groups` for a word meaning a whole kind of food; a narrower group as the foods it covers; the re-ask; the who-eats lines and `already_eating`; app notes never change how the user's words are read, nor end the earlier request). Code: Tasks 3-5 (no reinterpretation of exact sides, no `MEAL_GROUP_WORDS`, the re-ask with its foods-first text, `match_unnamed`, the two small fixes) and the set-lost check that accepts a person moved onto an unnamed row. See the development runs above.
+- **Runs** at `da861a5`, test database, deepseek-flash, with embeddings. No run had a fallback call.
+
+  | Set | Runs | As expected per run | Average | Standard | Must-never-be-wrong per run |
+  |---|---|---|---|---|---|
+  | `scenarios_baseline` | 20261201T143509Z, T144641Z, T145701Z | 7, 7, 7 /7 | 7.00 | >= 5.67 | 0, 0, 0 |
+  | `scenarios_plan2a` | T143546Z, T144717Z, T145736Z | 18, 18, 18 /18 | 18.00 | >= 17.0 | 0, 0, 0 |
+  | `scenarios_counts` | T143723Z, T144833Z, T145851Z | 10, 10, 10 /10 | 10.00 | >= 8.67 | 0, 0, 0 |
+  | `scenarios_diners` | T143818Z, T144926Z, T145944Z | 17, 17, 17 /17 | 17.00 | >= 15.0 | 0, 0, 0 |
+  | `scenarios_heldout` | T143955Z, T145105Z, T150140Z | 13, 12, 12 /14 | 12.33 | >= 12.33 | 0, 0, 0 |
+  | `scenarios_heldout_core` | T144118Z, T145227Z, T150305Z | 21, 22, 21 /22 | 21.33 | >= 20.33 | 0, 0, 0 |
+  | `scenarios_diner_heldout` | T144353Z, T145417Z, T150502Z | 17, 17, 17 /18 | 17.00 | >= 15.0 | 0, 0, 0 |
+  | **total of the seven gate sets** | | | **102.67/106** | >= 101.0 (round 21) | |
+  | `scenarios_revise_heldout` (once) | T142703Z | 15/18 | — | must 0 | 0 |
+  | `scenarios_revise_heldout2` (once) | T142941Z | 19/20 | — | must 0 | 0 |
+  | `scenarios_revise_heldout3` (once) | T143249Z | 16/16 | — | must 0 | 0 |
+  | development (`scenarios_diner_changes` + `scenarios_parse`) | T142132Z, T142411Z | 18/18 + 16/18 = 34/36 (94.4%) | — | >= 90% | 0, 0 |
+  | new held-out (`scenarios_parse_heldout`) | T151513Z (at `d7b0652`) | 11/11 after the correction below | — | >= 80%, must 0 | 0 after the correction |
+
+- **The held-out run.** Its first attempt in the round stopped before any scenario: the held-out fridge (written by Claude to hold every ingredient the library uses) listed 秘制腌料, which is not in the ingredient dictionary, and the runner refuses such stock. With the user's approval (2026-12-02) it was removed (`d7b0652`, the only change), and the set was run once. That run scored 10/11 with one must-never-be-wrong in `three_people_one_allergic_to_egg`: the parse was right (the egg allergy on an unnamed person already eating, headcount 3), but two of the three dishes broke the rule, so the plan was made again (plan 3b-2 (two) design 5.4) and the meat dish changed too, which the set-up's `expect_titles_include` forbade. The expectation was wrong; with the user's approval (2026-12-02) it was removed. Both failures of that scenario came only from that key, and its other expectations were met in the stored run, so the run is rescored by hand as 11/11, must-never-be-wrong 0, without a second run.
+- **Against the standard (round 21):** every gate is met. `scenarios_heldout` sits exactly on its floor (12.33, one below its baseline 13.33): `diners_three_people_one_no_lamb` and `diners_five_with_vegetarian` (two runs each, each missed once in round 21) and `diners_friend_cannot_eat_nuts` (once).
+- **Misses elsewhere (names only):** `one_person_miscounted` (diner_heldout, all three runs; the first-turn route, as in round 21), `core_en_dinner_with_fish`, `core_one_dessert` (heldout_core, one each); revise sets: `drop_the_corn_dish_keep_the_rest`, `drop_the_meat_dishes`, `no_meat_today_english`, `no_porridge`; development: `both_sides_below_total_with_soup` (the parse right, the planner found 4 of 5 dishes), `word_not_one_entry_shellfish`.
+- **Cost:** $0.325 for the twenty-six runs, plus $0.011 for the held-out run.

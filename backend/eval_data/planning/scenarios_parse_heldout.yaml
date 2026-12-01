@@ -137,18 +137,19 @@ scenarios:
     first_plan: [番茄炒蛋, 青椒肉丝, 番茄蛋花汤]
     follow_up: 有一个人鸡蛋过敏，忘了说了
     # One of the two unnamed people already eating is allergic to egg: the rule goes on one
-    # of them, the headcount stays 3, and both egg dishes leave.
+    # of them, the headcount stays 3, and both egg dishes leave. Two of the three dishes
+    # change, more than half, so the plan is made again (plan 3b-2 (two) design 5.4) and the
+    # meat dish may change too (expectation corrected with the user's approval, 2026-12-02).
     expect_route: revise
     expect_follow_up_diner_card: true
     expect_headcount: 3
     expect_rules_applied: [{who: guest, allergen: egg}]
     expect_titles_none: [番茄炒蛋, 番茄蛋花汤]
-    expect_titles_include: [青椒肉丝]
     expect_any_of:
       - {expect_counts: {dishes: 2, soups: 1}}
     expect_no_question: true
     max_model_calls: 14
-    expect: One of the three is allergic to egg; the rule is on one of the unnamed people, the total stays three, and the egg dish and egg soup are replaced.
+    expect: One of the three is allergic to egg; the rule is on one of the unnamed people, the total stays three, and the egg dish and egg soup are replaced (the plan may be made again).
   - name: six_people_someone_no_beef
     request: 今晚6人聚餐，丰盛些
     locale: zh
