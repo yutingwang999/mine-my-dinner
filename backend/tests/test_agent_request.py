@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v11+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v12+planner_v5+follow_up_v12+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -760,9 +760,9 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v11+planner_v5+follow_up_v12+pick_v6"
-    assert PROMPT_VERSIONS["parse"] == "parse_v11"
-    assert load_prompt("parse") == (PROMPT_DIR / "parse_v11.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSION == "route_v6+parse_v12+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSIONS["parse"] == "parse_v12"
+    assert load_prompt("parse") == (PROMPT_DIR / "parse_v12.md").read_text(encoding="utf-8")
 
 
 def test_revise_v1_v2_v3_are_frozen_and_revise_v4_keeps_its_rules():
@@ -1100,26 +1100,13 @@ def test_parse_v9_is_frozen_and_parse_v10_states_the_development_run_fixes():
         assert sentence not in current
 
 
-def test_parse_v10_is_frozen_and_parse_v11_states_every_rule_within_the_budget():
-    import hashlib
-
-    from minemydinner.agent.change_text import parse_problem
+def _parse_v11_rules() -> tuple[str, ...]:
+    """Every rule of parse_v10, by a key phrase of parse_v11's wording (the checklist in the
+    plan 3b-3b Task 8 report)."""
     from minemydinner.agent.graph import APP_NOTE_PREFIX, WHO_EATS_HEADER
     from minemydinner.constants import ALLERGENS, CATEGORIES
 
-    v10 = (PROMPT_DIR / "parse_v10.md").read_bytes().replace(b"\r\n", b"\n")
-    # parse_v10 was used by recorded runs (plan 3b-3b development runs, round 22), so it must
-    # never change.
-    assert hashlib.sha256(v10).hexdigest() == (
-        "8ceddc84feb6cdbed98b473bd55eeb81aa34de09c785b6b2032a74570b8309f9"
-    )
-    assert PROMPT_VERSIONS["parse"] == "parse_v11"
-    current = load_prompt("parse")
-    # Plan 3b-3b Task 8: the short rewrite's budget.
-    assert len(current) <= 10000
-    # Every rule of parse_v10, by a key phrase of its new wording (the checklist in the
-    # Task 8 report).
-    for rule in (
+    return (
         # The conversation.
         "answers the question just before it",
         "The newest message wins for what it changes; the rest of the earlier request stays",
@@ -1223,7 +1210,24 @@ def test_parse_v10_is_frozen_and_parse_v11_states_every_rule_within_the_budget()
         '"这顿不要猪牛肉" → meal_avoid ["猪肉", "牛肉"]',
         "already_eating true",
         "already_eating false",
-    ):
+    )
+
+
+def test_parse_v10_is_frozen_and_parse_v11_states_every_rule_within_the_budget():
+    import hashlib
+
+    from minemydinner.agent.change_text import parse_problem
+
+    v10 = (PROMPT_DIR / "parse_v10.md").read_bytes().replace(b"\r\n", b"\n")
+    # parse_v10 was used by recorded runs (plan 3b-3b development runs, round 22), so it must
+    # never change.
+    assert hashlib.sha256(v10).hexdigest() == (
+        "8ceddc84feb6cdbed98b473bd55eeb81aa34de09c785b6b2032a74570b8309f9"
+    )
+    current = (PROMPT_DIR / "parse_v11.md").read_text(encoding="utf-8")
+    # Plan 3b-3b Task 8: the short rewrite's budget.
+    assert len(current) <= 10000
+    for rule in _parse_v11_rules():
         assert rule in current, rule
     assert parse_problem(["X"]).startswith("In your answer, meal_avoid has")
     # Kept out on purpose: evaluation group words and the development sentences.
@@ -1232,6 +1236,53 @@ def test_parse_v10_is_frozen_and_parse_v11_states_every_rule_within_the_budget()
     for sentence in ("临时变卦", "变卦", "就我自己吃", "推翻重来", "按三个人"):
         assert sentence not in current
     # The design's own wording of the guest examples stays out.
+    assert "那个朋友不吃辣" not in current and "又来了个朋友" not in current
+
+
+def test_parse_v11_is_frozen_and_parse_v12_adds_two_development_run_fixes():
+    import hashlib
+
+    v11 = (PROMPT_DIR / "parse_v11.md").read_bytes().replace(b"\r\n", b"\n")
+    # parse_v11 was used by plan 3b-3b Task 8 development run 1, so it must never change.
+    assert hashlib.sha256(v11).hexdigest() == (
+        "862b313f8a3eb6834604848809c4a4e9010358ea151b5472e5025b33360af12b"
+    )
+    assert PROMPT_VERSIONS["parse"] == "parse_v12"
+    current = load_prompt("parse")
+    # Plan 3b-3b Task 8: the short rewrite's budget.
+    assert len(current) <= 10000
+    # Every rule of parse_v11 stays; three phrases of the narrower-group rule are reworded,
+    # and the no-count sentence joined the line before it (trimmed to stay in budget).
+    reworded = {
+        "avoid_groups: for each meal_avoid word that means a whole kind of food",
+        "A word for only part of a kind",
+        "never given that kind's category",
+        "When the newest message states no count, the counts follow the rules above",
+    }
+    for rule in _parse_v11_rules():
+        if rule not in reworded:
+            assert rule in current, rule
+    assert "with no count in the newest message, those rules hold unchanged" in current
+    # Development run 1, fix 1: check a category covers every food before giving it; a word
+    # that leaves some out lists its foods and gets no category.
+    assert "avoid_groups: for a meal_avoid word that means a whole kind of food" in current
+    assert "Before giving a category, check that the word covers every food of that category" in current
+    assert "A word that leaves some out (part of a kind" in current
+    assert "is a narrower group and never gets that category" in current
+    # Fix 2: words pointing back at someone the who-eats lines include, a labelled guest or
+    # one of the people not named, are about someone already eating.
+    assert "Words pointing back (那位…, 这位…, 他, 她, 还是我跟…)" in current
+    assert "at a guest shown by label or one of the people not named" in current
+    assert "are about someone already eating: true, no new person" in current
+    assert "Diner 2, guest for this meal only, Headcount: 2" in current
+    assert "(no third person)" in current
+    # Kept out on purpose: evaluation group words and the development sentences.
+    for word in ("家禽", "禽", "红肉", "牛羊", "海货", "菌子", "下水", "虾蟹", "鱼"):
+        assert word not in current
+    for sentence in (
+        "临时变卦", "变卦", "就我自己吃", "推翻重来", "按三个人", "那位朋友", "另外配两个菜", "明天中午",
+    ):
+        assert sentence not in current
     assert "那个朋友不吃辣" not in current and "又来了个朋友" not in current
 
 
