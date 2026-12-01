@@ -1334,8 +1334,9 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # Its group words keep the category the parse states for them, so a later
             # reading that states none carries it (plan 3b-3a spec 5.3, plan 3b-3b spec 5.2).
             categories = parsed_categories(parsed)
-            if _button_turn(state):
-                # A button that plans anew keeps the categories its card's request carries.
+            if _button_turn(state) or _reuses_parse(state):
+                # A button that plans anew, or "plan again" over a change turn's request,
+                # keeps the categories the stored request carries.
                 categories.update(state["request"].get("meal_avoid_categories") or {})
             constraints_state = with_meal_avoid(
                 session, constraints_state, parsed.meal_avoid, categories

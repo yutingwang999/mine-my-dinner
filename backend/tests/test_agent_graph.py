@@ -6603,6 +6603,29 @@ def test_a_button_that_plans_anew_keeps_the_cards_avoid_categories(revise_env):
     assert {r["ingredient_id"] for r in rules} == meat
 
 
+def test_plan_again_after_a_change_keeps_the_readers_categories(revise_env):
+    """Final review: a word the reader added on a change turn keeps its category when the next
+    message is "plan again" (a reused parse); the stored request carries it."""
+    env = revise_env
+    first_meal(env)
+    beef, cabbage, soup, beans = dish_ids(env, *MEAL, "干煸豆角")
+    reading = {
+        "kind": "change",
+        "meal_avoid": ["肉"],
+        "avoid_groups": [{"word": "肉", "category": "meat"}],
+    }
+    out = read(env, "今天不想吃肉", reading, replies=[pick(slots=[(0, None)])])
+    assert out["request"]["meal_avoid_categories"] == {"肉": "meat"}
+    env.model.replies = [final_proposal([cabbage, soup, beans])]
+    out = env.graph.invoke(
+        {"messages": [HumanMessage(REPLAN_MESSAGE["zh"])], "locale": "zh"}, env.config
+    )
+    assert out["constraints"]["meal_avoid_categories"] == {"肉": "meat"}
+    meat = _meat_entry_ids(env.session)
+    rules = [r for r in out["constraints"]["guest_rules"] if r["diner_key"] == "meal"]
+    assert {r["ingredient_id"] for r in rules} == meat
+
+
 def test_a_category_for_one_food_removes_only_that_food(revise_env):
     """Round 18 defect: the reader listed one food (芹菜) with category vegetable; code kept it,
     so every vegetable left the meal. A word that is one dictionary food gets no category."""

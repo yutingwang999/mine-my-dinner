@@ -128,7 +128,7 @@ flowchart TD
 - Taste words ("这顿不要辣的", "豆腐有点多") are a wish (`wish` / `query`), not an avoidance; a lasting rule ("我先生以后都不吃羊肉") is read as `people`.
 - Code replaces a dish that breaks the avoidance, so the reader leaves `remove` empty for the dishes it touches, even when only one dish uses the food (since `follow_up_v7`; `drop` is only for words that point at a dish and say it is not wanted).
 
-The plan card keeps `meal_avoid` and `meal_avoid_categories` for later turns (server only).
+The plan card keeps `meal_avoid` and `meal_avoid_categories` for later turns (server only). "Plan again" reuses the stored request, so it keeps that request's `meal_avoid_categories` too (a word the reader added on a change turn keeps its category).
 
 ---
 
