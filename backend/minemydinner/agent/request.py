@@ -21,7 +21,7 @@ from minemydinner.planning.validate import MAX_TOTAL_COUNT, PlanSpec
 # the record of earlier runs; no step loads them since plan 3b-2.
 PROMPT_VERSIONS = {
     "route": "route_v6",
-    "parse": "parse_v9",
+    "parse": "parse_v10",
     "planner": "planner_v5",
     "follow_up": "follow_up_v12",
     "pick": "pick_v6",

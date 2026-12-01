@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v9+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -760,9 +760,9 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v9+planner_v5+follow_up_v12+pick_v6"
-    assert PROMPT_VERSIONS["parse"] == "parse_v9"
-    assert load_prompt("parse") == (PROMPT_DIR / "parse_v9.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSION == "route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSIONS["parse"] == "parse_v10"
+    assert load_prompt("parse") == (PROMPT_DIR / "parse_v10.md").read_text(encoding="utf-8")
 
 
 def test_revise_v1_v2_v3_are_frozen_and_revise_v4_keeps_its_rules():
@@ -1002,8 +1002,7 @@ def test_parse_v8_is_frozen_and_parse_v9_keeps_its_rules_within_the_budget():
     assert hashlib.sha256(v8).hexdigest() == (
         "8df4bf7eafd304b5b8706290ffac053a6582458fec1e15f1f32b1c63afcacce7"
     )
-    assert PROMPT_VERSIONS["parse"] == "parse_v9"
-    current = load_prompt("parse")
+    current = (PROMPT_DIR / "parse_v9.md").read_text(encoding="utf-8")
     # Plan 3b-3b: the parse prompt's budget.
     assert len(current) <= 16500
     old = v8.decode("utf-8").splitlines()
@@ -1057,6 +1056,49 @@ def test_parse_v8_is_frozen_and_parse_v9_keeps_its_rules_within_the_budget():
     assert "With no who-eats lines, every guest is new" in current
     # Kept out on purpose: the design's own wording of the guest examples.
     assert "那个朋友不吃辣" not in current and "又来了个朋友" not in current
+
+
+def test_parse_v9_is_frozen_and_parse_v10_states_the_development_run_fixes():
+    import hashlib
+
+    from minemydinner.constants import CATEGORIES
+
+    v9 = (PROMPT_DIR / "parse_v9.md").read_bytes().replace(b"\r\n", b"\n")
+    # parse_v9 was used by plan 3b-3b development run 1, so it must never change.
+    assert hashlib.sha256(v9).hexdigest() == (
+        "6e13009d20b89ffa5c9d9d2fef09734bff7f2d64046aca37f3c157395fe41651"
+    )
+    assert PROMPT_VERSIONS["parse"] == "parse_v10"
+    current = load_prompt("parse")
+    # Plan 3b-3b: the parse prompt's budget.
+    assert len(current) <= 16500
+    # Every rule of parse_v9 stays (wording trimmed, see docs/prompt-versions.md).
+    for rule in (
+        '"三个菜，一荤一素" → dishes 3, meat_dishes 1, meat_bound "at_least"',
+        "avoid_groups: for each meal_avoid word that means a whole kind of food",
+        ", ".join(CATEGORIES),
+        "as said (except a group narrower than a kind of food, below)",
+        '"In your answer, meal_avoid has"',
+        "keep it in meal_avoid and give its category in avoid_groups",
+        '"Who eats this meal:"',
+        "never copy their headcount, never list a person from them",
+        "already_eating, on each guest",
+        "With no who-eats lines, every guest is new",
+        "a named guest is matched by name",
+        "1 more person, not named",
+    ):
+        assert rule in current
+    # Development run 1: a part of a kind is never its category; an app note never changes
+    # how the user's words are read and never ends the earlier request.
+    assert "A word for only part of a kind" in current and "never its category" in current
+    assert "An app note never changes how the user's words are read" in current
+    assert "a headcount the user states is filled as always" in current
+    assert "Nor does it end the earlier request" in current
+    # Kept out on purpose: evaluation group words and the development sentences.
+    for word in ("家禽", "禽", "红肉", "牛羊", "海货", "菌子", "下水", "虾蟹", "鱼"):
+        assert word not in current
+    for sentence in ("临时变卦", "就我自己吃", "推翻重来", "按三个人"):
+        assert sentence not in current
 
 
 def test_parse_v5_is_no_longer_than_parse_v3():
