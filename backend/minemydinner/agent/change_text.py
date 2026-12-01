@@ -302,9 +302,11 @@ def parse_problem(words: list[str]) -> str:
     named = ", ".join(f"“{word}”" for word in words)
     return (
         f"In your answer, meal_avoid has {named}, which matches no food in the ingredient "
-        "dictionary. Write each of these words in meal_avoid as the foods it covers, or keep "
-        "it in meal_avoid and give its category in avoid_groups, or keep it as written if it "
-        "is meant as written. Read the latest message again and answer with the whole request."
+        "dictionary. Write each of these words in meal_avoid as the foods it covers. If a "
+        "word means every food of one category (the whole kind), you may instead keep it in "
+        "meal_avoid and give that category in avoid_groups; never give a category to a word "
+        "for only part of a kind. Otherwise keep it as written. Read the latest message "
+        "again and answer with the whole request."
     )
 
 

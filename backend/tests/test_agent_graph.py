@@ -6797,7 +6797,12 @@ def test_parse_reask_text_names_the_words():
     assert "“内脏”" in text and "“红肉”" in text and "dictionary" in text
     # A category never moves the word out of meal_avoid (an avoid_groups entry whose word is
     # not in meal_avoid is ignored).
-    assert "keep it in meal_avoid and give its category in avoid_groups" in text
+    assert text.startswith("In your answer, meal_avoid has")
+    assert "keep it in meal_avoid and give that category in avoid_groups" in text
+    # Foods first, a category only for the whole kind, "as written" last.
+    assert text.index("as the foods it covers") < text.index("every food of one category")
+    assert "never give a category to a word for only part of a kind" in text
+    assert text.index("part of a kind") < text.index("Otherwise keep it as written")
     assert unmatched_sentence("内脏", "zh") == "“内脏”不在食材字典里，只排除了配料名里含“内脏”的菜。"
 
 
