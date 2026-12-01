@@ -1,0 +1,536 @@
+{
+  "$defs": {
+    "AvoidItem": {
+      "description": "A named ingredient or ingredient group a person avoids.",
+      "properties": {
+        "kind": {
+          "description": "restriction for doesn't eat, can't eat, or an allergy outside the allergen list; dislike for doesn't like.",
+          "enum": [
+            "restriction",
+            "dislike"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "description": "The ingredient or group as the user said it.",
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "kind"
+      ],
+      "title": "AvoidItem",
+      "type": "object"
+    },
+    "ReadAvoidGroup": {
+      "description": "A word of `meal_avoid` that means a whole kind of food, with its dictionary category\n(plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the\ndictionary's categories must not fail the whole reading (a schema failure moves it to the\nfallback model); code ignores such a value and matches the word as one food\n(`plan_card.meal_rules`).",
+      "properties": {
+        "category": {
+          "description": "The dictionary category the word covers: one of vegetable, fruit, mushroom, meat, seafood, egg and dairy, soy product, staple food, nut, seasoning, other.",
+          "title": "Category",
+          "type": "string"
+        },
+        "word": {
+          "description": "The word, exactly as it appears in meal_avoid.",
+          "title": "Word",
+          "type": "string"
+        }
+      },
+      "required": [
+        "word",
+        "category"
+      ],
+      "title": "ReadAvoidGroup",
+      "type": "object"
+    },
+    "StatedFriendRules": {
+      "description": "A new rule the user stated for a saved friend.",
+      "properties": {
+        "allergens": {
+          "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+          "items": {
+            "enum": [
+              "crustaceans",
+              "shellfish",
+              "fish",
+              "egg",
+              "milk",
+              "peanut",
+              "tree nut",
+              "soy",
+              "wheat",
+              "sesame"
+            ],
+            "type": "string"
+          },
+          "title": "Allergens",
+          "type": "array"
+        },
+        "avoid": {
+          "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+          "items": {
+            "$ref": "#/$defs/AvoidItem"
+          },
+          "maxItems": 10,
+          "title": "Avoid",
+          "type": "array"
+        },
+        "code": {
+          "description": "The friend's label as it appears in the chat, such as \"Diner 2\".",
+          "title": "Code",
+          "type": "string"
+        },
+        "diet_words": {
+          "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Diet Words",
+          "type": "array"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "StatedFriendRules",
+      "type": "object"
+    },
+    "StatedGuest": {
+      "description": "Someone eating who is not a saved friend (saved friends appear as \"Diner N\").",
+      "properties": {
+        "allergens": {
+          "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+          "items": {
+            "enum": [
+              "crustaceans",
+              "shellfish",
+              "fish",
+              "egg",
+              "milk",
+              "peanut",
+              "tree nut",
+              "soy",
+              "wheat",
+              "sesame"
+            ],
+            "type": "string"
+          },
+          "title": "Allergens",
+          "type": "array"
+        },
+        "already_eating": {
+          "default": false,
+          "description": "True when the words are about someone the who-eats lines already include; false when the person joins now.",
+          "title": "Already Eating",
+          "type": "boolean"
+        },
+        "avoid": {
+          "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+          "items": {
+            "$ref": "#/$defs/AvoidItem"
+          },
+          "maxItems": 10,
+          "title": "Avoid",
+          "type": "array"
+        },
+        "diet_words": {
+          "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Diet Words",
+          "type": "array"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The person as the user named them, or null when unnamed.",
+          "title": "Name"
+        }
+      },
+      "title": "StatedGuest",
+      "type": "object"
+    },
+    "StatedRules": {
+      "description": "Rules the user stated in the chat for one person. Nothing here applies before the\ndiner card is confirmed.",
+      "properties": {
+        "allergens": {
+          "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+          "items": {
+            "enum": [
+              "crustaceans",
+              "shellfish",
+              "fish",
+              "egg",
+              "milk",
+              "peanut",
+              "tree nut",
+              "soy",
+              "wheat",
+              "sesame"
+            ],
+            "type": "string"
+          },
+          "title": "Allergens",
+          "type": "array"
+        },
+        "avoid": {
+          "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+          "items": {
+            "$ref": "#/$defs/AvoidItem"
+          },
+          "maxItems": 10,
+          "title": "Avoid",
+          "type": "array"
+        },
+        "diet_words": {
+          "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Diet Words",
+          "type": "array"
+        }
+      },
+      "title": "StatedRules",
+      "type": "object"
+    }
+  },
+  "description": "What the user asked for in this conversation. A null field was not stated.",
+  "properties": {
+    "all_use": {
+      "description": "Ingredients that every dish of the meal must use.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "All Use",
+      "type": "array"
+    },
+    "avoid_groups": {
+      "description": "The words of meal_avoid that mean a whole kind of food, each with its dictionary category. A word that means one food is not listed.",
+      "items": {
+        "$ref": "#/$defs/ReadAvoidGroup"
+      },
+      "maxItems": 10,
+      "title": "Avoid Groups",
+      "type": "array"
+    },
+    "counts_stated_now": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "True when the newest user message itself states or changes a count of any category, as a number (\"4个菜就够了\") or relative to the plan (\"再加一道吧\"). False when the newest message states no count, even if the count fields carry counts from earlier messages. The app note about the current plan never makes it true.",
+      "title": "Counts Stated Now"
+    },
+    "desserts": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Number of desserts, if stated.",
+      "title": "Desserts"
+    },
+    "dishes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Total number of meat plus vegetable dishes, if stated. Soups, staples, desserts and snacks are not part of it. Leave null when the user gives only a meat or vegetable count without a total.",
+      "title": "Dishes"
+    },
+    "exclude_recent_days": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Avoid dishes cooked in the last N days, only if asked.",
+      "title": "Exclude Recent Days"
+    },
+    "friend_rules": {
+      "description": "New allergies, avoided ingredients, or diet words the user states for a saved friend, who appears as a \"Diner N\" label. Taste preferences go to query.",
+      "items": {
+        "$ref": "#/$defs/StatedFriendRules"
+      },
+      "maxItems": 10,
+      "title": "Friend Rules",
+      "type": "array"
+    },
+    "guests": {
+      "description": "People eating who are named or described but are not saved friends (never a \"Diner N\" label), each with the allergies, avoided ingredients, and diet words the user stated. Taste preferences go to query, never to avoid.",
+      "items": {
+        "$ref": "#/$defs/StatedGuest"
+      },
+      "maxItems": 10,
+      "title": "Guests",
+      "type": "array"
+    },
+    "headcount": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "How many people eat, the user included, if stated.",
+      "title": "Headcount"
+    },
+    "meal_avoid": {
+      "description": "Ingredients or ingredient groups the user does not want at this meal only (\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to query) and never a lasting rule of a person (\"我不吃肉\" goes to self_rules).",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Meal Avoid",
+      "type": "array"
+    },
+    "meat_bound": {
+      "anyOf": [
+        {
+          "enum": [
+            "exact",
+            "at_least",
+            "at_most"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "How meat_dishes binds: exact for a plain number, at_least or at_most when the user says so. Null when meat_dishes is null.",
+      "title": "Meat Bound"
+    },
+    "meat_dishes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Number of meat dishes, if the user names it.",
+      "title": "Meat Dishes"
+    },
+    "mode": {
+      "anyOf": [
+        {
+          "enum": [
+            "fridge_only",
+            "shopping"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "fridge_only to cook only from what is at home; shopping when buying is fine.",
+      "title": "Mode"
+    },
+    "must_use": {
+      "description": "Ingredients the user insists on using in the meal: at least one dish must use each of them.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Must Use",
+      "type": "array"
+    },
+    "others_mentioned": {
+      "default": false,
+      "description": "True when the user says anyone else is eating.",
+      "title": "Others Mentioned",
+      "type": "boolean"
+    },
+    "prefer_use": {
+      "description": "Ingredients the user would like to use up or prefers; only a preference.",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Prefer Use",
+      "type": "array"
+    },
+    "query": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the user feels like eating, in their own words.",
+      "title": "Query"
+    },
+    "range_fields": {
+      "description": "Count fields filled from the lower end of a range the user gave (\"two or three dishes\" gives dishes 2 and lists dishes here).",
+      "items": {
+        "enum": [
+          "dishes",
+          "soups",
+          "meat_dishes",
+          "vegetable_dishes",
+          "staples",
+          "desserts",
+          "snacks"
+        ],
+        "type": "string"
+      },
+      "title": "Range Fields",
+      "type": "array"
+    },
+    "self_rules": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StatedRules"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Allergies, avoided ingredients, or diet words the user states for themselves; null when none. Taste preferences go to query, never to avoid."
+    },
+    "snacks": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Number of snacks, if stated.",
+      "title": "Snacks"
+    },
+    "soups": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Number of soups, if stated.",
+      "title": "Soups"
+    },
+    "staples": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Number of staple foods (rice, noodles, fried rice, buns), if stated.",
+      "title": "Staples"
+    },
+    "time_limit_min": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Cooking time limit in minutes, if stated.",
+      "title": "Time Limit Min"
+    },
+    "vegetable_bound": {
+      "anyOf": [
+        {
+          "enum": [
+            "exact",
+            "at_least",
+            "at_most"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "How vegetable_dishes binds: exact for a plain number, at_least or at_most when the user says so. Null when vegetable_dishes is null.",
+      "title": "Vegetable Bound"
+    },
+    "vegetable_dishes": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Number of vegetable dishes, if the user names it.",
+      "title": "Vegetable Dishes"
+    }
+  },
+  "title": "ParsedRequest",
+  "type": "object"
+}

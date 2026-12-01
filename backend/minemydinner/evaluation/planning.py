@@ -2226,8 +2226,12 @@ def print_summary(outcomes: list[RunOutcome]) -> None:
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RUNS_ROOT = Path(__file__).resolve().parents[2] / "eval_data" / "planning" / "runs"
-# Run folders are written by the evaluation itself, so they never count as uncommitted work.
+# Run folders, and new (untracked) schema archive files named <surface>_<fingerprint>.json,
+# are written by the evaluation itself, so they never count as uncommitted work. A modified
+# tracked archive file still counts: archive files never change once written.
 RUNS_PREFIX = "backend/eval_data/planning/runs/"
+SCHEMAS_PREFIX = "backend/eval_data/planning/schemas/"
+_ARCHIVE_NAME = re.compile(r"[a-z][a-z0-9_]*_[0-9a-f]{12}\.json")
 
 
 def _git(*args: str) -> str | None:
@@ -2249,10 +2253,15 @@ def ensure_clean_tree() -> None:
         raise UnsafeWorkingTree("git is unavailable, so the working tree cannot be checked; refusing to run")
     for line in status.splitlines():
         path = line[3:].split(" -> ")[-1].strip().strip('"')
-        if line.strip() and not path.startswith(RUNS_PREFIX):
-            raise UnsafeWorkingTree(
-                "The working tree has uncommitted changes; commit them before a run"
-            )
+        if not line.strip() or path.startswith(RUNS_PREFIX):
+            continue
+        if (
+            line.startswith("?? ")
+            and path.startswith(SCHEMAS_PREFIX)
+            and _ARCHIVE_NAME.fullmatch(path[len(SCHEMAS_PREFIX) :])
+        ):
+            continue
+        raise UnsafeWorkingTree("The working tree has uncommitted changes; commit them before a run")
 
 
 def _file_info(path: Path) -> dict[str, str]:

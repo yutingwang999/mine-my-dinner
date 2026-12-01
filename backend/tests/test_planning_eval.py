@@ -846,6 +846,28 @@ def test_a_dirty_tree_is_refused_and_runs_are_excluded(monkeypatch):
         ensure_clean_tree()
 
 
+def test_new_schema_archive_files_do_not_count_as_uncommitted(monkeypatch):
+    import minemydinner.evaluation.planning as module
+
+    def status(lines):
+        monkeypatch.setattr(module, "_git", lambda *a: lines)
+
+    schemas = "backend/eval_data/planning/schemas/"
+    status(f"?? {schemas}parse_abcdef123456.json\n")
+    assert ensure_clean_tree() is None
+    # A tracked archive file never changes once written, so a modification counts.
+    status(f" M {schemas}parse_abcdef123456.json\n")
+    with pytest.raises(UnsafeWorkingTree):
+        ensure_clean_tree()
+    # An untracked file that does not match the archive's name pattern counts.
+    status(f"?? {schemas}notes.json\n")
+    with pytest.raises(UnsafeWorkingTree):
+        ensure_clean_tree()
+    status(f"?? {schemas}parse_abcdef123456.json\n?? {schemas}notes.json\n")
+    with pytest.raises(UnsafeWorkingTree):
+        ensure_clean_tree()
+
+
 def test_the_conditions_record_prices_and_the_embedding_task(tmp_path):
     conditions = _info(tmp_path)["conditions"]
     assert set(conditions["models"]) >= {"planning_eval", "prices_updated"}

@@ -165,7 +165,7 @@ Options:
 - `--with-embeddings` computes embeddings for the fictional recipes after loading them, so meaning-based search is tested too (a few cheap embedding calls, counted separately).
 - `--planning-model <catalog name>` runs the whole `planning_eval` task (route, parse, and planner) on that catalog model, with no fallback, so models can be compared. Only tool-calling catalog models in `backend/config/models.yaml` are valid; an unknown name exits with an error that lists them. Production defaults are not changed. The run id then ends with the model name, and `summary.json` records it in `conditions.planning_model` (the configured default when the flag is absent).
 
-The script refuses to start when the working tree has uncommitted changes (run folders excepted), so every run belongs to one commit.
+The script refuses to start when the working tree has uncommitted changes (run folders excepted; new schema archive files written by a run do not count, commit them with the round), so every run belongs to one commit.
 
 Each run writes a folder `backend/eval_data/planning/runs/<run id>/`, where the run id is `<UTC time>-<scenario set>-<shortlist|no-shortlist>-<vectors|no-vectors>` (with `-<model>` added when `--planning-model` is given):
 
