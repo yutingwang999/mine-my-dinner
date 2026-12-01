@@ -41,8 +41,8 @@ Counts per section (2026-12-02; the earlier sections were counted 2026-11-24):
 | Deferred from Phase 1 plan 3b-2 (two) | 5 | 3 | 3 | 11 |
 | Deferred from Phase 1 plan 3c | 22 | 5 | 0 | 3 |
 | Deferred from Phase 1 plan 3b-3a | 6 | 2 | 0 | 1 |
-| Deferred from Phase 1 plan 3b-3b | 8 | 2 | 3 | 2 |
-| **Total** | **184** | **32** | **7** | **101** |
+| Deferred from Phase 1 plan 3b-3b | 9 | 2 | 3 | 2 |
+| **Total** | **185** | **32** | **7** | **101** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -859,6 +859,8 @@ Findings judged safe to defer during plan 3b-3b's task reviews, evaluation round
 - `Watch` **The reader once dropped a dish that breaks a restated person's rule instead of letting code replace it (development run 1, `two_restated_one_with_rule`) (→ the next reader evaluation).** The parse read the turn right (the person already eating, with the rule); `follow_up_v12` read the rule as a drop of that dish, so the plan got smaller where code would have replaced the dish. The scenario passed in development runs 2 and 3 and in round 22.
 - `Watch` **`parse_v10` on a new-meal follow-up sometimes drops an earlier "shopping is fine" (development run 3, `unnamed_restated_on_new_meal`; passed in run 2 and round 22) (→ the next parse evaluation).** On a follow-up read as `new_meal` the parse came back with `mode` null although the first message allowed shopping, so the meal fell to fridge-only. `parse_v10`'s rule that an app note never ends the earlier request fixed the same miss in `fresh_start_with_a_join`; this one is watched as variance.
 - `Watch` **`scenarios_heldout` sat exactly on its floor with `parse_v10` (round 22) (→ the next parse evaluation).** Its average was 12.33/14 against a floor of 12.33 (baseline 13.33): `diners_three_people_one_no_lamb` and `diners_five_with_vegetarian` missed in two runs each (each once in round 21), `diners_friend_cannot_eat_nuts` once.
+
+- `Open` **The plan card says the people not named have unknown limits even when the card answered "no limits" (browser check, plan 3b-3b; earlier than plan 3b-3b) (→ T1.9).** The diners line of the plan card (`PlanCard.tsx`, `dinersLineOthers` / `dinersOthersOnly` in `frontend/messages/zh.json`) shows "另外 N 人的忌口未知" whenever the set has people not named, whatever their answer: after choosing "没有忌口" on the diner card the plan still says their limits are unknown, which is not true. The line should follow the set's `others_answer` (none: no limits; unsure: unknown).
 
 <details>
 <summary>Closed items (2)</summary>
