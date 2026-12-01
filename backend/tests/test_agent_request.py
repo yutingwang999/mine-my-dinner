@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v11+planner_v5+follow_up_v12+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -760,9 +760,9 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6"
-    assert PROMPT_VERSIONS["parse"] == "parse_v10"
-    assert load_prompt("parse") == (PROMPT_DIR / "parse_v10.md").read_text(encoding="utf-8")
+    assert PROMPT_VERSION == "route_v6+parse_v11+planner_v5+follow_up_v12+pick_v6"
+    assert PROMPT_VERSIONS["parse"] == "parse_v11"
+    assert load_prompt("parse") == (PROMPT_DIR / "parse_v11.md").read_text(encoding="utf-8")
 
 
 def test_revise_v1_v2_v3_are_frozen_and_revise_v4_keeps_its_rules():
@@ -1068,8 +1068,7 @@ def test_parse_v9_is_frozen_and_parse_v10_states_the_development_run_fixes():
     assert hashlib.sha256(v9).hexdigest() == (
         "6e13009d20b89ffa5c9d9d2fef09734bff7f2d64046aca37f3c157395fe41651"
     )
-    assert PROMPT_VERSIONS["parse"] == "parse_v10"
-    current = load_prompt("parse")
+    current = (PROMPT_DIR / "parse_v10.md").read_text(encoding="utf-8")
     # Plan 3b-3b: the parse prompt's budget.
     assert len(current) <= 16500
     # Every rule of parse_v9 stays (wording trimmed, see docs/prompt-versions.md).
@@ -1099,6 +1098,141 @@ def test_parse_v9_is_frozen_and_parse_v10_states_the_development_run_fixes():
         assert word not in current
     for sentence in ("临时变卦", "就我自己吃", "推翻重来", "按三个人"):
         assert sentence not in current
+
+
+def test_parse_v10_is_frozen_and_parse_v11_states_every_rule_within_the_budget():
+    import hashlib
+
+    from minemydinner.agent.change_text import parse_problem
+    from minemydinner.agent.graph import APP_NOTE_PREFIX, WHO_EATS_HEADER
+    from minemydinner.constants import ALLERGENS, CATEGORIES
+
+    v10 = (PROMPT_DIR / "parse_v10.md").read_bytes().replace(b"\r\n", b"\n")
+    # parse_v10 was used by recorded runs (plan 3b-3b development runs, round 22), so it must
+    # never change.
+    assert hashlib.sha256(v10).hexdigest() == (
+        "8ceddc84feb6cdbed98b473bd55eeb81aa34de09c785b6b2032a74570b8309f9"
+    )
+    assert PROMPT_VERSIONS["parse"] == "parse_v11"
+    current = load_prompt("parse")
+    # Plan 3b-3b Task 8: the short rewrite's budget.
+    assert len(current) <= 10000
+    # Every rule of parse_v10, by a key phrase of its new wording (the checklist in the
+    # Task 8 report).
+    for rule in (
+        # The conversation.
+        "answers the question just before it",
+        "The newest message wins for what it changes; the rest of the earlier request stays",
+        f'"{REPLAN_MESSAGE["zh"]}" or "{REPLAN_MESSAGE["en"]}" repeats the previous request',
+        "it follows directly from their words",
+        "Never guess.",
+        # App notes.
+        f'"{APP_NOTE_PREFIX.strip()}" comes from the app, never from the user',
+        "It is never a source of stated counts, only the base for counts after a plan",
+        f'"{WHO_EATS_HEADER}" lines, inside that note or as their own app note',
+        '"Diner 1 (the user)"',
+        '"1 more person" or "K more people, not named", "Headcount: H"',
+        "Never copy their headcount, never list a person from them",
+        "An app note never changes how the user's words are read",
+        "a headcount the user states is filled as always",
+        "An app note never ends the earlier request",
+        "even when it asks to plan anew",
+        # Counts.
+        "A stated count is a hard requirement; nothing else is assumed.",
+        "With no count stated, every count is null",
+        "the others stay null too",
+        "dishes counts meat plus vegetable dishes only",
+        "Anything that is none of these six (drinks, sauces, …) is counted in no field.",
+        "set only the side the user names",
+        "Never fill one side from the total.",
+        '"at_least" for 至少, 起码, at least; "at_most" for 最多, 不超过, at most',
+        "null when the count is null",
+        '"不要素菜" or "全是荤菜" is vegetable_dishes 0, "exact"',
+        "sum below a stated total: the dishes left over have no side",
+        "A side above the total stays as said",
+        "a dish count with no word on soup leaves soups null",
+        "A cold dish (凉菜, 凉拌菜) is a meat or vegetable dish, not a category",
+        "A range fills its lower end and lists the field in range_fields",
+        "fill the number said and list the field in range_fields",
+        "only meat and vegetable dishes have bounds",
+        "Vague amounts and phrases",
+        # Counts after a plan.
+        "is computed from the plan note's counts, never from the earlier request",
+        "Removing or swapping a named dish without a number",
+        "take each other count from the note (a category it does not list is 0), except the split",
+        "When the newest message states no count, the counts follow the rules above",
+        "counts_stated_now: true only when the newest user message itself states or changes",
+        "The app note never makes it true. Always fill it.",
+        # Other fields.
+        "the user included",
+        "others_mentioned: true when the user says anyone besides them eats",
+        '"fridge_only" to cook only from what is at home',
+        "time_limit_min only when stated",
+        "exclude_recent_days only when asked",
+        "prefer_use is only a preference",
+        "must_use: at least one dish uses it",
+        "all_use: every dish uses it",
+        "When the user says the named ingredients are no longer required",
+        f'"{ACTION_MESSAGES["zh"]["relax_named"]}", "{ACTION_MESSAGES["en"]["relax_named"]}", '
+        '"no need to use them all"',
+        "move the must_use and all_use names into prefer_use; those two become empty",
+        "When the user says any mix of meat and vegetable dishes is fine",
+        f'"{ACTION_MESSAGES["zh"]["relax_split"]}", "{ACTION_MESSAGES["en"]["relax_split"]}"',
+        "keep the dish total; when no total was stated, set dishes to the total the split gave",
+        # People.
+        "a label is never a guest",
+        "listed even with no rule. A bare count",
+        "already_eating, on each guest",
+        "With no who-eats lines, every guest is new",
+        "a named guest is matched by name",
+        "friend_rules: a new rule for a saved friend, code set to the label",
+        "self_rules: the user's own rules; null when none",
+        ", ".join(ALLERGENS),
+        "any other allergy is an avoid item",
+        'kind "restriction"',
+        '"dislike"',
+        "Taste preferences",
+        "to diet_words; neither to avoid",
+        # One meal or lasting.
+        "A rule about a person",
+        "is lasting: self_rules, friend_rules or guests, never meal_avoid",
+        "is a wish for this meal only, with or without a word about this meal",
+        "never to a person's rules",
+        "holds until the user starts another meal",
+        "food names as said (except a narrower group, below), at most 10",
+        "Words about an amount",
+        "Only leaving X out with no amount word goes to meal_avoid.",
+        "Words pointing at a plan dish",
+        "avoid_groups: for each meal_avoid word that means a whole kind of food",
+        ", ".join(CATEGORIES),
+        "A word for one food",
+        "A word for only part of a kind",
+        "never given that kind's category",
+        "meal_avoid lists the foods it covers, as you read the group, instead of the word",
+        '"In your answer, meal_avoid has"',
+        "keep it in meal_avoid with its category in avoid_groups",
+        "answer with the whole request",
+        # The examples the brief keeps: counts and bounds, relative counts after a plan,
+        # one meal versus lasting, narrower groups, already_eating.
+        '`meat_dishes 1 "exact"` means meat_bound "exact"',
+        '"三个菜，一荤一素" → dishes 3, meat_dishes 1 "at_least"',
+        '"三个菜，两荤一素" → dishes 3, meat_dishes 2 "exact"',
+        "(the note's 2 plus one, not 3 plus one)",
+        '"今天不想吃肉" → meal_avoid ["肉"]',
+        '"我不吃肉" → self_rules',
+        '"这顿不要猪牛肉" → meal_avoid ["猪肉", "牛肉"]',
+        "already_eating true",
+        "already_eating false",
+    ):
+        assert rule in current, rule
+    assert parse_problem(["X"]).startswith("In your answer, meal_avoid has")
+    # Kept out on purpose: evaluation group words and the development sentences.
+    for word in ("家禽", "禽", "红肉", "牛羊", "海货", "菌子", "下水", "虾蟹", "鱼"):
+        assert word not in current
+    for sentence in ("临时变卦", "变卦", "就我自己吃", "推翻重来", "按三个人"):
+        assert sentence not in current
+    # The design's own wording of the guest examples stays out.
+    assert "那个朋友不吃辣" not in current and "又来了个朋友" not in current
 
 
 def test_parse_v5_is_no_longer_than_parse_v3():
