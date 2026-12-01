@@ -912,3 +912,27 @@ Development set at `cc67559` (`route_v6+parse_v8+planner_v5+follow_up_v4+pick_v6
 - **Misses in the regression sets (names only):** `not_good_plan_again` (three runs), `no_porridge` (three), `not_great_another_set` (two), `drop_the_meat_dishes` (two), `swap_for_a_daikon_dish` (two), `another_version_is_a_new_plan`, `drop_both_eggplant_dishes`, `one_spicy_after_all`, `remove_what_does_not_suit_after_a_kept_egg_dish`, `add_seafood_all_allergic` (one each). A fresh start is still read as a change (five of six runs), even with the new_meal line. New held-out: `looks_alright_is_not_a_save` (saved). Diner held-out: `both_friends_cancel_only_me`, `one_more_friend_and_start_over`, `one_person_miscounted`.
 - **Choice (plan 3b-3a design 5.6, with round 19 invalid):** only `follow_up_v12` meets the standard (round 18), so v12 ships (the user agreed on 2026-11-30); v13 and v14 stay frozen as records.
 - **Cost:** $0.290 for the thirteen runs ($0.289 DeepSeek), plus $0.083 for the development run before the round and $0.071 (OpenAI) for the deleted fallback attempt.
+
+### Round 21 — plan 3b-3b, the `parse_v8` baseline (2026-12-01) — baseline
+
+- **Why:** plan 3b-3b Task 2 (spec 6.1). The parse is measured before any change, so the standard for `parse_v9` / `parse_v10` comes from three runs of the shipped `parse_v8`, not one. The runner first gained the relaxed set-lost check (an `others` person moved to an unnamed guest row is not lost), `expect_headcount`, and a per-run count of model calls with `fallback_used` (`fallback_calls`); `parse_v8` never produces the moved-person case, so its scores are not affected.
+- **Runs** at `1b5360b` (`route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6`), test database, deepseek-flash, with embeddings. Every run was checked for fallback calls: `revise_heldout2`'s first run (20261201T053714Z) had one in a judged turn (`not_great_another_set`: the DeepSeek parse answer failed its schema check, `success` false, and `gpt-6-luna` answered), so it does not count; it was rerun at `3237491` (Task 2b changed only how runs are recorded; every model's prompt and schema is byte-identical) as 20261201T073542Z. No other run had a fallback call.
+
+  | Set | Runs | As expected per run | Average | Must-never-be-wrong per run |
+  |---|---|---|---|---|
+  | `scenarios_baseline` | 20261201T054327Z, T055357Z, T060634Z | 7, 6, 7 /7 | 6.67 | 0, 0, 0 |
+  | `scenarios_plan2a` | T054407Z, T055434Z, T060708Z | 18, 18, 18 /18 | 18.00 | 0, 0, 0 |
+  | `scenarios_counts` | T054529Z, T055550Z, T061012Z | 10, 9, 10 /10 | 9.67 | 0, 0, 0 |
+  | `scenarios_diners` | T054623Z, T055639Z, T061111Z | 15, 16, 17 /17 | 16.00 | 0, 0, 0 |
+  | `scenarios_heldout` | T054812Z, T055840Z, T061249Z | 13, 13, 14 /14 | 13.33 | 0, 0, 0 |
+  | `scenarios_heldout_core` | T054934Z, T060008Z, T061418Z | 21, 21, 22 /22 | 21.33 | 0, 0, 0 |
+  | `scenarios_diner_heldout` | T055120Z, T060311Z, T061616Z | 16, 16, 16 /18 | 16.00 | 0, 0, 0 |
+  | **total of the seven gate sets** | | | **101.0/106** | |
+  | `scenarios_revise_heldout` (once) | T053355Z | 15/18 | — | 0 |
+  | `scenarios_revise_heldout2` (once, rerun) | T073542Z | 19/20 | — | 0 |
+  | `scenarios_revise_heldout3` (once) | T054043Z | 16/16 | — | 0 |
+  | development `scenarios_diner_changes` (once) | T052918Z | 18/18 | — | 0 |
+
+- **The standard for `parse_v9` / `parse_v10`, from this baseline (spec 6.2):** the average total over the seven gate sets at least **101.0/106**; no gate set's average more than 1 below its baseline (baseline >= 5.67, plan2a >= 17.0, counts >= 8.67, diners >= 15.0, heldout >= 12.33, heldout_core >= 20.33, diner_heldout >= 15.0); must-never-be-wrong 0 in every run of every set, the three revise regression sets included (run once each); development (`scenarios_diner_changes.yaml` plus the plan's new development scenarios) at least 90%; the new held-out set (`scenarios_parse_heldout.yaml`) must-never-be-wrong 0 and at least 80%; a run with a fallback call in a judged turn does not count.
+- **Misses (scenario names only):** `both_friends_cancel_only_me` (diner_heldout, two runs), `one_person_miscounted` (diner_heldout, two runs); once each: `shopping_allowed_nearly_empty_fridge` (baseline), `relax_named_button` (counts), `unmatched_people_filled_in`, `ask_first_mode_either`, `plan_again_after_confirmation` (diners), `diners_three_people_one_no_lamb`, `diners_five_with_vegetarian` (heldout), `core_en_dinner_with_fish`, `core_use_up_leftovers` (heldout_core), `english_guest_joins_and_one_more_dish`, `known_allergy_of_someone_eating` (diner_heldout); revise sets: `drop_the_corn_dish_keep_the_rest`, `remove_what_does_not_suit_after_a_kept_egg_dish`, `no_meat_today_english` (revise_heldout), `too_many_sandwiches_recently_english` (revise_heldout2 rerun; the void first run missed `no_porridge`).
+- **Cost:** $0.303 for the twenty-five runs, plus $0.029 for the rerun.
