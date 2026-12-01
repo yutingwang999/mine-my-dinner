@@ -220,6 +220,8 @@ class RunOutcome:
     # Attempts whose dishes code picked because the planner gave no answer, over every run
     # of the scenario.
     fallbacks: int = 0
+    # Model calls of the scenario that went to the fallback model (`fallback_used`).
+    fallback_calls: int = 0
     # With button_after after a follow-up that ran the revise step: that revise turn's
     # planning_eval model calls (turn_model_calls holds the button turn's). Counted in the
     # calls per revise turn; None otherwise.
@@ -373,6 +375,8 @@ class Scenario:
     # The last diner card of the follow-up turn shows this stated total: the message's total
     # is below the people ticked, and nobody was unticked by code (spec 5.2).
     expect_stated_total: int | None = None
+    # The confirmed set after the judged turn counts this many people (its `headcount`).
+    expect_headcount: int | None = None
 
 
 def _ratio(part: float, whole: int) -> float:
@@ -450,6 +454,7 @@ def summarize(all_runs: list[RunOutcome]) -> dict[str, Any]:
         "buttons": f"{sum(r.as_expected for r in buttons)}/{len(buttons)}",
         "fallbacks": sum(r.fallbacks for r in runs),
         "fallback_scenarios": sum(r.fallbacks > 0 for r in runs),
+        "fallback_calls": sum(r.fallback_calls for r in runs),
         "must_violations": sum(len(r.must_failures) for r in runs),
         "must_violation_scenarios": sum(bool(r.must_failures) for r in runs),
         "unnecessary_questions": asked,
@@ -1952,6 +1957,7 @@ def run_scenario(
         zero_dishes_shown=bool(zero_dishes),
         wish_unmet_missed=scenario.expect_wish_unmet is True and not facts.wish_unmet_said,
         fallbacks=fallback_count(r.events for r in runs),
+        fallback_calls=fallback_call_count(rows),
         earlier_revise_calls=earlier_revise_calls,
         must_failures=must,
         change_allowed=change_allowed(scenario),
@@ -1959,6 +1965,11 @@ def run_scenario(
         people_turn=turn == "revision" and diner_change is not None,
         **counts,
     )
+
+
+def fallback_call_count(rows: Any) -> int:
+    """How many of the recorded model calls went to the fallback model. Pure."""
+    return sum(bool(row.fallback_used) for row in rows)
 
 
 def _run_row(run: PlanningRun | None) -> dict[str, Any] | None:
@@ -2093,6 +2104,8 @@ def print_outcome(outcome: RunOutcome) -> None:
                 else ""
             )
         )
+    if outcome.fallback_calls:
+        print(f"  model calls on the fallback model: {outcome.fallback_calls}")
     if outcome.fallbacks:
         print(f"  planner gave no answer, code picked the dishes: {outcome.fallbacks} attempts")
     if outcome.unnecessary_question:
@@ -2155,6 +2168,7 @@ def print_summary(outcomes: list[RunOutcome]) -> None:
         f"  planner fallbacks:       {s['fallbacks']} attempts in "
         f"{s['fallback_scenarios']} scenarios"
     )
+    print(f"  model calls on the fallback model: {s['fallback_calls']}")
     # Plan 3b-2 spec 6: the two layers, and the change path's calls.
     print(
         f"  must-never-be-wrong:     {s['must_violations']} violations in "
@@ -2378,7 +2392,8 @@ METRICS_BASIS = (
     "dishes; target 0), wish_unmet_not_said (expect_wish_unmet true but no code-written "
     "sign; target 0), buttons (as expected after a next-action button, deferred left "
     "out), fallbacks (attempts whose dishes code picked because the planner gave no "
-    "answer) and fallback_scenarios. Plan 3b-2: a revision is a turn of the change path "
+    "answer), fallback_scenarios and fallback_calls (model calls that went to the fallback "
+    "model, `fallback_used`; also per scenario). Plan 3b-2: a revision is a turn of the change path "
     "(reader, frame, picker; its run records `revision`), and its pass rate is the share "
     "that made a new version. two_layers: must_violations (what must never be wrong, over "
     "every scenario, deferred included; target 0) and must_violation_scenarios; "
@@ -2510,6 +2525,7 @@ def group_metrics(
             "buttons": s["buttons"],
             "fallbacks": s["fallbacks"],
             "fallback_scenarios": s["fallback_scenarios"],
+            "fallback_calls": s["fallback_calls"],
         },
         "notes": {
             "checked": len(checked),

@@ -19,7 +19,7 @@ Every item starts with its status. The statuses were checked against the code an
 
 A new item gets a status when it is added. When an item is done, change its status, add a status line, and move it under its section's "Closed items".
 
-Counts per section (2026-11-30; the earlier sections were counted 2026-11-24):
+Counts per section (2026-12-01; the earlier sections were counted 2026-11-24):
 
 | Section | Open | Note | Watch | Closed |
 |---|---|---|---|---|
@@ -40,8 +40,9 @@ Counts per section (2026-11-30; the earlier sections were counted 2026-11-24):
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
 | Deferred from Phase 1 plan 3b-2 (two) | 9 | 4 | 3 | 6 |
 | Deferred from Phase 1 plan 3c | 22 | 5 | 0 | 3 |
-| Deferred from Phase 1 plan 3b-3a | 7 | 2 | 0 | 0 |
-| **Total** | **181** | **31** | **4** | **93** |
+| Deferred from Phase 1 plan 3b-3a | 6 | 2 | 0 | 1 |
+| Deferred from Phase 1 plan 3b-3b | 1 | 0 | 0 | 0 |
+| **Total** | **181** | **31** | **4** | **94** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -821,8 +822,21 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 - `Open` **A second button after a plan-anew button relies on the constraints for categories (Task 3 fix round 1) (→ code health, any step).** A button that plans anew takes the meal-avoid categories its card's request carries; a further button on the resulting card finds them only in the stored constraints. The chain is untested.
 - `Open` **Typed saving small gaps (Task 4 review) (→ code health, any step).** The `card_updated` event finds its target card by value equality, not by reply id; `turn_saved` misses a re-save of the same card; an import is out of order.
 - `Open` **Category guard small gaps (category guard review) (→ code health, any step).** `meal_rules`'s docstring does not mention that a word which is one dictionary food takes no category; `_is_one_food` runs twice per word (in `with_meal_avoid` and in `meal_rules`); a personal alias equal to a group word (for example an alias "肉") makes the word one food, untested.
-- `Open` **The evaluation runner does not flag fallback calls (round 19) (→ T1.10).** When the DeepSeek balance ran out mid-round, every call went to the fallback model and the runs ended normally, so round 19 was first read as `follow_up_v13`'s results. The runner should count calls with `fallback_used` per run, print them, and mark a run with any fallback in a judged turn as not comparable.
 - `Open` **Accept plus a change that changes nothing drops the acceptance silently (final review) (→ code health, or the next reader version).** When the reader reads `change` with `also_accepts` but the plan stays as it was (the change failed or found nothing), the reply gives the usual unchanged lead and never says the plan was not saved, though the user said they take it. Intended by the plan (a test pins no sentence); one fixed line pointing at "就这个了" would close it.
 - `Open` **A category stated on a change whose plan is kept is not kept on the constraints (final review) (→ code health, any step).** The kept-plan branch (`agent/graph.py`, `plan_kept`) puts the constraints back to the plan's `meal_avoid_categories`, so a category the reader newly states for a word already in `meal_avoid` survives only in the turn's request. It rarely shows: with the same words, no dish breaks the avoidance yet.
 - `Note` **A typed save commits before the checkpoint (spec 5.4, Task 4).** `save_by_words` commits the `meal_plans` row, then returns `saved_plan_id` and `saved_plans`, which the checkpoint after the node writes. If that checkpoint write fails, the plan is saved but the thread does not know it, so a later save of the same meal adds a second row. Accepted as rare; the save button keeps its stricter order (state first, then commit, each failure rolled back).
 - `Note` **Shorter reader prompts did not hold up on deepseek-flash (rounds 19 and 20; user 2026-12-01: recorded, no plan to act yet).** `follow_up_v13` (4,661 characters, a rewrite of `follow_up_v12`'s rules) lost the people-with-a-change reading on the development and diner sets, and `follow_up_v14` (v13 plus those lines) was perfect on development (73/73) but averaged 48.67/54 on the revise regression sets, below v12's 50.0, with one must-never-be-wrong. The short form fit the development sentences and generalized less well. If the reader is shortened later, add development sentences for the forms the regression misses showed (a fresh start, a food group dropped, a named swap) before the rewrite, and judge it with a full round.
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **The evaluation runner does not flag fallback calls (round 19) (→ T1.10).** When the DeepSeek balance ran out mid-round, every call went to the fallback model and the runs ended normally, so round 19 was first read as `follow_up_v13`'s results. The runner should count calls with `fallback_used` per run, print them, and mark a run with any fallback in a judged turn as not comparable.
+  - Status (2026-12-01): plan 3b-3b Task 2: the runner counts model calls with `fallback_used` per scenario (`results.jsonl`) and per run (`fallback_calls` in `summary.json` and the printed summary). Whether a run counts is still judged by the controller from that count (plan 3b-3b Global Constraints).
+
+</details>
+
+## Deferred from Phase 1 plan 3b-3b
+
+Findings judged safe to defer during plan 3b-3b's task reviews, evaluation rounds and final review (the parse states "at least" counts, group-word categories and who an unnamed person is; `docs/superpowers/specs/2026-12-01-phase-1-plan-3b3b-parse-design.md`).
+
+- `Open` **Set-lost check and fallback count small gaps (Task 2 review) (→ code health, any step).** In `_set_lost_failures` (`evaluation/revise_eval.py`) a docstring line and a `METRICS_BASIS` line (`evaluation/planning.py`) run past the file's wrapping; `others` after the card is computed twice; the failure message for a drop with the wrong number of new unnamed rows does not say how many rows were found. `test_run_summary_counts_fallback_calls` checks `summary.json` but not the per-scenario field in `results.jsonl`.

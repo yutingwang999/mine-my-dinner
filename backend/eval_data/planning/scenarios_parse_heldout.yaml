@@ -1,0 +1,170 @@
+# Plan 3b-3b held-out set (design 2026-12-01-phase-1-plan-3b3b-parse-design.md, section 6.4):
+# the parse states "at least" counts, a group word's foods or category, and whether an
+# unnamed person already eats. The user wrote the sentences (2026-12-01); Claude added the
+# set-up and the expectations. Run with library_revise3.yaml (unchanged).
+#
+# Held-out: never used for tuning; run once per parse version (parse_v9, parse_v10).
+#
+# FRIDGE is every non-staple ingredient the library's dishes use, so a fridge-only request
+# can make any library dish and the scenario tests the reading, not the stock.
+#
+# Keys as in scenarios_diner_changes.yaml, plus expect_headcount: n - the confirmed set's
+# headcount after the judged turn (plan 3b-3b Task 2).
+role: held-out
+scenarios:
+  # ======== counts: both sides below the total ========
+  - name: five_dishes_three_meat_one_vegetable_english
+    request: 5 dish, 3 meat, 1 vegetable
+    locale: en
+    inventory: &fridge {番茄: 10, 鸡蛋: 30, 猪肉: plenty, 青椒: 10, 鸡胸肉: 10, 花生: plenty, 排骨: plenty, 姜: plenty, 牛腩: plenty, 土豆: 10, 胡萝卜: 10, 西兰花: 10, 蒜: plenty, 小白菜: plenty, 豆腐: 10, 猪肉末: plenty, 茄子: 10, 鲈鱼: 10, 葱: plenty, 冬瓜: plenty, 紫菜: plenty, 嫩豆腐: 10, 大米: plenty, 鸡腿: 10, 秘制腌料: plenty, 面条: plenty, 面粉: plenty, 干辣椒: plenty, 鸡肉: plenty, 带鱼: 10, 草鱼: 10, 花椒: plenty, 豆瓣酱: plenty, 虾: plenty, 腰果: plenty, 羊肉: plenty, 羊排: 10, 黄瓜: 10, 香菜: plenty, 菠菜: plenty, 牛奶: plenty, 黄油: plenty, 红薯: 10, 玉米: 10, 松子: plenty, 木耳: plenty, 辣椒: 10, 五花肉: plenty, 白萝卜: 10, 蘑菇: plenty, 小米: plenty, 淀粉: plenty, 面包: 10, 火腿: plenty, 生菜: plenty, 甜面酱: plenty, 丝瓜: 10, 莴笋: 10, 洋葱: 10}
+    cookware: &all_cookware [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅, 烤箱]
+    # 3 + 1 is below 5: at least 3 meat and at least 1 vegetable; the fifth dish is free.
+    expect_counts: {dishes: 5, soups: 0}
+    expect_count_range: {meat_dishes: [3, 4], vegetable_dishes: [1, 2]}
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Five dishes with at least three meat and at least one vegetable dish; no count question.
+  - name: four_dishes_two_meat_one_vegetable
+    request: 4个菜，2荤1素
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    expect_counts: {dishes: 4, soups: 0}
+    expect_count_range: {meat_dishes: [2, 3], vegetable_dishes: [1, 2]}
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Four dishes, at least two meat and at least one vegetable; no count question.
+  - name: three_dishes_at_least_one_vegetable_shopping
+    request: 可以去买，来3个菜，至少一个素的
+    locale: zh
+    inventory: {}
+    cookware: *all_cookware
+    expect_counts: {dishes: 3, soups: 0}
+    expect_count_range: {vegetable_dishes: [1, 3]}
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Three dishes with at least one vegetable dish, shopping allowed.
+  # ======== counts: one side named with a total ========
+  - name: four_dishes_one_meat
+    request: 来4个菜，一个肉的
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    # One side named alone is read as said (user, 2026-12-01): exactly one meat dish.
+    expect_counts: {dishes: 4, soups: 0}
+    expect_count_range: {meat_dishes: [1, 1], vegetable_dishes: [3, 3]}
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Four dishes, exactly one of them a meat dish.
+  # ======== one-meal avoidance: groups and foods ========
+  - name: two_quick_dishes_no_red_meat
+    request: 随便来两个菜，不要红肉的，快手一些
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    # Red meat has no dictionary entry or category of its own: the parse lists the foods it
+    # covers (spec 5.2). Judged by the usual meaning, pork, beef and lamb; chicken, fish and
+    # seafood stay allowed.
+    expect_counts: {dishes: 2, soups: 0}
+    expect_titles_none: [青椒肉丝, 红烧排骨, 土豆炖牛腩, 番茄炖牛腩, 葱爆羊肉, 孜然羊排, 鱼香肉丝, 辣椒炒肉, 家常烧肉, 蘑菇炒肉, 青笋炒肉, 清炖排骨, 冬瓜排骨汤, 火腿三明治]
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Two dishes, none with pork, beef or lamb.
+  - name: three_dishes_no_beef_or_lamb
+    request: 整3个菜，不要牛羊肉
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    # Beef and lamb only: pork and chicken dishes stay allowed, so a meat dish may appear.
+    expect_counts: {dishes: 3, soups: 0}
+    expect_titles_none: [土豆炖牛腩, 番茄炖牛腩, 葱爆羊肉, 孜然羊排]
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Three dishes, none with beef or lamb.
+  - name: fridge_only_no_fish
+    request: 用冰箱里的，不想吃鱼
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    # 鱼 is one dictionary food with children (sea bass, hairtail, grass carp): every fish
+    # dish is left out, shrimp is not fish.
+    expect_titles_none: [清蒸鲈鱼, 红烧带鱼, 水煮鱼片]
+    expect_no_question: true
+    max_model_calls: 6
+    expect: A fridge-only plan with no fish dish.
+  # ======== an unnamed person ========
+  - name: three_people_then_one_more
+    request: 今天3个人吃，整一顿饭
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    first_plan: [青椒肉丝, 清炒小白菜, 番茄蛋花汤]
+    follow_up: 再加一个人
+    # The first card: the user plus 2 unnamed people. A new person joins: 4. Three and four
+    # people have the same default composition (2 dishes and a soup), so no dish changes.
+    expect_route: revise
+    expect_follow_up_diner_card: true
+    expect_headcount: 4
+    expect_any_of:
+      - {expect_counts: {dishes: 2, soups: 1}, expect_max_changed: 0}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: One more person joins; the card shows four people and the plan keeps its dishes.
+  - name: two_people_he_dislikes_spicy
+    request: 今天2个人吃，整一顿饭
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    first_plan: [辣椒炒肉, 清炒小白菜]
+    follow_up: 他不爱吃辣的
+    # "他" is the other person already eating, never a third person. Read as his rule (the
+    # card, the rule on the unnamed person) or as a wish for this meal; either way the spicy
+    # dish goes and two people still eat.
+    expect_route: revise
+    expect_headcount: 2
+    expect_titles_none: [辣椒炒肉]
+    expect_any_of:
+      - {expect_follow_up_diner_card: true, expect_counts: {dishes: 2, soups: 0}}
+      - {expect_follow_up_diner_card: false, expect_counts: {dishes: 2, soups: 0}, expect_max_changed: 1}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: The other diner does not like spicy food; the spicy dish is replaced and the headcount stays two.
+  - name: three_people_one_allergic_to_egg
+    request: 今天3个人吃
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    first_plan: [番茄炒蛋, 青椒肉丝, 番茄蛋花汤]
+    follow_up: 有一个人鸡蛋过敏，忘了说了
+    # One of the two unnamed people already eating is allergic to egg: the rule goes on one
+    # of them, the headcount stays 3, and both egg dishes leave.
+    expect_route: revise
+    expect_follow_up_diner_card: true
+    expect_headcount: 3
+    expect_rules_applied: [{who: guest, allergen: egg}]
+    expect_titles_none: [番茄炒蛋, 番茄蛋花汤]
+    expect_titles_include: [青椒肉丝]
+    expect_any_of:
+      - {expect_counts: {dishes: 2, soups: 1}}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: One of the three is allergic to egg; the rule is on one of the unnamed people, the total stays three, and the egg dish and egg soup are replaced.
+  - name: six_people_someone_no_beef
+    request: 今晚6人聚餐，丰盛些
+    locale: zh
+    inventory: *fridge
+    cookware: *all_cookware
+    first_plan: [土豆炖牛腩, 宫保鸡丁, 蒜蓉西兰花, 冬瓜排骨汤]
+    follow_up: 有人吃不了牛肉，改一下
+    # Someone already eating cannot eat beef: a rule on one of the five unnamed people (the
+    # card), or this meal's avoidance; either way the beef dish goes and six still eat.
+    expect_route: revise
+    expect_headcount: 6
+    expect_titles_none: [土豆炖牛腩, 番茄炖牛腩]
+    expect_titles_include: [宫保鸡丁, 蒜蓉西兰花, 冬瓜排骨汤]
+    expect_any_of:
+      - {expect_follow_up_diner_card: true, expect_max_changed: 1}
+      - {expect_follow_up_diner_card: false, expect_max_changed: 1}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: One of the six cannot eat beef; the beef dish is replaced and the headcount stays six.

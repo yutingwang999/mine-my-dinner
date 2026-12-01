@@ -148,6 +148,11 @@ def check_revise_keys(scenario: Any, any_of_keys: Collection[str]) -> None:
     total = scenario.expect_stated_total
     if total is not None and (isinstance(total, bool) or not isinstance(total, int) or total < 0):
         raise bad("expect_stated_total must be a whole number of people, 0 or more")
+    headcount = scenario.expect_headcount
+    if headcount is not None and (
+        isinstance(headcount, bool) or not isinstance(headcount, int) or headcount < 0
+    ):
+        raise bad("expect_headcount must be a whole number of people, 0 or more")
     if scenario.deferred_to is not None and (
         not isinstance(scenario.deferred_to, str) or not scenario.deferred_to.strip()
     ):
@@ -562,6 +567,15 @@ def _3b1b_failures(scenario: Any, facts: TurnFacts) -> list[str]:
             failures.append(
                 f"follow-up card stated total {facts.card_stated_total}, expected {total}"
             )
+    headcount = scenario.expect_headcount
+    if headcount is not None:
+        if facts.settled_after is None:
+            failures.append(f"no confirmed set after the turn, expected headcount {headcount}")
+        elif facts.settled_after.get("headcount") != headcount:
+            failures.append(
+                f"confirmed set headcount {facts.settled_after.get('headcount')}, "
+                f"expected {headcount}"
+            )
     request = facts.request or {}
     lost = [name for name in scenario.expect_request_kept if not request.get(name)]
     if lost:
@@ -929,7 +943,8 @@ def _set_lost_failures(facts: TurnFacts) -> list[str]:
     before it (spec 5.2's invariant): every diner, every guest (by key), and every meal-only
     rule of `settled_before` is still in `settled_after`, and the unmatched people are not
     fewer nor answered otherwise, unless a stated total explains it (the card's notice, or
-    the total the message stated, `stated_headcount`). A skipped card on a people turn leaves
+    the total the message stated, `stated_headcount`). Others that went down by k are not
+    lost when exactly k new guest rows with no name took their place. A skipped card on a people turn leaves
     the set as it was."""
     before = facts.settled_before
     if not facts.follow_up_card or before is None:
@@ -948,8 +963,16 @@ def _set_lost_failures(facts: TurnFacts) -> list[str]:
     lost = []
     stated = facts.card_stated_total is not None or after.get("stated_headcount") is not None
     others_before = int(before.get("others") or 0)
+    others_after = int(after.get("others") or 0)
+    # Others moved onto unnamed guest rows are not lost: the drop must equal the number of
+    # new guest keys (absent before) with no name.
+    moved = sum(
+        1
+        for key, name in (after.get("guest_names") or {}).items()
+        if name is None and key not in (before.get("guest_names") or {})
+    )
     if others_before and not stated and (
-        int(after.get("others") or 0) < others_before
+        (others_after < others_before and moved != others_before - others_after)
         or after.get("others_answer") != before.get("others_answer")
     ):
         lost.append(

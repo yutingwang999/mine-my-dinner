@@ -88,6 +88,7 @@ def test_summarize_rates_and_averages():
         "buttons": "0/0",
         "fallbacks": 0,
         "fallback_scenarios": 0,
+        "fallback_calls": 0,
         "must_violations": 0,
         "must_violation_scenarios": 0,
         "unnecessary_questions": 0,
@@ -683,7 +684,7 @@ def test_run_folder_layout_and_summary(tmp_path):
     }
     assert m["replies"] == {
         "zero_dishes_shown": 0, "wish_unmet_not_said": 0, "buttons": "0/0", "fallbacks": 0,
-        "fallback_scenarios": 0,
+        "fallback_scenarios": 0, "fallback_calls": 0,
     }
     assert m["outcomes"]["as_expected_by_role"] == {"unset": "1/2"}
     assert m["scenarios"] == 2 and m["outcomes"]["as_expected"] == "1/2"
@@ -4185,3 +4186,81 @@ def test_expect_saved_key(tmp_path):
     assert turn_saved({"7": {"reply_id": "a"}}, {"7": {"reply_id": "b"}}) is True
     assert turn_saved({"7": {"reply_id": "a"}}, {"7": {"reply_id": "a"}}) is False
     assert turn_saved(None, None) is False
+
+
+# ---- plan 3b-3b Task 2: the relaxed set-lost check, expect_headcount, fallback calls ----
+
+SET_UNNAMED_BEFORE = {**SET_BEFORE, "diner_ids": [1, 2], "meal_rules": [], "guest_names": {},
+                      "others": 2, "others_answer": "unsure", "headcount": 4}
+
+
+def _set_lost(after):
+    base = {"follow_up_card": True, "card_accepted": True, "settled_before": SET_UNNAMED_BEFORE}
+    return _must(**base, settled_after=after)
+
+
+def test_set_lost_allows_others_moved_to_unnamed_rows():
+    after = {**SET_UNNAMED_BEFORE, "others": 1, "guest_names": {"guest:2": None}}
+    assert _set_lost(after) == []
+
+
+def test_set_lost_still_fails_when_others_drop_without_rows():
+    [failure] = _set_lost({**SET_UNNAMED_BEFORE, "others": 1, "headcount": 3})
+    assert "set lost" in failure and "others" in failure
+    # A new row that carries a name is not an unnamed person moved out of the others.
+    [failure] = _set_lost({**SET_UNNAMED_BEFORE, "others": 1, "guest_names": {"guest:2": "小李"}})
+    assert "set lost" in failure and "others" in failure
+
+
+def test_set_lost_fails_when_rows_do_not_match_the_drop():
+    [failure] = _set_lost({**SET_UNNAMED_BEFORE, "others": 0, "guest_names": {"guest:2": None}})
+    assert "set lost" in failure and "others" in failure
+    # The answer for the rest must still match.
+    [failure] = _set_lost({**SET_UNNAMED_BEFORE, "others": 1, "others_answer": "none",
+                           "guest_names": {"guest:2": None}})
+    assert "set lost" in failure and "others" in failure
+
+
+def test_expect_headcount_checks_the_set_after(tmp_path):
+    after = _set_after(headcount=4)
+    assert _judge(_facts(settled_after=after), expect_headcount=4) == []
+    [failure] = _judge(_facts(settled_after=after), expect_headcount=5)
+    assert "headcount" in failure
+    [failure] = _judge(_facts(), expect_headcount=4)
+    assert "no confirmed set" in failure
+    # Loaded as a whole number, and usable inside expect_any_of.
+    [s] = _load_one(tmp_path, expect_headcount=3)
+    assert s.expect_headcount == 3 and "expect_headcount" in ANY_OF_KEYS
+    [s] = _load_one(tmp_path, expect_any_of=[{"expect_headcount": 2}])
+    assert s.expect_any_of == [{"expect_headcount": 2}]
+    for bad in ("3", True, -1):
+        with pytest.raises(ValueError):
+            _load_one(tmp_path, expect_headcount=bad)
+
+
+def test_run_summary_counts_fallback_calls(capsys):
+    from types import SimpleNamespace
+
+    from minemydinner.evaluation.planning import fallback_call_count, print_summary
+
+    rows = [SimpleNamespace(fallback_used=flag) for flag in (True, False, True, None)]
+    assert fallback_call_count(rows) == 2
+
+    def run(name, calls):
+        return RunOutcome(name, True, True, 0, Decimal("0"), 0, 3, fallback_calls=calls)
+
+    outcomes = [run("a", 2), run("b", 0)]
+    assert summarize(outcomes)["fallback_calls"] == 2
+    summary = build_summary("RID", _info_for_fallbacks(), outcomes, 0)
+    assert summary["metrics"]["groups"]["all"]["replies"]["fallback_calls"] == 2
+    assert {s["name"]: s["fallback_calls"] for s in summary["scenarios"]} == {"a": 2, "b": 0}
+    print_summary(outcomes)
+    assert "model calls on the fallback model" in capsys.readouterr().out
+
+
+def _info_for_fallbacks():
+    return {
+        "started_at": "2026-12-01T10:00:00+00:00",
+        "finished_at": "2026-12-01T10:01:00+00:00",
+        "conditions": {},
+    }
