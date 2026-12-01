@@ -3,7 +3,6 @@ dependencies and returns a JSON-serialisable dict: diner codes only, no person n
 no recipe source text. The hard exclusions are enforced in code; these descriptions only
 tell the model what code already does."""
 
-import hashlib
 import json
 import logging
 from collections.abc import Callable, Sequence
@@ -22,6 +21,7 @@ from minemydinner.constants import CATEGORIES, DISH_TYPES, STOCK_LEVELS
 from minemydinner.llm.client import LLMClient
 from minemydinner.models import Recipe
 from minemydinner.planning.context import MealConstraints, load_planning_context
+from minemydinner.planning.fingerprint import spec_fingerprint
 from minemydinner.planning.inventory import (
     InventoryChange,
     inventory_snapshot,
@@ -450,10 +450,9 @@ PLANNER_TOOLS: list[BaseTool] = [
 INVENTORY_TOOLS: list[BaseTool] = [update_inventory_tool]
 
 
-def tools_version(tools: list[BaseTool], extra_schemas: Sequence[type[BaseModel]] = ()) -> str:
-    """The first 12 hex characters of SHA-256 over each tool's name, description, and
-    model-facing argument schema, plus any extra model-facing schemas such as the planner's
-    final-answer schema, so a changed tool or schema changes the version."""
+def tools_spec(tools: list[BaseTool], extra_schemas: Sequence[type[BaseModel]] = ()) -> list[Any]:
+    """What tools_version hashes: each tool's name, description and model-facing argument
+    schema, then each extra schema."""
     spec: list[Any] = [
         {
             "name": item.name,
@@ -465,6 +464,11 @@ def tools_version(tools: list[BaseTool], extra_schemas: Sequence[type[BaseModel]
     spec += [
         {"schema": schema.__name__, "json": schema.model_json_schema()} for schema in extra_schemas
     ]
-    canonical = json.dumps(spec, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+    return spec
 
+
+def tools_version(tools: list[BaseTool], extra_schemas: Sequence[type[BaseModel]] = ()) -> str:
+    """The first 12 hex characters of SHA-256 over each tool's name, description, and
+    model-facing argument schema, plus any extra model-facing schemas such as the planner's
+    final-answer schema, so a changed tool or schema changes the version."""
+    return spec_fingerprint(tools_spec(tools, extra_schemas))

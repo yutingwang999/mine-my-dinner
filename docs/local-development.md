@@ -169,9 +169,13 @@ The script refuses to start when the working tree has uncommitted changes (run f
 
 Each run writes a folder `backend/eval_data/planning/runs/<run id>/`, where the run id is `<UTC time>-<scenario set>-<shortlist|no-shortlist>-<vectors|no-vectors>` (with `-<model>` added when `--planning-model` is given):
 
-- `summary.json` (committed): conditions (commit, data file hashes, the prompt version label, the version of each prompt and the SHA-256 of each prompt file in use, each prompt's length in characters as `load_prompt` reads it (`prompt_lengths`), the tool version, models and prices, settings; see `docs/prompt-versions.md`), metrics by area, and each scenario's metrics. It holds no model text.
-- `prompts/` and `tools.json` (committed): only the prompt files in use, under their versioned names, and the model-facing tool definitions the run used.
+- `summary.json` (committed): conditions (commit, data file hashes, the prompt version label, the version of each prompt and the SHA-256 of each prompt file in use, each prompt's length in characters as `load_prompt` reads it (`prompt_lengths`), the tool version, `schema_versions`, models and prices, settings; see `docs/prompt-versions.md`), metrics by area, and each scenario's metrics. It holds no model text. `conditions.schema_versions` has one fingerprint per model surface: `planner` and `pick` (the tools versions, also kept as `tools_version` and `pick_tools_version`), `route`, `parse` and `follow_up` (the structured-call schemas).
 - `results.jsonl` (git-ignored): each scenario's full planning record and model calls, including model output. The record's events include the route and parse model calls (`step` is `route`, `parse` or `planner`) as well as the planner's; a "plan again" turn reuses the previous parsed request and has a `parse_reused` event in their place; the metrics in `summary.json` count `llm_calls` rows and are not affected by these events. `planning_runs` lists every planning run on the scenario's thread in order (two for a `follow_up` scenario); `planning_run` is the last one. Keep a private copy outside Git if the run matters.
+
+A run folder holds no copy of the prompts or the tool and answer schemas. To see what a run used:
+
+- A prompt: `conditions.prompt_versions` names each version; the text is in `backend/minemydinner/agent/prompts/` (used versions are frozen). `conditions.prompt_files` has the SHA-256 of each file, and `git_commit` the commit.
+- A schema or tool set: `conditions.schema_versions.<surface>` is the fingerprint, and the file `backend/eval_data/planning/schemas/<surface>_<fingerprint>.json` (committed) holds exactly the content it is computed from. A run writes the file only when it does not exist yet. Hashing a file's content again gives the fingerprint in its name. Older summaries carry only `tools_version` and `pick_tools_version`: look up `planner_<tools_version>.json` and `pick_<pick_tools_version>.json`. The `revise_*` files archive the retired revise step's answer schema; their names are the old versions, which were hashed over more than the file holds.
 
 How to read the metrics in `summary.json`:
 

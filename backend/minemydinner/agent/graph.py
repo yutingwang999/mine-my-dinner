@@ -188,6 +188,7 @@ from minemydinner.models import Diner, Recipe
 from minemydinner.planning.composition import composition_gap, count_categories, side_ranges
 from minemydinner.planning.context import MEAL_KEY, diner_codes, load_planning_context
 from minemydinner.planning.feasibility import Shortfall, check_feasibility, needed_dish_types
+from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.inventory import meal_preferences
 from minemydinner.planning.search import ExcludedRecipe, unknown_allergen_exclusions
 from minemydinner.planning.shortlist import (
@@ -264,6 +265,9 @@ IntentName = Literal["plan", "revise", "unsure", "other"]
 
 class Intent(BaseModel):
     intent: IntentName
+
+
+ROUTE_SCHEMA_VERSION = schema_version(Intent)
 
 
 _PLAN_LINE_CATEGORIES = (

@@ -12,6 +12,7 @@ from minemydinner.constants import ALLERGENS
 from minemydinner.models import AppPreference
 from minemydinner.planning.composition import Bound, ranges_for
 from minemydinner.planning.context import MealConstraints
+from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.validate import MAX_TOTAL_COUNT, PlanSpec
 
 # One version per prompt in use, so route, parse, planner, the follow-up reader and the dish
@@ -274,6 +275,9 @@ class ParsedRequest(BaseModel):
             "null when none. Taste preferences go to query, never to avoid."
         ),
     )
+
+
+PARSE_SCHEMA_VERSION = schema_version(ParsedRequest)
 
 
 def default_composition(headcount: int) -> tuple[int, int]:

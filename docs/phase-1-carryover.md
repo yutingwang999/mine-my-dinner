@@ -38,11 +38,11 @@ Counts per section (2026-12-01; the earlier sections were counted 2026-11-24):
 | Deferred from Phase 1 plan 3b-1b | 11 | 0 | 0 | 15 |
 | Deferred from Phase 1 plan 3b-2 (one) | 13 | 1 | 0 | 13 |
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
-| Deferred from Phase 1 plan 3b-2 (two) | 9 | 4 | 3 | 6 |
+| Deferred from Phase 1 plan 3b-2 (two) | 8 | 4 | 3 | 7 |
 | Deferred from Phase 1 plan 3c | 22 | 5 | 0 | 3 |
 | Deferred from Phase 1 plan 3b-3a | 6 | 2 | 0 | 1 |
-| Deferred from Phase 1 plan 3b-3b | 1 | 0 | 0 | 0 |
-| **Total** | **181** | **31** | **4** | **94** |
+| Deferred from Phase 1 plan 3b-3b | 2 | 0 | 0 | 0 |
+| **Total** | **181** | **31** | **4** | **95** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -727,7 +727,6 @@ Findings judged safe to defer during plan 3b-2 (two)'s task reviews, development
   - Status (2026-11-30): plan 3b-3a moved two of the four places to the reader. The reader states each meal-avoid group word's category (`avoid_groups`), and the change path no longer falls back to `MEAL_GROUP_WORDS` (Task 8); the new-plan path keeps the map until plan 3b-3b (the parse). A raised total with no stated split gives untyped slots, so no side is chosen by code (`frame.py`, Task 3). `apply_defaults` and `build_follow_up_card` remain (→ plan 3b-3b and later).
 - `Open` **The count-not-met reply always blames locked dishes (`locked_count_kept`) (Task 5 and Task 6 reviews; audit after round 14) (→ code health, any step).** On a people turn whose result still holds more dishes than the new headcount's counts, the reply adds the fixed sentence `locked_count_kept` (`agent/change_text.py`): the dishes that would go were added or kept by hand. The task reviews judged the wrong case narrow, because `remove_count` takes replace slots first; the audit after round 14 widened it: the reply must state the real cause of a missed count, not only locked dishes. Since the final-review fix wave the who-eats sentence states the counts the result reached (`who_eats_sentence`), so only this extra sentence can still name the wrong cause. (Merged: the Task 5/6 item and the audit item were listed separately.)
 - `Open` **The parse may read a first message that states sides, a staple and a soup with no total as contradictory counts and ask (round 14, `split_no_longer_fixed`) (→ a later parse version, if it recurs).** The held-out set now answers that first-turn question, so the scenario no longer stops there; the parse itself is unchanged.
-- `Open` **Record the reader's schema identity in the evaluation summary (Task 8 review) (→ T1.10).** The reader's schema changed in `follow_up_v5` (an enum `dish_type`, `any_mix`, `no_longer_must_use`) and its descriptions again in `follow_up_v7`. A `READER_TOOLS_VERSION` recorded in the evaluation summary would tell runs of different schemas apart, as `PICK_TOOLS_VERSION` does for the picker.
 - `Open` **The `relax_split` button with no dish change keeps the split (development fix 1) (→ code health, any step).** The typed any-mix on a kept plan now makes a new version without the split, but the button on a plan that needs no dish change still keeps the split. This is rare, and the button and the typed any-mix otherwise share `any_mix_request`.
 - `Open` **A card shown on a plan-again or button turn stores `stated_headcount` None, so the next plan-again asks the card again (final-review fix wave; parked) (→ next plan).**
   - Why it happens: `_fresh_turn` now resets `parsed_headcount`, so a turn with no parse passes `stated=None` to `apply_answer`. That turn is one that shows the diner card because a settled friend was deleted.
@@ -747,7 +746,10 @@ Findings judged safe to defer during plan 3b-2 (two)'s task reviews, development
 - `Watch` **With the shipped `follow_up_v7`, a meal-avoid withdrawal may be read as ambiguous (`follow_up_v7` review; whole-branch review) (→ the next reader version and its evaluation rounds).** Taking an avoidance back ("香菜其实放点也行") names a food the plan lacks, since the avoidance kept it out. `follow_up_v7`'s keep-the-words line sets `ambiguous` for words that change a food the plan lacks and exempts only an avoidance, a rule or a wish for something the plan lacks, not a withdrawal, although its example reads the withdrawal as a plain `meal_avoid` change. A withdrawal read as ambiguous adds a reading sentence to the reply. Watched in the next reader evaluation.
 
 <details>
-<summary>Closed items (6)</summary>
+<summary>Closed items (7)</summary>
+
+- `Done` **Record the reader's schema identity in the evaluation summary (Task 8 review) (→ T1.10).** The reader's schema changed in `follow_up_v5` (an enum `dish_type`, `any_mix`, `no_longer_must_use`) and its descriptions again in `follow_up_v7`. A `READER_TOOLS_VERSION` recorded in the evaluation summary would tell runs of different schemas apart, as `PICK_TOOLS_VERSION` does for the picker.
+  - Status (2026-12-01): plan 3b-3b Task 2b (user-approved addition): `summary.json` records `conditions.schema_versions` (planner, pick, route, parse, follow_up), each a fingerprint of what the model is sent, and each version's full definition is kept once in `backend/eval_data/planning/schemas/<surface>_<fingerprint>.json`. Run folders no longer copy `prompts/` or `tools.json`.
 
 - `Done` **`parsed_headcount` is stale on a button or plan-again card (Task 6 review) (→ code health, any step).** `parsed_headcount` was set by every parse and kept across turns, so a turn with no parse (a button, or "plan again") carried an older message's number. A button turn that shows the card (a settled friend deleted since) did read it: the follow-up card's total started from that number.
   - Status (2026-11-29): whole-branch review fix: `_fresh_turn` resets it to None on every new message, so a turn with no parse starts the card from the set's headcount (`test_graph_button_card_does_not_use_an_earlier_stated_headcount`).
@@ -840,3 +842,4 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 Findings judged safe to defer during plan 3b-3b's task reviews, evaluation rounds and final review (the parse states "at least" counts, group-word categories and who an unnamed person is; `docs/superpowers/specs/2026-12-01-phase-1-plan-3b3b-parse-design.md`).
 
 - `Open` **Set-lost check and fallback count small gaps (Task 2 review) (→ code health, any step).** In `_set_lost_failures` (`evaluation/revise_eval.py`) a docstring line and a `METRICS_BASIS` line (`evaluation/planning.py`) run past the file's wrapping; `others` after the card is computed twice; the failure message for a drop with the wrong number of new unnamed rows does not say how many rows were found. `test_run_summary_counts_fallback_calls` checks `summary.json` but not the per-scenario field in `results.jsonl`.
+- `Open` **Schema archive small gaps (Task 2b review) (→ code health, any step).** No test pins the order of the reader schema's `DishType` literal, which an import-order change once altered during Task 2b (only the leaf module `planning/fingerprint.py` and its docstring guard it); `document_fingerprint` (`evaluation/planning.py`) rebuilds the planner and picker spec by hand instead of reusing `tools_spec` (`planning/tools.py`), so the two must stay in step (the archive test would catch drift); the four `revise_*` archive files from old runs do not reproduce their names' fingerprints (the old revise hash covered more than the old `tools.json` held), which `docs/local-development.md` states.

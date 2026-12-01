@@ -13,6 +13,7 @@ from minemydinner.agent.actions import relax_split
 from minemydinner.agent.change_rules import COUNT_GROUP, fold, unset
 from minemydinner.agent.labels import SELF_LABEL, LabelTable
 from minemydinner.constants import CATEGORIES
+from minemydinner.planning.fingerprint import schema_version
 
 # The dish types an add may name: the keys of `CATEGORY_OF_DISH_TYPE` (plan 3b-2 (two) spec
 # 5.7 (3)); the schema carries them to the model as an enum.
@@ -206,6 +207,9 @@ class FollowUpReading(BaseModel):
         default_factory=ReadConditions,
         description="Changes to mode, time limit and named ingredients that the message states.",
     )
+
+
+READER_SCHEMA_VERSION = schema_version(FollowUpReading)
 
 
 def stated_avoid_categories(reading: FollowUpReading) -> dict[str, str]:

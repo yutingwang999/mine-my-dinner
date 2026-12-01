@@ -651,9 +651,7 @@ def _write(tmp_path, embeddings=0):
 def test_run_folder_layout_and_summary(tmp_path):
     folder, data = _write(tmp_path, embeddings=3)
     assert folder == tmp_path / "runs" / "RID"
-    assert {p.name for p in folder.iterdir()} == {
-        "summary.json", "results.jsonl", "tools.json", "prompts"
-    }
+    assert {p.name for p in folder.iterdir()} == {"summary.json", "results.jsonl"}
     assert set(data) == {
         "run_id", "started_at", "finished_at", "conditions", "timing", "metrics", "scenarios"
     }
@@ -661,7 +659,7 @@ def test_run_folder_layout_and_summary(tmp_path):
     assert set(cond) == {
         "git_commit", "scenarios_file", "library_file", "prompt_version", "prompt_versions",
         "prompt_files", "tools_version", "flags", "constants", "models", "planning_model",
-        "pick_tools_version", "prompt_lengths",
+        "pick_tools_version", "prompt_lengths", "schema_versions",
     }
     assert cond["git_commit"] == "abc123" and len(cond["scenarios_file"]["sha256"]) == 64
     assert cond["flags"] == {"no_shortlist": True, "with_embeddings": True}
@@ -732,33 +730,98 @@ def test_summary_holds_no_model_text_but_results_do(tmp_path):
         assert TEST_URL not in text and "postgresql" not in text and "api_key" not in text.lower()
 
 
-def test_tools_and_prompts_are_saved(tmp_path):
+def test_prompts_are_recorded_by_hash(tmp_path):
     import hashlib
-    import json
 
-    from minemydinner.agent.planner import PlanProposal
     from minemydinner.agent.request import PROMPT_VERSION, PROMPT_VERSIONS, prompt_files
-    from minemydinner.planning.tools import PLANNER_TOOLS
 
-    folder, data = _write(tmp_path)
-    tools = json.loads((folder / "tools.json").read_text(encoding="utf-8"))
-    assert [t["name"] for t in tools["tools"]] == [t.name for t in PLANNER_TOOLS]
-    for saved, tool in zip(tools["tools"], PLANNER_TOOLS):
-        assert saved["description"] == tool.description
-        assert saved["args_schema"] == tool.tool_call_schema.model_json_schema()
-    assert tools["final_answer"] == {
-        "name": "PlanProposal", "schema": PlanProposal.model_json_schema()
-    }
-    copied = {p.name: p.read_bytes() for p in (folder / "prompts").iterdir()}
+    _, data = _write(tmp_path)
     in_use = {p.name: p.read_bytes() for p in prompt_files()}
-    # route, parse, planner, follow_up and pick (plan 3b-2; revise_v4 is no longer loaded).
-    assert copied == in_use and len(copied) == 5
+    assert len(in_use) == 5
     cond = data["conditions"]
     assert cond["prompt_version"] == PROMPT_VERSION
     assert cond["prompt_versions"] == PROMPT_VERSIONS
     assert cond["prompt_files"] == {
         name: hashlib.sha256(content).hexdigest() for name, content in in_use.items()
     }
+
+
+def test_run_folder_has_no_prompt_or_tool_copies(tmp_path):
+    folder, _ = _write(tmp_path)
+    assert not (folder / "prompts").exists()
+    assert not (folder / "tools.json").exists()
+
+
+SURFACES = {"planner", "pick", "route", "parse", "follow_up"}
+
+
+def test_schema_versions_recorded_in_summary(tmp_path):
+    from minemydinner.agent.planner import PICK_TOOLS_VERSION, TOOLS_VERSION
+
+    _, data = _write(tmp_path)
+    versions = data["conditions"]["schema_versions"]
+    assert set(versions) == SURFACES
+    assert versions["planner"] == TOOLS_VERSION and versions["pick"] == PICK_TOOLS_VERSION
+    assert data["conditions"]["tools_version"] == TOOLS_VERSION
+    assert data["conditions"]["pick_tools_version"] == PICK_TOOLS_VERSION
+    for value in versions.values():
+        assert len(value) == 12
+        int(value, 16)
+
+
+def test_schema_archive_written_once(tmp_path):
+    from minemydinner.evaluation.planning import write_schema_archive
+
+    archive = tmp_path / "schemas"
+    first = write_schema_archive(archive)
+    assert len(first) == 5 and {p.parent for p in first} == {archive}
+    assert {p.name.rsplit("_", 1)[0] for p in archive.iterdir()} == SURFACES
+    before = {p.name: p.read_bytes() for p in archive.iterdir()}
+    assert write_schema_archive(archive) == []
+    assert {p.name: p.read_bytes() for p in archive.iterdir()} == before
+
+
+def test_a_run_writes_the_archive_beside_the_runs_folder(tmp_path):
+    _write(tmp_path)
+    assert len(list((tmp_path / "schemas").iterdir())) == 5
+
+
+def test_archive_file_reproduces_its_fingerprint(tmp_path):
+    import json
+
+    from minemydinner.evaluation.planning import document_fingerprint, write_schema_archive
+
+    archive = tmp_path / "schemas"
+    write_schema_archive(archive)
+    seen = set()
+    for path in archive.iterdir():
+        surface, fingerprint = path.stem.rsplit("_", 1)
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert document_fingerprint(surface, document) == fingerprint, path.name
+        seen.add(surface)
+    assert seen == SURFACES
+
+
+def test_archive_names_match_the_summary(tmp_path):
+    _, data = _write(tmp_path)
+    names = {p.stem for p in (tmp_path / "schemas").iterdir()}
+    assert names == {f"{k}_{v}" for k, v in data["conditions"]["schema_versions"].items()}
+
+
+def test_parse_schema_version_changes_with_a_description():
+    import copy
+
+    from minemydinner.agent.request import PARSE_SCHEMA_VERSION, ParsedRequest
+    from minemydinner.planning.fingerprint import spec_fingerprint
+
+    schema = ParsedRequest.model_json_schema()
+    assert spec_fingerprint(schema) == PARSE_SCHEMA_VERSION
+    changed = copy.deepcopy(schema)
+    field = next(
+        v for v in changed["properties"].values() if "description" in v
+    )
+    field["description"] += " (changed)"
+    assert spec_fingerprint(changed) != PARSE_SCHEMA_VERSION
 
 
 def test_a_dirty_tree_is_refused_and_runs_are_excluded(monkeypatch):
@@ -2390,21 +2453,20 @@ def test_an_unclear_revision_is_a_question(tmp_path, eval_db):
     _assert_clean(eval_db)
 
 
-def test_the_run_folder_records_the_picker_answer_schema(tmp_path):
+def test_the_archive_records_the_picker_answer_schema(tmp_path):
     import json
 
     from minemydinner.agent.picker import PickerAnswer
-    from minemydinner.agent.planner import PICK_TOOLS_VERSION, TOOLS_VERSION
+    from minemydinner.agent.planner import PICK_TOOLS_VERSION
 
-    folder, data = _write(tmp_path)
-    tools = json.loads((folder / "tools.json").read_text(encoding="utf-8"))
-    assert tools["pick_final_answer"] == {
+    _, data = _write(tmp_path)
+    document = json.loads(
+        (tmp_path / "schemas" / f"pick_{PICK_TOOLS_VERSION}.json").read_text(encoding="utf-8")
+    )
+    assert document["pick_final_answer"] == {
         "name": "PickerAnswer", "schema": PickerAnswer.model_json_schema()
     }
-    assert tools["pick_tools"] == ["search_recipes"]
-    assert "revise_final_answer" not in tools
-    assert tools["tools_version"] == TOOLS_VERSION
-    assert tools["pick_tools_version"] == PICK_TOOLS_VERSION
+    assert [t["name"] for t in document["pick_tools"]] == ["search_recipes"]
     assert data["conditions"]["pick_tools_version"] == PICK_TOOLS_VERSION
     revisions = data["metrics"]["groups"]["all"]["revisions"]
     assert set(revisions) == {
