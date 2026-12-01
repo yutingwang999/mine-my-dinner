@@ -4306,6 +4306,32 @@ def test_set_lost_fails_when_rows_do_not_match_the_drop():
     assert "set lost" in failure and "others" in failure
 
 
+SET_NONE_ANSWER_BEFORE = {**SET_UNNAMED_BEFORE, "others": 1, "others_answer": "none",
+                          "headcount": 3}
+
+
+def test_set_lost_allows_no_answer_when_every_other_became_a_row():
+    after = {**SET_NONE_ANSWER_BEFORE, "others": 0, "others_answer": None,
+             "guest_names": {"guest:2": None}}
+    base = {"follow_up_card": True, "card_accepted": True, "settled_before": SET_NONE_ANSWER_BEFORE}
+    assert _must(**base, settled_after=after) == []
+
+
+def test_set_lost_fails_when_answer_changes_while_others_remain():
+    before = {**SET_UNNAMED_BEFORE, "others": 2, "others_answer": "none"}
+    after = {**before, "others": 1, "others_answer": None, "guest_names": {"guest:2": None}}
+    [failure] = _must(follow_up_card=True, card_accepted=True, settled_before=before,
+                      settled_after=after)
+    assert "set lost" in failure and "others" in failure
+
+
+def test_set_lost_fails_when_answer_vanishes_without_rows():
+    after = {**SET_NONE_ANSWER_BEFORE, "others": 0, "others_answer": None}
+    [failure] = _must(follow_up_card=True, card_accepted=True,
+                      settled_before=SET_NONE_ANSWER_BEFORE, settled_after=after)
+    assert "set lost" in failure and "others" in failure
+
+
 def test_expect_headcount_checks_the_set_after(tmp_path):
     after = _set_after(headcount=4)
     assert _judge(_facts(settled_after=after), expect_headcount=4) == []

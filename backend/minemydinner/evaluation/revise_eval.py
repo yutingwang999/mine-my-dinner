@@ -971,9 +971,15 @@ def _set_lost_failures(facts: TurnFacts) -> list[str]:
         for key, name in (after.get("guest_names") or {}).items()
         if name is None and key not in (before.get("guest_names") or {})
     )
+    all_moved = others_after == 0 and others_before > 0 and moved == others_before
+    # With every other person moved onto a row there is no one left for the answer to
+    # describe, so an answer of None is not a change.
+    answer_changed = after.get("others_answer") != before.get("others_answer") and not (
+        all_moved and after.get("others_answer") is None
+    )
     if others_before and not stated and (
         (others_after < others_before and moved != others_before - others_after)
-        or after.get("others_answer") != before.get("others_answer")
+        or answer_changed
     ):
         lost.append(
             f"others {others_before} ({before.get('others_answer')}) -> "
