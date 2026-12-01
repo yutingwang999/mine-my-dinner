@@ -1990,6 +1990,22 @@ def test_any_of_passes_when_one_entry_is_met():
                   expect_any_of=[{"expect_plan": True}]) != []
 
 
+def test_any_of_unchanged_entry_passes_with_unpassed_card():
+    entries = [{"expect_unchanged": True}, {"expect_question": True, "expect_unchanged": True}]
+    assert _judge(_facts(after=(1, 2, 3)), passed=False, expect_any_of=entries) == []
+
+
+def test_any_of_entry_with_expect_plan_checks_it():
+    entries = [{"expect_plan": True, "expect_removed": ["红烧茄子"]}]
+    failures = _judge(_facts(), passed=False, expect_any_of=entries)
+    assert len(failures) == 1 and "expect_any_of" in failures[0] and "passed" in failures[0]
+
+
+def test_top_level_expect_plan_still_applies_without_any_of():
+    failures = _judge(_facts(), passed=False)
+    assert failures == ["plan passed=False, expected True"]
+
+
 def test_a_locked_dish_gone_counts_unless_expected_removed():
     # Plan 3b-2 Task 10: a must-never-be-wrong check, run apart from the scenario's keys.
     facts = _facts(locked_before=frozenset({2, 3}))
@@ -4133,3 +4149,39 @@ def test_a_skip_with_no_confirmed_set_before_compares_with_none(monkeypatch, eva
         planning_module.clear_app_tables(eval_db)
     assert outcome.people_turn
     assert not any("skipped" in f for f in outcome.must_failures), outcome.must_failures
+
+
+def test_route_of_reading_follows_the_graphs_reading_intents():
+    """Plan 3b-3a Task 3 fix round 1: the evaluation's route of a reading kind is the graph's
+    own, so a new kind (accept) cannot drift between them."""
+    from minemydinner.agent.graph import READING_INTENTS
+    from minemydinner.evaluation.revise_eval import ROUTE_OF_READING
+
+    assert ROUTE_OF_READING == READING_INTENTS
+    assert ROUTE_OF_READING["accept"] == "other"
+
+
+def test_expect_saved_key(tmp_path):
+    """Plan 3b-3a Task 4: expect_saved judges whether the judged turn saved a plan."""
+    from minemydinner.evaluation.revise_eval import turn_saved
+
+    [s] = _load_one(tmp_path, follow_up="就这个了", expect_saved=True)
+    assert s.expect_saved is True
+    with pytest.raises(ValueError):
+        _load_one(tmp_path, follow_up="x", expect_saved="yes")
+    # It judges a follow-up turn, so it needs one.
+    with pytest.raises(ValueError):
+        _load_one(tmp_path, expect_saved=True)
+    assert _judge(_facts(saved=True), expect_saved=True) == []
+    assert _judge(_facts(saved=False), expect_saved=False) == []
+    [failure] = _judge(_facts(saved=False), expect_saved=True)
+    assert "saved" in failure
+    assert _judge(_facts(saved=True), expect_saved=False)
+    # An expect_any_of entry may hold it.
+    assert _judge(_facts(saved=True), expect_any_of=[{"expect_saved": True}]) == []
+    # The turn saved when the thread's saved plans changed: a new row, or the same row
+    # saved again from another card.
+    assert turn_saved(None, {"7": {"reply_id": "a"}}) is True
+    assert turn_saved({"7": {"reply_id": "a"}}, {"7": {"reply_id": "b"}}) is True
+    assert turn_saved({"7": {"reply_id": "a"}}, {"7": {"reply_id": "a"}}) is False
+    assert turn_saved(None, None) is False

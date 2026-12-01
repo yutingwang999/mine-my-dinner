@@ -6,7 +6,7 @@ This document follows one user message through the planning conversation: which 
 
 ## How to read this document
 
-The document describes the code **as of Phase 1 plan 3b-2 (two)** (diner changes), including its final review fixes. Prompt versions: `route_v6`, `parse_v8`, `planner_v5`, `follow_up_v7`, `pick_v6` (`PROMPT_VERSIONS` in `backend/minemydinner/agent/request.py`).
+The document describes the code **as of Phase 1 plan 3b-3a** (the reader: its rule table, avoid categories, typed saving). Prompt versions: `route_v6`, `parse_v8`, `planner_v5`, `follow_up_v12`, `pick_v6` (`PROMPT_VERSIONS` in `backend/minemydinner/agent/request.py`).
 
 Three labels separate what the code does now from what it did before:
 
@@ -31,13 +31,14 @@ In the diagrams, boxes are LangGraph nodes (code names in brackets), diamonds ar
 ```mermaid
 flowchart TD
     S([The user sends a message]) --> RF{"_reads_follow_up:<br/>the current plan has dishes,<br/>and the message is not the fixed<br/>plan-again or button text?"}
-    RF -->|"yes"| RD["Reader read_follow_up<br/>(model call 1: follow_up_v7,<br/>answers FollowUpReading;<br/>read again when a wish changes nothing)"]
+    RF -->|"yes"| RD["Reader read_follow_up<br/>(model call 1: follow_up_v12,<br/>answers FollowUpReading;<br/>read again when a wish changes nothing)"]
     RF -->|"no"| R["Route route_intent"]
 
     RD -->|"kind = change"| BC["Change branch build_change<br/>(Section 3)"]
     RD -->|"kind = new_meal<br/>(intent = plan)"| PR
     RD -->|"kind = people<br/>(intent = revise)"| PR
     RD -->|"kind = other"| O
+    RD -->|"kind = accept"| SW["save_by_words: the save button's steps<br/>(save_newest, no model call) → fixed reply"] --> E1
 
     R -->|"the message is the fixed plan-again text<br/>and the thread has a parsed request"| RP["no route, no parse<br/>intent = plan, the last parse reused"]
     R -->|"the message is a next-action button's fixed text<br/>(any mix, no time limit, ...)<br/>and the thread has a parsed request"| AB{"Is there a card to change?<br/>(_button_card: the newest card, which keeps its own request)"}
@@ -77,8 +78,8 @@ flowchart TD
 | Decision | Condition (code) | Why |
 |---|---|---|
 | Reader, not route | `_reads_follow_up`: the current plan has dishes (`_has_dishes`), the last message is a typed user message, and it is neither the plan-again text nor a button's text | Spec 5.1: a follow-up is read once, by a reader that sees the plan, the conditions, the diners' rules and the whole conversation together |
-| Read again | `reading_changes_nothing`: a `change` reading with a wish, but no `remove`, `add`, `wish_targets`, stated count or condition, and a `meal_avoid` equal to the plan's | Code checks the structure, not the words. The second reading is used whatever it says. A reading with no wish is never read again, so the which-dish question is untouched. The re-read takes one call from the picker's turn budget |
-| The reading's path | `after_reading`: `change` → `build_change`; `new_meal`, `people` → the parse; `other` → the fixed reply | `READING_INTENTS`: change and people are recorded as intent revise, new_meal as plan |
+| Read again | `reading_changes_nothing`: a `change` reading with a wish, but no `remove`, `add`, `wish_targets`, stated count or condition, and a `meal_avoid` equal to the plan's | Code checks the structure, not the words. The re-ask text is neutral (plan 3b-3a): the reading changes nothing, read the message again as it is and give the whole reading; leaving the plan, asking which dish, or stating the change are all acceptable, and it never says to remove or add a dish. The second reading is used whatever it says. A reading with no wish is never read again, so the which-dish question is untouched. The re-read takes one call from the picker's turn budget |
+| The reading's path | `after_reading`: `change` → `build_change` (with `also_accepts`, a change that made a new version ends its reply with the fixed sentence "改好了，确认没问题再点“就这个了”。" and is not saved); `new_meal`, `people` → the parse; `accept` → `save_by_words` (typed saving, below); `other` → the fixed reply | `READING_INTENTS`: change and people are recorded as intent revise, new_meal as plan, accept and other as other |
 | No route (plan again) | `_reuses_parse`: the last message is exactly the fixed plan-again text and `state.request` is set | Plan again reuses the newest parse and saves two model calls |
 | No route (next-action button) | `_is_action_message`: the last message is exactly one of the five buttons' fixed texts (`ACTION_MESSAGES`, both languages; a test keeps them equal to the frontend's) and `state.request` is set | Code knows what a button changes |
 | No parse for a button either (since 3b-1b) | `_button_card`: the newest reply's card keeps the `request` it was built from. Code changes one field (`apply_action` in `agent/actions.py`: allow shopping → shopping; fewer dishes → the total down by one, never below one; no time limit → the limit cleared; any mix → the sides cleared, the total kept (`relax_split`; a typed `any_mix` starts from the same request, `any_mix_request` in `agent/change_step.py`); named ingredients optional → `must_use` and `all_use` moved into `prefer_use`). A card with `plan_kept` (the plan stayed) or `unfinished` (the change was done only in part) goes to the change branch; any other card plans from scratch. A button pressed with no card to change gets the fixed unclear reply, with no model call | The button keeps that turn's other conditions. On a card whose plan was kept or changed in part, it keeps the hand edits and re-runs only the parts not done. The record carries `request["button"]` |
@@ -121,11 +122,11 @@ flowchart TD
 **One-meal avoidance**: words about this meal only ("今天不想吃土豆") are nobody's lasting rule and show no card.
 - First turn: the parse puts it in `meal_avoid` (`parse_v8`).
 - Follow-up: the reader gives this meal's **whole** `meal_avoid` list after the message, so "香菜其实放点也行" takes 香菜 off the list and the avoidance is withdrawn.
-- It is this meal's own rule (diner key `meal`, `with_meal_avoid`) and goes into no profile; words like "肉" and "海鲜" cover the dictionary's whole category.
+- It is this meal's own rule (diner key `meal`, `with_meal_avoid`) and goes into no profile. A word that means a whole kind of food covers the dictionary's whole category: on a follow-up the reader states the category (`avoid_groups`, plan 3b-3a; a value outside `CATEGORIES` is ignored and the word is one food, and so is a category for a word that is itself one dictionary food, such as 芹菜); on a new plan the parse's group words ("肉", "海鲜", ...) are mapped through `MEAL_GROUP_WORDS` until plan 3b-3b (a change never falls back to that map: a word with no stated or kept category is one food). The categories are kept with the words (`constraints["meal_avoid_categories"]`, on the card, and in the turn's request, so a button on a card that kept its plan, or one that plans anew, still has them): a stated category replaces the kept one, a word restated with none keeps its own, a withdrawn word loses it.
 - Taste words ("这顿不要辣的", "豆腐有点多") are a wish (`wish` / `query`), not an avoidance; a lasting rule ("我先生以后都不吃羊肉") is read as `people`.
-- Code replaces a dish that breaks the avoidance, so the reader leaves `remove` empty for the dishes it touches (`follow_up_v7`; `drop` is only for words that ask for fewer dishes).
+- Code replaces a dish that breaks the avoidance, so the reader leaves `remove` empty for the dishes it touches, even when only one dish uses the food (since `follow_up_v7`; `drop` is only for words that point at a dish and say it is not wanted).
 
-The plan card keeps `meal_avoid` for later turns.
+The plan card keeps `meal_avoid` and `meal_avoid_categories` for later turns (server only).
 
 ---
 
@@ -220,18 +221,20 @@ One user message, in up to six parts:
 
 No recipe library, no shortlist, no tools. A full example is in `docs/planner-what-each-model-sees.md`.
 
-When it is asked again, the same messages get one more user message with the problem: `Your reading says "...", but it changes no dish: say which dish goes (remove) or what is added (add) for the wish. Answer again with the whole reading.`
+When it is asked again, the same messages get one more user message with the problem: `Your reading says "...", but as given it changes nothing in the plan. Read the latest message again as it is and answer with the whole reading. Leaving the plan as it is, asking which dish is meant, or stating the change the message asks for are all acceptable.`
 
 ### The reader's answer (`FollowUpReading`)
 
 | Field | Meaning |
 |---|---|
-| `kind` | `change` (change this plan) / `new_meal` (a different meal) / `people` (a change in who eats, or a lasting rule about someone) / `other` (not about this meal's plan) |
+| `kind` | `change` (change this plan) / `new_meal` (a different meal) / `people` (a change in who eats, or a lasting rule about someone) / `accept` (clearly accepts the plan to cook, no change) / `other` (not about this meal's plan; praise alone is `other`) |
+| `also_accepts` | Only for `change`: the message also accepts the plan to cook |
 | `ambiguous` / `reading` | Whether the message is ambiguous; one sentence on how it was read, shown only when ambiguous |
 | `remove` | Dishes to remove: each an id, a `mode` (`drop`: just not wanted, the plan gets smaller; `replace`: another dish in its place), the `quote` of the user's words that point at it, and for a replace the dish the user named, `with_name`; `for_wish` when it is replaced only to meet the wish |
 | `add` | Dishes to add: a dish type (one of the six types, or null: any type) and a count, or a dish the user named, `name`; `for_wish` when it is added only to meet the wish |
 | `wish` / `wish_targets` | The taste wish in the user's words; `wish_targets` lists only the plan's dishes the wish is about, most touched first, and is empty when the wish only guides a dish the message removes or adds; a wish for something the plan lacks ("想吃点水产") becomes an add or a replace, never a wish alone |
 | `meal_avoid` | This meal's **whole** list of things to leave out after the message |
+| `avoid_groups` | The words of `meal_avoid` that mean a whole kind of food, each with its dictionary `category` |
 | `counts` | Only the counts the message states, absolute for the whole plan ("少一个菜" is written as the number it gives on the plan shown) |
 | `conditions` | The stated mode, time limit (or its clearing), must use, prefer use; `any_mix` (meat and vegetable dishes in any mix) and `no_longer_must_use` (must-use names taken back) |
 
@@ -247,7 +250,7 @@ In order. The last column names the **[Earlier]** after-the-fact check of the 3b
 | 2. Dishes that break the new request | A diner rule, this meal's avoidance, stock in fridge-only mode, cookware, the time limit: each becomes a replace slot with no dish type. A locked dish is replaced only for a rule or the avoidance; stock, cookware and time never move a locked dish. A dish the reading itself drops gets no slot and just goes | "A dish with a red conflict or breaking the one-meal avoidance must be replaced" |
 | 3. The wish's targets | Each of the reader's `wish_targets` becomes a replace slot for the wish, unlocked dishes only, at most half of them (rounded up, at least 1), in the reader's order; a removal the reader marked `for_wish` (a dish replaced only for the wish) counts toward that limit first and is itself never capped; a locked target, an id not in the plan and one over the limit go to `ignored`, and the locked and over-the-limit ones also to `locked_wish_targets` and `capped_wish_targets`. A wish that touches no dish and guides no new dish changes nothing, and the reply says so; when every target is locked the reply says they stay, and when some targets are over the limit it says once that a wish changes at most half of the dishes at a time and the user can ask again (it states the cap's effect, it does not judge the wish) | R4 |
 | 4. Adds | A named dish: placed when it equals a library title and is usable, recorded missing when a hard condition hides it (over the time limit, breaks a rule); any other name makes a named add slot the picker searches for, and only when it finds nothing is the dish said to be not in the library. A typed add: one add slot per dish. An add with no type ("再添两道"): one slot per dish, a meat or a vegetable dish the picker chooses (it counts toward a stated total, not toward either side; code rejects any other type) | R8 |
-| 5. Counts | No stated count: the change list sets them (a replace slot counts as its dish's type). Stated counts: only the stated fields bind; they are recorded in `count_ranges` and checked on the picker's result; above the plan code adds slots, below it drops first new dishes not yet chosen, then unlocked dishes (a "drop exactly N" choice for the picker when there are more candidates than needed) | R7, `attempt_spec` |
+| 5. Counts | No stated count: the change list sets them (a replace slot counts as its dish's type). Stated counts: only the stated fields bind; they are recorded in `count_ranges` and checked on the picker's result; above the plan code adds slots (typed only where the side ranges force it: with a total and no split, or a button that raises the total, an add either side may take is an untyped slot the picker fills, plan 3b-3a), below it drops first new dishes not yet chosen, then unlocked dishes (a "drop exactly N" choice for the picker when there are more candidates than needed) | R7, `attempt_spec` |
 | 6. A new must-use ingredient no dish uses | The picker replaces 1 of the unlocked dishes, the choice naming the ingredient; an add slot carries it instead when there is one (the first add for a stated count, else the first add) | — |
 | 7. Is any dish left | If not, it asks whether to plan a new meal, with no picker call | R9 |
 
@@ -354,7 +357,9 @@ The tools version is `PICK_TOOLS_VERSION`.
 
 ### After the plan: saving and the shopping list (since plan 3c)
 
-Saving is not a step of the graph and calls no model. The button "就这个了" on the newest card posts to an endpoint (`api/saved_plans.py`, `agent/saving.py`); typed words are not read as a save yet (plan 3b-3 will route them to the same function).
+Saving calls no model. The button "就这个了" on the newest card posts to an endpoint (`api/saved_plans.py`); a typed message the reader reads as `accept` ("就这个了", "就按这个做") saves in the graph node `save_by_words` (plan 3b-3a). Both run the same steps, `save_newest` (`agent/saving_flow.py`, with `agent/saving.py`): the check, the `meal_plans` row and the list draft.
+
+- **Typed saving.** The run already holds the thread's lock, so `save_newest` takes none (the lock is not reentrant); the endpoint takes it and checks the `reply_id` and card version before calling it, while a typed save is about the newest card by definition. A typed save of a card already saved and unchanged writes nothing (`skip_saved`, the fixed "already saved" reply), so a confirmed list stays confirmed. The node commits the rows, then returns the state update (`saved_plan_id`, `saved_plans`), which the checkpoint after the node writes; if that write fails, the plan is saved but the thread does not know it (accepted as rare; the button keeps its stricter order: state first, then commit, with a rollback either way). The reply is fixed text: saved "已保存，购物清单在方案卡下面。" / "Saved. The shopping list is under the plan card."; a conflict (open, or found by the check, which marks the newest card in place as after the button) "还有未处理的冲突，先确认保留或删除标红的菜，再保存。" / "There is an unresolved conflict: keep or remove the marked dish first, then save."; a newest card with no dishes, or none, "现在没有可以保存的方案。" / "There is no plan to save right now."; a newest card already saved and unchanged "这个方案已经保存了，购物清单在方案卡下面。" / "This plan is already saved. The shopping list is under the plan card.". The reply has no card, so the list shows under the saved card. The SSE stream sends `card_updated` (`reply_id` and the card) when the check rewrote the newest card, and `saved` (`plan_id`) when it saved; the client then reads the thread's saved state again.
 
 - **Who may act.** Every card action (the dish edits and the save) carries the `reply_id` of the card it acts on and the card's `version` the client showed (`card_version`, a hash of the dishes and overrides; the search carries only the `reply_id`). A card that is not the newest, or a version the newest card no longer is (another tab edited it under the same reply), gets 409 `stale_card`. A shopping list write carries the list's `rev` and gets 409 `stale_list` when the list changed since. One lock per thread is held by a card action and by a whole run, so a message sent while the lock is held gets the error `thread_busy`. The SSE `plan` event carries the new card's `reply_id` and `version`.
 - **Save.** The save checks the card again against today's data (`recheck`, the same check an edit runs). A new conflict blocks the save (409 `unresolved_conflicts`) and the card is written back with the dish marked red. A card that passes is not rewritten, except that a dish that left the library is dropped: the card is rewritten without it, the save goes ahead, and the 200 returns that card. Open conflicts on the card also block it.
@@ -370,7 +375,7 @@ Saving is not a step of the graph and calls no model. The button "就这个了" 
 | Path | Calls |
 |---|---|
 | A first message, a message after an early stop | route 1 + parse 1 + the planner's 1–6 per attempt (search round trips included), at most 3 attempts; a route answer other: route 1 only |
-| On a plan with dishes, read as other | reader 1 |
+| On a plan with dishes, read as other or accept | reader 1 (an accept then saves in code, no further call) |
 | On a plan with dishes, read as change | reader 1 + the picker when needed, 1–3 per attempt, at most 2 attempts, re-asks included, at most 6 picker calls a turn; when the reader is asked again, reader 2 + at most 5 picker calls. So at most 7. Usually 2 in all; 1 when no new dish and no choice of which dishes go is needed (a stated lower count with more candidates than dishes to drop calls the picker even with no new dish). Evaluation round 11: 2.1–2.3 on average, 4 at most |
 | On a plan with dishes, read as people | reader 1 (2 when asked again) + parse 1 + the picker when needed, from the same budget of 6 less the parse (and a reader re-ask). So at most 7 |
 | On a plan with dishes, read as new_meal | reader 1 (2 when asked again) + parse 1 + the planner's calls per attempt, at most 3 attempts |

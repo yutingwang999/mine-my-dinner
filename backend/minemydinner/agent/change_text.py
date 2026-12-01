@@ -674,3 +674,32 @@ def diners_unchanged_sentence(locale: str) -> str:
 
 def locked_count_kept(locale: str) -> str:
     return LOCKED_COUNT_KEPT_ZH if is_zh(locale) else LOCKED_COUNT_KEPT_EN
+
+
+# ---- typed saving (plan 3b-3a spec 5.4) ----
+
+# The reply to a message read as accepting the plan, by how the save went (`SaveOutcome`).
+TYPED_SAVE_TEXTS = {
+    "saved": ("已保存，购物清单在方案卡下面。", "Saved. The shopping list is under the plan card."),
+    "blocked": (
+        "还有未处理的冲突，先确认保留或删除标红的菜，再保存。",
+        "There is an unresolved conflict: keep or remove the marked dish first, then save.",
+    ),
+    "nothing": ("现在没有可以保存的方案。", "There is no plan to save right now."),
+    "already": (
+        "这个方案已经保存了，购物清单在方案卡下面。",
+        "This plan is already saved. The shopping list is under the plan card.",
+    ),
+}
+# A change that also accepts the plan ("就这个了，不过把汤去掉"): the change is not saved.
+ALSO_ACCEPTS_ZH = "改好了，确认没问题再点“就这个了”。"
+ALSO_ACCEPTS_EN = "Changed. Press “Use this plan” when it looks right."
+
+
+def typed_save_text(status: str, locale: str) -> str:
+    zh, en = TYPED_SAVE_TEXTS[status]
+    return zh if is_zh(locale) else en
+
+
+def also_accepts_sentence(locale: str) -> str:
+    return ALSO_ACCEPTS_ZH if is_zh(locale) else ALSO_ACCEPTS_EN

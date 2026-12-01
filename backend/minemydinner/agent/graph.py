@@ -48,6 +48,7 @@ from minemydinner.agent.change_step import (
     without_unmet_wish_picks,
 )
 from minemydinner.agent.change_text import (
+    also_accepts_sentence,
     card_search_notes,
     carried_overrides,
     change_sentences,
@@ -79,6 +80,7 @@ from minemydinner.agent.change_text import (
     wish_targets_capped,
     wish_targets_locked,
     wish_unmet_actions,
+    typed_save_text,
     wish_unmet_entries,
     without_deleted,
 )
@@ -110,6 +112,7 @@ from minemydinner.agent.labels import (
     load_label_context,
 )
 from minemydinner.agent.edits import locked_ids, revised_card
+from minemydinner.agent.saving_flow import save_newest
 from minemydinner.agent.diner_change import (
     message_sets_counts,
     moved_counts,
@@ -126,6 +129,7 @@ from minemydinner.agent.follow_up import (
     hand_edit_line,
     reader_messages,
     request_after,
+    stated_avoid_categories,
 )
 from minemydinner.agent.frame import (
     RULE_BREAKS,
@@ -141,6 +145,7 @@ from minemydinner.agent.plan_card import (
     build_dishes_card,
     card_base,
     meal_constraints,
+    parsed_avoid_categories,
     with_meal_avoid,
 )
 from minemydinner.agent.picker import (
@@ -405,8 +410,15 @@ def _reads_follow_up(state: ChatState) -> bool:
 # The intent each reading kind continues with: a change takes the change path (no parse); a
 # people message is parsed as a follow-up (the plan line, `carry_unstated`), always shows the
 # diner card (`after_parse`) and then adjusts the plan on the change path (`after_diners`); a
-# new meal plans anew.
-READING_INTENTS = {"change": "revise", "people": "revise", "new_meal": "plan", "other": "other"}
+# new meal plans anew. An accept reading (plan 3b-3a spec 5.4) saves the newest card in code
+# (`save_by_words`): no planning, so its route counts as "other".
+READING_INTENTS = {
+    "change": "revise",
+    "people": "revise",
+    "new_meal": "plan",
+    "accept": "other",
+    "other": "other",
+}
 
 # The count fields of a request, as the reader's conditions name them.
 _READER_COUNTS = (
@@ -865,7 +877,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             plan, _ = live_plan(session, state["current_plan"])
             meal_avoid = list(plan["meal_avoid"])
             avoid_ids = meal_avoid_ids(
-                session, plan, with_meal_avoid(session, constraints, meal_avoid)
+                session,
+                plan,
+                with_meal_avoid(
+                    session, constraints, meal_avoid, plan.get("meal_avoid_categories")
+                ),
             )
             _, mains = dish_facts(session, [r["id"] for r in plan["recipes"]])
             # The people's rules only: this meal's avoidance is a condition, not a diner, so
@@ -938,17 +954,41 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
 
     def after_reading(state: ChatState) -> str:
         """A change goes straight to the change path, with no parse call (spec 5.1); a people
-        message (which then shows the diner card) and a new meal take the parse; "other" gets
-        the fixed reply with the plan left as it is."""
+        message (which then shows the diner card) and a new meal take the parse; an accept
+        saves the newest card (plan 3b-3a spec 5.4); "other" gets the fixed reply with the
+        plan left as it is."""
         kind = (state.get("reading") or {}).get("kind")
         if kind == "change":
             return "build_change"
+        if kind == "accept":
+            return "save_by_words"
         return "other" if state["intent"] == "other" else "parse_request"
 
     def other(state: ChatState) -> dict:
         # The turn ends without planning, so its route or reader call is not recorded anywhere.
         return {
             "messages": [AIMessage(other_reply(state.get("locale", "en")))],
+            "model_calls": [],
+        }
+
+    def save_by_words(state: ChatState, config: RunnableConfig) -> dict:
+        """Plan 3b-3a spec 5.4: a message read as accepting the plan saves the newest card
+        with the save button's steps (`save_newest`), and no model call. The run already
+        holds the thread's lock, so the save takes none. The rows are committed here, before
+        the state update is returned; the checkpoint is written after the node (a failed
+        checkpoint write leaves a saved row the thread does not know, accepted as rare). A
+        conflict the check finds marks the newest card in place, as after the button, and
+        nothing is saved."""
+        locale = state.get("locale", "en")
+        thread_id = config["configurable"]["thread_id"]
+        with deps.session_factory() as session:
+            outcome = save_newest(session, thread_id, dict(state), locale, skip_saved=True)
+            if outcome.status == "saved":
+                session.commit()
+        # The turn ends without planning, like "other": its reader call is not recorded.
+        return {
+            **outcome.update,
+            "messages": [AIMessage(typed_save_text(outcome.status, locale))],
             "model_calls": [],
         }
 
@@ -1212,7 +1252,15 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         }
         with deps.session_factory() as session:
             # A one-meal avoidance is this meal's own rule, never a person's (spec 5.4).
-            constraints_state = with_meal_avoid(session, constraints_state, parsed.meal_avoid)
+            # Its group words keep the category MEAL_GROUP_WORDS gives them, so a later
+            # reading that states none carries it (plan 3b-3a spec 5.3).
+            categories = parsed_avoid_categories(parsed.meal_avoid)
+            if _button_turn(state):
+                # A button that plans anew keeps the categories its card's request carries.
+                categories.update(state["request"].get("meal_avoid_categories") or {})
+            constraints_state = with_meal_avoid(
+                session, constraints_state, parsed.meal_avoid, categories
+            )
         request = {
             "messages": [deps.client.prepare_text(t) for t in _current_request(state["messages"])],
             "parsed": map_strings(parsed.model_dump(), deps.client.prepare_text),
@@ -1720,7 +1768,10 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             if people is not None:
                 with deps.session_factory() as session:
                     stop["constraints"] = with_meal_avoid(
-                        session, people_set, list(plan["meal_avoid"])
+                        session,
+                        people_set,
+                        list(plan["meal_avoid"]),
+                        plan.get("meal_avoid_categories"),
                     )
                 stop["plan_request"] = {**base, "headcount": people["new_headcount"]}
             return Command(update=stop, goto="unclear")
@@ -1744,6 +1795,12 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # A kept turn's card request may hold a newer avoidance than the plan; an empty
             # list never clears it, so the plan's own stands then.
             meal_avoid = list(request.get("meal_avoid") or plan["meal_avoid"])
+            # The categories travel with the request too (a kept turn's card request may hold
+            # a newer category than the plan's).
+            avoid_categories = {
+                **(plan.get("meal_avoid_categories") or {}),
+                **(request.get("meal_avoid_categories") or {}),
+            }
             used = button_reading(
                 unfinished, request, spec, any_side=button == "relax_split"
             )
@@ -1756,13 +1813,26 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 spec = spec.model_copy(
                     update={name: list(request.get(name) or []) for name in ("must_use", "all_use")}
                 )
-            # The reading's whole list: a withdrawn avoidance is simply missing.
+            # The reading's whole list: a withdrawn avoidance is simply missing. A category the
+            # reading states replaces the plan's for that word; a word it states none for keeps
+            # the plan's (`with_meal_avoid`, plan 3b-3a spec 5.3).
             meal_avoid = list(request.get("meal_avoid") or [])
+            avoid_categories = {
+                **(plan.get("meal_avoid_categories") or {}),
+                **stated_avoid_categories(reading),
+            }
+            # Carried with the request, so a button on a card that kept its plan (the card
+            # keeps the plan's categories) still knows this turn's.
+            request["meal_avoid_categories"] = {
+                word: category
+                for word, category in avoid_categories.items()
+                if word in {name.strip() for name in meal_avoid}
+            }
             used = reading
         ids = [r["id"] for r in plan["recipes"]]
         named: dict[str, int] = {}
         with deps.session_factory() as session:
-            constraints = with_meal_avoid(session, people_set, meal_avoid)
+            constraints = with_meal_avoid(session, people_set, meal_avoid, avoid_categories)
             ctx = load_planning_context(
                 session,
                 meal_constraints(
@@ -2593,6 +2663,10 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                     partial_text(sentences, locale, lead=bool(done)),
                     unmet_wish_text,
                 ]
+                if shown is not None and shown.also_accepts:
+                    # Plan 3b-3a spec 5.4: the message also accepted the plan; the change is
+                    # not saved, and the reply says to press the save button once it fits.
+                    parts.append(also_accepts_sentence(locale))
                 note = "\n\n".join(p for p in parts if p)
                 plan_kept = False
                 update.update(plan_request=plan_request, spec=card_spec)
@@ -2624,7 +2698,10 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # it), and the spec and the meal's avoidance go back to the plan's own.
             with deps.session_factory() as session:
                 constraints = with_meal_avoid(
-                    session, state["constraints"], current.get("meal_avoid") or []
+                    session,
+                    state["constraints"],
+                    current.get("meal_avoid") or [],
+                    current.get("meal_avoid_categories"),
                 )
             update.update(
                 spec=current["spec"],
@@ -2725,6 +2802,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
     builder.add_node("route_intent", with_labels(route_intent))
     builder.add_node("read_follow_up", with_labels(read_follow_up))
     builder.add_node("other", with_labels(other))
+    builder.add_node("save_by_words", with_labels(save_by_words))
     # The parse output keeps labels as labels (friend_rules codes are resolved by code), so
     # no nickname reaches the state's request through the post-hook.
     builder.add_node("parse_request", with_labels(parse_request, restore=False))
@@ -2758,7 +2836,9 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         ["read_follow_up", "route_intent"],
     )
     builder.add_conditional_edges(
-        "read_follow_up", after_reading, ["build_change", "parse_request", "other"]
+        "read_follow_up",
+        after_reading,
+        ["build_change", "parse_request", "other", "save_by_words"],
     )
     gates = [
         "ask_style",
@@ -2784,5 +2864,6 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
     builder.add_edge("planner", "validate_plan")
     builder.add_edge("present_plan", END)
     builder.add_edge("other", END)
+    builder.add_edge("save_by_words", END)
     builder.add_edge("unclear", END)
     return builder.compile(checkpointer=checkpointer)

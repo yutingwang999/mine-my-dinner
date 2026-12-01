@@ -1837,6 +1837,27 @@ button.plan-search-close {
   display: none;
 }
 
+/* Plan card text sizes (style C, user 2026-12-01): two sizes with one rule. Dish names and the
+   card's headings are 1rem bold; every other text on the card is 0.875rem. Weight and colour
+   (muted, danger) set the other levels apart. The icon-only buttons keep their own size. */
+.plan-card,
+.plan-card p,
+.plan-card li,
+.plan-card .hint,
+.plan-card button:not(.plan-search-close),
+.plan-card input,
+.plan-card select {
+  font-size: 0.875rem;
+}
+
+.plan-card h2,
+.plan-card h3,
+.plan-card .plan-dish strong,
+.plan-card .plan-search-hit strong {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
 /* Plan card: dishes left out for unknown allergens, a neutral box with one row per name. */
 .left-out-box {
   border: 1px solid var(--border);

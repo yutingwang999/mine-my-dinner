@@ -534,3 +534,183 @@ def test_save_drops_a_dish_that_left_the_library(client, env):
     assert r.json()["list"]["titles"] == ["清炒白菜"]
     stored = values_of(env, tid)["reply_plans"][newest(client, tid)]
     assert stored["recipes"] == r.json()["plan"]["recipes"]
+
+
+# ---- plan 3b-3a Task 4: saving the plan by typed words (spec 5.4) ----
+
+SAVED_ZH = "已保存，购物清单在方案卡下面。"
+BLOCKED_ZH = "还有未处理的冲突，先确认保留或删除标红的菜，再保存。"
+NOTHING_ZH = "现在没有可以保存的方案。"
+ALREADY_ZH = "这个方案已经保存了，购物清单在方案卡下面。"
+ALSO_ACCEPTS_ZH = "改好了，确认没问题再点“就这个了”。"
+
+
+def accept(client, env, tid, text="就这个了"):
+    """A typed message the reader reads as accepting the plan."""
+    env.model.structured["FollowUpReading"] = [{"kind": "accept"}]
+    return sse(post_message(client, tid, text))
+
+
+def replies(events) -> list[str]:
+    return [data["text"] for name, data in events if name == "message"]
+
+
+def test_typed_save_saves_newest_card(client, env):
+    tid = with_egg(client, env)
+    reply_id = newest(client, tid)
+    calls = len(env.model.sent)
+    events = accept(client, env, tid)
+    assert replies(events) == [SAVED_ZH]
+    [saved] = [data for name, data in events if name == "saved"]
+    plan_id = saved["plan_id"]
+    assert plan_rows(env, tid) == 1
+    values = values_of(env, tid)
+    assert values["saved_plan_id"] == plan_id
+    assert values["saved_plans"][str(plan_id)]["reply_id"] == reply_id
+    ctx = load_planning_context(env.session, meal_constraints(values))
+    expected = build_list(env.session, ctx, [env.veg.id, env.egg.id], 1)
+    row = list_row(env, plan_id)
+    assert row is not None and row.confirmed is False
+    assert row.items["items"] == expected.model_dump(mode="json")["items"]
+    shown = thread(client, tid)
+    assert shown["saved_plan_id"] == plan_id
+    assert shown["lists"][str(plan_id)]["titles"] == ["清炒白菜", "番茄炒蛋"]
+    # The list stays under the saved card: the reply has no card of its own.
+    assert newest(client, tid) == reply_id
+    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": True}
+    # The reader's call only: the save itself makes no model call.
+    assert len(env.model.sent) == calls + 1
+
+
+def test_typed_save_blocked_by_conflict(client, env):
+    """Review Focus 1: a rule added after planning blocks the typed save; the newest card is
+    marked in place, as after the button, and the reply says why."""
+    tid = planned_thread(client, env, with_wang=True)
+    reply_id = newest(client, tid)
+    rule(env.session, env.wang.id, "dietary restriction", ingredient="小白菜")
+    events = accept(client, env, tid)
+    assert replies(events) == [BLOCKED_ZH]
+    assert not [data for name, data in events if name == "saved"]
+    assert plan_rows(env, tid) == 0
+    values = values_of(env, tid)
+    assert values.get("saved_plan_id") is None
+    [conflict] = values["reply_plans"][reply_id]["edit"]["conflicts"]
+    assert conflict["recipe_id"] == env.veg.id
+    # The marked card reaches the client in place of the old one.
+    [updated] = [data for name, data in events if name == "card_updated"]
+    assert updated["reply_id"] == reply_id
+    assert updated["edit"]["conflicts"] == values["reply_plans"][reply_id]["edit"]["conflicts"]
+    assert reply_item(client, tid, reply_id)["plan"]["edit"]["conflicts"]
+    # Keeping the dish resolves it; a typed save then goes through.
+    kept = edit(client, tid, "keep", recipe_id=env.veg.id, confirm=[conflict])
+    assert kept.status_code == 200, kept.text
+    assert replies(accept(client, env, tid)) == [SAVED_ZH]
+    assert plan_rows(env, tid) == 1
+
+
+def test_typed_save_without_dishes(client, env):
+    """Review Focus 2: a newest card with no dishes (an early stop) has nothing to save."""
+    tid = planned_thread(client, env)
+    reply_id = newest(client, tid)
+    config = {"configurable": {"thread_id": tid}}
+    values = values_of(env, tid)
+    empty = {**values["reply_plans"][reply_id], "recipes": []}
+    # The reader reads the message against the current plan, which still has its dish.
+    env.runtime.graph.update_state(
+        config,
+        {"reply_plans": {**values["reply_plans"], reply_id: empty}},
+        as_node="present_plan",
+    )
+    events = accept(client, env, tid)
+    assert replies(events) == [NOTHING_ZH]
+    assert plan_rows(env, tid) == 0
+    assert values_of(env, tid).get("saved_plan_id") is None
+
+
+def test_typed_save_of_a_saved_card_writes_nothing(client, env):
+    """Final review (Important 1): accepting again a card that is already saved, unchanged,
+    writes nothing, so a confirmed list stays confirmed, and the reply says it is saved."""
+    tid = with_egg(client, env)
+    assert replies(accept(client, env, tid)) == [SAVED_ZH]
+    plan_id = values_of(env, tid)["saved_plan_id"]
+    view = thread(client, tid)["lists"][str(plan_id)]
+    body = {"items": view["items"], "removed_keys": view["removed_keys"], "rev": view["rev"]}
+    assert client.post(lists_url(tid, plan_id, "/confirm"), json=body).status_code == 200
+    row = list_row(env, plan_id)
+    rev, updated_at = row.rev, row.updated_at
+    events = accept(client, env, tid, "好，就这个了")
+    assert replies(events) == [ALREADY_ZH]
+    assert not [data for name, data in events if name in ("saved", "card_updated")]
+    assert plan_rows(env, tid) == 1
+    env.session.expire_all()
+    row = list_row(env, plan_id)
+    assert row.confirmed is True and row.rev == rev and row.updated_at == updated_at
+
+
+def test_typed_save_of_a_saved_card_still_marks_a_new_conflict(client, env):
+    """A rule added after the save still blocks and marks the saved card: the check runs
+    before the already-saved answer."""
+    tid = planned_thread(client, env, with_wang=True)
+    reply_id = newest(client, tid)
+    assert replies(accept(client, env, tid)) == [SAVED_ZH]
+    rule(env.session, env.wang.id, "dietary restriction", ingredient="小白菜")
+    events = accept(client, env, tid)
+    assert replies(events) == [BLOCKED_ZH]
+    assert values_of(env, tid)["reply_plans"][reply_id]["edit"]["conflicts"]
+
+
+def test_save_newest_with_no_card_saves_nothing(env):
+    from minemydinner.agent.saving_flow import save_newest
+
+    outcome = save_newest(env.session, "no-thread", {"messages": [], "reply_plans": {}}, "zh")
+    assert outcome.status == "nothing" and outcome.update == {} and outcome.plan_id is None
+
+
+def test_accept_with_change_changes_and_does_not_save(client, env):
+    tid = with_egg(client, env)
+    first = newest(client, tid)
+    env.model.structured["FollowUpReading"] = [
+        {
+            "kind": "change",
+            "also_accepts": True,
+            "remove": [{"id": env.egg.id, "mode": "drop", "quote": "番茄炒蛋"}],
+        }
+    ]
+    events = sse(post_message(client, tid, "就这个了，不过番茄炒蛋不要了"))
+    assert "plan" in names(events)
+    assert newest(client, tid) != first
+    [text] = replies(events)
+    assert text.endswith(ALSO_ACCEPTS_ZH)
+    # The change's own sentences come first.
+    assert "番茄炒蛋" in text.removesuffix(ALSO_ACCEPTS_ZH)
+    assert plan_rows(env, tid) == 0
+    assert values_of(env, tid).get("saved_plan_id") is None
+    assert not [data for name, data in events if name == "saved"]
+
+
+def test_button_save_still_works(client, env):
+    """The endpoint path after the save was factored out: a typed save and a button save of
+    the same meal write the same row."""
+    tid = with_egg(client, env)
+    typed = [d for n, d in accept(client, env, tid) if n == "saved"][0]["plan_id"]
+    r = save(client, tid)
+    assert r.status_code == 200, r.text
+    assert r.json()["plan_id"] == typed and r.json()["plan"] is None
+    assert r.json()["list"]["titles"] == ["清炒白菜", "番茄炒蛋"]
+    assert plan_rows(env, tid) == 1
+
+
+def test_typed_save_does_not_deadlock(client, env):
+    """The run holds the thread's lock for the whole stream; the save inside it must not take
+    the lock again. A second take would wait, then fail the run as busy."""
+    import time
+
+    tid = planned_thread(client, env)
+    started = time.monotonic()
+    events = accept(client, env, tid)
+    assert time.monotonic() - started < 3
+    assert "error" not in names(events)
+    assert replies(events) == [SAVED_ZH]
+    # The run let go of the lock.
+    with thread_lock(tid, wait=0.1):
+        pass

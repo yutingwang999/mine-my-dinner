@@ -587,8 +587,8 @@ export function PlanCard({
                           source: recipe.time_source ? tSource(recipe.time_source) : "",
                         })}
                   </p>
-                  {missing.length > 0 && <p>{t("missingIngredients", { list: missing.join(", ") })}</p>}
-                  {cookware.length > 0 && <p>{t("missingCookware", { list: cookware.join(", ") })}</p>}
+                  {missing.length > 0 && <p>{t("missingIngredients", { list: missing.join(t("nameSeparator")) })}</p>}
+                  {cookware.length > 0 && <p>{t("missingCookware", { list: cookware.join(t("nameSeparator")) })}</p>}
                   {dishKept.map((conflict, index) => (
                     <p key={`kept-${index}`} className="hint">
                       {conflictText.kept(conflict)}

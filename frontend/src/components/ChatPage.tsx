@@ -22,6 +22,7 @@ import {
   putRequestStyle,
   readEvents,
   type RequestStyle,
+  type SavedMark,
   resume,
   sendMessage,
   startThread,
@@ -39,6 +40,8 @@ const NEAR_BOTTOM_PX = 80;
 
 type Seen = {
   plan: boolean;
+  /** A typed save saved the newest card: its saved mark and list are read again after the run. */
+  saved: boolean;
   pending: boolean;
   failed: boolean;
   /** The stream was turned away as `thread_busy`: the thread is unchanged. */
@@ -196,6 +199,17 @@ export function ChatPage() {
         );
         break;
       }
+      case "card_updated": {
+        const { reply_id: replyId, ...plan } = event.data;
+        setItems((current) =>
+          current.map((item) => (item.type === "assistant" && item.id === replyId ? { ...item, plan } : item)),
+        );
+        break;
+      }
+      case "saved":
+        seen.saved = true;
+        setSavedPlanId(event.data.plan_id);
+        break;
       case "interrupt":
         seen.pending = true;
         setPending(event.data);
@@ -213,7 +227,7 @@ export function ChatPage() {
     start: (threadId: string) => Promise<Response>,
     answered: ThreadItem | null = null,
   ): Promise<boolean> {
-    const seen: Seen = { plan: false, pending: false, failed: false, busy: false, assistant: null };
+    const seen: Seen = { plan: false, saved: false, pending: false, failed: false, busy: false, assistant: null };
     const previous = { pending };
     runCount.current += 1;
     setBusy(true);
@@ -244,8 +258,9 @@ export function ChatPage() {
       // A message turned away as busy changed nothing: the thread is read again instead.
       setEditable(!seen.failed);
       if (seen.busy) reloadThread();
-      // A new plan may have started a new meal, which clears the saved plan of the meal.
-      else if (seen.plan) refreshSaved();
+      // A new plan may have started a new meal, which clears the saved plan of the meal; a typed
+      // save saved the newest card, whose list then shows under it.
+      else if (seen.plan || seen.saved) refreshSaved();
       setBusy(false);
       setStep(null);
       setStreaming("");
@@ -362,7 +377,7 @@ export function ChatPage() {
     setLists((current) => ({ ...current, [String(list.plan_id)]: list }));
   }
 
-  /** Reads which plan the current meal saved, leaving the rest of the page as it is. */
+  /** Reads which plan the current meal saved and each card's saved mark, leaving the rest of the page as it is. */
   function refreshSaved() {
     const id = threadRef.current;
     if (id === null) return;
@@ -371,6 +386,17 @@ export function ChatPage() {
       .then((state) => {
         setSavedPlanId(state.savedPlanId);
         takeLists(state.lists, started);
+        const marks = new Map<string, SavedMark | null>();
+        for (const item of state.items) {
+          if (item.type === "assistant" && item.id !== null) marks.set(item.id, item.saved ?? null);
+        }
+        setItems((current) =>
+          current.map((item) =>
+            item.type === "assistant" && item.id !== null && marks.has(item.id)
+              ? { ...item, saved: marks.get(item.id) }
+              : item,
+          ),
+        );
       })
       .catch(() => undefined);
   }

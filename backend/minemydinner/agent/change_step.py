@@ -242,15 +242,18 @@ def reading_changes_nothing(reading: FollowUpReading, meal_avoid: Collection[str
 
 
 def reader_problem(reading: FollowUpReading) -> str:
-    """The problem a reading that changes nothing is asked again with, in plain words."""
+    """The problem a reading that changes nothing is asked again with, in plain words. It is
+    neutral (plan 3b-3a spec 5.5): it never steers toward a removal or an added dish, so the
+    reader reads the message again as it is."""
     said = (
         f'Your reading says "{reading.reading.strip()}"'
         if reading.reading.strip()
         else f'Your reading has the wish "{reading.wish.strip()}"'
     )
     return (
-        f"{said}, but it changes no dish: say which dish goes (remove) or what is added (add) "
-        "for the wish. Answer again with the whole reading."
+        f"{said}, but as given it changes nothing in the plan. Read the latest message again "
+        "as it is and answer with the whole reading. Leaving the plan as it is, asking which "
+        "dish is meant, or stating the change the message asks for are all acceptable."
     )
 
 

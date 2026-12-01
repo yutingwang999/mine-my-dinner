@@ -958,6 +958,56 @@ describe("ChatPage saving", () => {
     expect(screen.getByRole("button", { name: "Use this plan" })).toBeDisabled();
   });
 
+  it("a saved event shows the list under the newest card", async () => {
+    let reads = 0;
+    setupThread({
+      [`GET ${THREAD}`]: () => {
+        reads += 1;
+        if (reads === 1) return unsaved;
+        return {
+          ...unsaved,
+          items: [
+            { ...unsaved.items[0], saved: { plan_id: 7, current: true } },
+            { type: "user", text: "Let's go with this" },
+            { type: "assistant", id: "r2", text: "Saved. The shopping list is under the plan card.", plan: null, saved: null },
+          ],
+          saved_plan_id: 7,
+          lists: { "7": exampleList() },
+        };
+      },
+      [`POST ${THREAD}/messages`]: () =>
+        stream(
+          frame("message", { role: "assistant", text: "Saved. The shopping list is under the plan card." }),
+          frame("saved", { plan_id: 7 }),
+          DONE,
+        ),
+    });
+    await screen.findByRole("button", { name: "Use this plan" });
+    expect(screen.queryByRole("heading", { name: "Shopping list" })).toBeNull();
+    await send("Let's go with this");
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.getByText("Saved. The shopping list is under the plan card.")).toBeInTheDocument();
+  });
+
+  it("a card_updated event replaces the shown card in place", async () => {
+    const marked = plan({
+      recipes: [{ id: 1, title: "牛肉汤", dish_type: "soup", time_min: 30, time_source: "stated", servings: 2 }],
+    });
+    setupThread({
+      [`POST ${THREAD}/messages`]: () =>
+        stream(
+          frame("message", { role: "assistant", text: "There is an unresolved conflict." }),
+          frame("card_updated", { ...marked, reply_id: "r1" }),
+          DONE,
+        ),
+    });
+    await screen.findByRole("button", { name: "Use this plan" });
+    await send("Let's go with this");
+    expect(await screen.findByText("牛肉汤")).toBeInTheDocument();
+    expect(screen.queryByText("葱花蛋")).toBeNull();
+  });
+
   it("keeps a list edit that finished while the thread was being read again", async () => {
     let reads = 0;
     let release!: () => void;

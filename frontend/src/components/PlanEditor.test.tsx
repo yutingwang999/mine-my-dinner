@@ -268,8 +268,8 @@ describe("PlanEditor search", () => {
     await userEvent.click(screen.getByRole("button", { name: "+ 加一道菜" }));
     await userEvent.type(screen.getByRole("searchbox", { name: "搜索菜名或食材" }), "豆腐");
     await userEvent.click(screen.getByRole("button", { name: "搜索" }));
-    expect(await screen.findByText("一位客人：忌口 豆腐")).toBeInTheDocument();
-    expect(screen.getByText("小王：过敏 花生")).toBeInTheDocument();
+    expect(await screen.findByText("一位客人：忌口豆腐")).toBeInTheDocument();
+    expect(screen.getByText("小王：过敏花生")).toBeInTheDocument();
     expect(screen.getByText("缺：小白菜")).toBeInTheDocument();
   });
 

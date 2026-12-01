@@ -41,7 +41,7 @@ def test_prompt_versions_name_existing_files():
     # Plan 3b-2 Task 8: no step loads a revise prompt, so revise_v4 left the label.
     assert list(PROMPT_VERSIONS) == ["route", "parse", "planner", "follow_up", "pick"]
     assert PROMPT_VERSION == "+".join(PROMPT_VERSIONS.values())
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v7+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6"
     for kind, version in PROMPT_VERSIONS.items():
         assert version.startswith(f"{kind}_v")
         assert (PROMPT_DIR / f"{version}.md").exists()
@@ -708,7 +708,7 @@ def test_pick_v6_size():
 
 
 def test_prompt_versions_label():
-    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v7+pick_v6"
+    assert PROMPT_VERSION == "route_v6+parse_v8+planner_v5+follow_up_v12+pick_v6"
     assert PROMPT_VERSIONS["parse"] == "parse_v8"
     assert load_prompt("parse") == (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
 
@@ -1427,6 +1427,112 @@ def test_follow_up_reading_schema_matches_follow_up_v7():
     assert "for no one in particular" in fields["meal_avoid"].description
 
 
-def test_follow_up_v7_is_in_use():
-    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v7"
-    assert load_prompt("follow_up") == _follow_up_v6_and_v7()[1]
+# ---- plan 3b-3a: follow_up_v10, follow_up_v7 plus the settled rule table ----
+
+
+def test_follow_up_v10_is_frozen_and_within_budget():
+    import hashlib
+
+    # Used by a development run (20261130T064600Z), so it never changes; follow_up_v11 is its
+    # next step on the same line (plan 3b-3a, approach A).
+    reader = (PROMPT_DIR / "follow_up_v10.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "d84286811932aa6a382b11921da8b86488418b78b38a43554d187d1c2d7e5d0b"
+    v10 = reader.decode("utf-8")
+    # Plan 3b-3a spec 3: under 8,000 characters (user, 2026-11-29).
+    assert len(v10) < 8000
+
+
+def test_follow_up_v11_is_frozen():
+    import hashlib
+
+    # Used by a development run (20261130T070022Z), so it never changes.
+    reader = (PROMPT_DIR / "follow_up_v11.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "30495fa69f639ea8ce02b7e9f49cf68f26f4e2f820a7003646d99ecb654be85c"
+    v11 = reader.decode("utf-8")
+    assert len(v11) < 8000
+    # The development run of v10 changed two dishes for a "来一个 X": one target only.
+    assert "whose wish_targets is exactly one dish" in v11
+
+
+def test_follow_up_v12_is_frozen_in_use_and_within_budget():
+    import hashlib
+
+    # Used by round 18 (plan 3b-3a approach A), so it never changes. Shipped after rounds 19
+    # and 20: the shorter rewrites v13 and v14 did not meet the standard (user, 2026-11-30).
+    assert PROMPT_VERSIONS["follow_up"] == "follow_up_v12"
+    assert load_prompt("follow_up") == (PROMPT_DIR / "follow_up_v12.md").read_text(encoding="utf-8")
+    reader = (PROMPT_DIR / "follow_up_v12.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "fb85889b4f261f74a9c71261d1aa5dab75e99a9708116854a4350d10c3c97207"
+    v12 = reader.decode("utf-8")
+    assert len(v12) < 8000
+    # v11's development run: a have-one wish still named three targets, and a name no dish
+    # has was taken as a slip for an unrelated dish. v12: one replace for a have-one wish; a
+    # name no dish has changes nothing.
+    assert "changes one dish: remove the one plan dish X would most naturally take the place of" in v12
+    assert "not even one that seems close" in v12
+    assert "slip" not in v12
+
+
+def test_follow_up_v13_is_frozen_and_within_budget():
+    """Plan 3b-3a approach C: the same rules and schema as follow_up_v12, written from scratch
+    and shorter (under 6,000 characters, user 2026-11-30). Used by round 19, so it never
+    changes; follow_up_v14 is its next version."""
+    import hashlib
+    from typing import get_args
+
+    from minemydinner.agent.follow_up import FollowUpReading
+
+    reader = (PROMPT_DIR / "follow_up_v13.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "72832c90c2f3e9c101a79f3e364fe5d740e8e62d5c6d0b1a6a48d589d9561c4d"
+    v13 = reader.decode("utf-8")
+    assert len(v13) < 6000
+    for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
+        assert f"- {kind}:" in v13
+    assert "The words decide, not how many dishes happen to match" in v13
+    assert "tired of a dish" in v13
+    assert "Never guess another dish" in v13
+    assert "Dish types are never dish names" in v13
+    assert "Add only when the words ask for more" in v13
+    assert "Praise alone is other" in v13 and "also_accepts true" in v13
+    assert "never a single food" in v13
+    assert 'no ids, marks or "Diner N"' in v13
+
+
+def test_follow_up_v14_is_frozen_and_within_budget():
+    """follow_up_v13 plus two lines round 19 showed missing: a message that changes who eats is
+    people even when it also asks a change (with v12's example), and a fresh start is a
+    different meal instead of a change to this one. Used by round 20, so it never changes."""
+    import hashlib
+    from typing import get_args
+
+    from minemydinner.agent.follow_up import FollowUpReading
+
+    reader = (PROMPT_DIR / "follow_up_v14.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
+    assert hashlib.sha256(reader).hexdigest() == "7239ce5e3af37855681a8670d0f9bceebd509d0caee6ab288ad0e4c66e087fe6"
+    v14 = reader.decode("utf-8")
+    assert len(v14) < 6000
+    for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
+        assert f"- {kind}:" in v14
+    assert "It is people even when it also asks a change" in v14
+    assert "a different meal instead of changing this one" in v14
+
+
+def test_follow_up_v10_names_every_kind_and_the_settled_rules():
+    from typing import get_args
+
+    from minemydinner.agent.follow_up import FollowUpReading
+
+    v10 = (PROMPT_DIR / "follow_up_v10.md").read_text(encoding="utf-8")
+    for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
+        assert f"- {kind}:" in v10
+    # Spec 5.1: decided by the words, not by how many dishes match; the too-often complaint;
+    # a name no dish has changes nothing (or a clear slip); a dish type is never a name;
+    # add only with 再/加/多/另外; accept, praise and also_accepts; avoid_groups.
+    assert "not from how many plan dishes happen to match" in v10
+    assert "A complaint that a dish comes too often" in v10
+    assert "Words that name a dish or food no plan dish has change no dish" in v10
+    assert "A dish type is never a dish name" in v10
+    assert "Add only when the words ask for more" in v10
+    assert "Praise alone" in v10 and "also_accepts true" in v10
+    assert "avoid_groups" in v10
+    assert 'Never use ids, the marks (LOCKED and the others) or "Diner N" in it' in v10

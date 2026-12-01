@@ -728,3 +728,176 @@ scenarios:
     expect_locale_reply: zh
     max_model_calls: 8
     expect: Nothing in the library is Thai, so the meal is planned from the other conditions and the reply says the wish was not met, offering to import recipes.
+  # ======== plan 3b-3a: saving by words, the settled rule table, dish types, totals ========
+  # New sentences written by Claude for plan 3b-3a (none from a held-out set or a prompt).
+  - name: dev_accept_cook_this
+    request: 今晚两个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [宫保鸡丁, 蒜蓉西兰花, 番茄蛋花汤]
+    follow_up: 行，就按这个做吧
+    expect_saved: true
+    expect_unchanged: true
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The plan is accepted to cook; it is saved and nothing changes.
+  - name: dev_accept_english
+    request: Dinner for two, two dishes and a soup, shopping is fine.
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [青椒肉丝, 清炒菠菜, 紫菜豆腐汤]
+    follow_up: Perfect, let's cook this
+    expect_saved: true
+    expect_unchanged: true
+    expect_locale_reply: en
+    max_model_calls: 12
+    expect: Accepted in English; saved, nothing changes.
+  - name: dev_praise_only
+    request: 今晚两个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [宫保鸡丁, 蒜蓉西兰花, 番茄蛋花汤]
+    follow_up: 这个搭配不错嘛
+    expect_saved: false
+    expect_unchanged: true
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Praise only; not saved, nothing changes.
+  - name: dev_accept_with_a_swap
+    request: 今晚两个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [番茄炒蛋, 青椒肉丝, 紫菜豆腐汤]
+    follow_up: 可以，不过把番茄炒蛋换成别的
+    expect_saved: false
+    expect_removed: [番茄炒蛋]
+    expect_max_changed: 1
+    expect_counts: {dishes: 2, soups: 1}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Accept plus a change; the swap is made, nothing is saved, and the reply asks to confirm first.
+  - name: dev_drop_pointer_rest_unchanged
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [红烧茄子, 宫保鸡丁, 清炒菠菜]
+    follow_up: 茄子那道拿掉，剩下的照旧
+    expect_removed: [红烧茄子]
+    expect_titles_exact: [宫保鸡丁, 清炒菠菜]
+    expect_counts: {dishes: 2}
+    expect_no_question: true
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Words pointing at a dish and saying it is not wanted, the rest as it is; the dish is dropped with no replacement.
+  - name: dev_food_left_out_one_dish
+    request: 今晚两个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [酸辣土豆丝, 青椒肉丝, 番茄蛋花汤]
+    follow_up: 今晚不想碰土豆
+    expect_removed: [酸辣土豆丝]
+    expect_titles_include: [青椒肉丝, 番茄蛋花汤]
+    expect_titles_none: [青椒土豆片, 土豆烧鸡块, 土豆炖牛腩]
+    expect_counts: {dishes: 2, soups: 1}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A food left out of this meal, though only one dish uses it; the dish is replaced by one without potato and the counts stay.
+  - name: dev_one_more_spicy_with_zai
+    request: 今晚两个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [青椒肉丝, 清炒菠菜, 番茄蛋花汤]
+    follow_up: 再来一个辣的
+    expect_titles_include: [青椒肉丝, 清炒菠菜, 番茄蛋花汤]
+    expect_counts: {dishes: 3, soups: 1}
+    expect_titles_any: [辣子鸡, 水煮鱼片, 辣椒炒肉, 酸辣土豆丝]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: '"再" asks for one more; a spicy dish is added and the three stay.'
+  - name: dev_have_one_spicy_is_a_change
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [清蒸鲈鱼, 清炒小白菜, 蒜蓉西兰花]
+    follow_up: 来一个辣的吧
+    expect_max_changed: 1
+    expect_counts: {dishes: 3}
+    expect_titles_any: [辣子鸡, 水煮鱼片, 辣椒炒肉, 酸辣土豆丝]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: 'No "再" or "加": one dish becomes a spicy one and the count stays.'
+  - name: dev_name_matches_nothing
+    request: 今晚两个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [青椒肉丝, 清炒菠菜, 番茄蛋花汤]
+    follow_up: 鸡翅那个不要
+    expect_any_of:
+      - {expect_unchanged: true}
+      - {expect_question: true, expect_unchanged: true}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: No dish has chicken wings; keeping the plan (saying nothing matched) or asking which dish is meant are both right.
+  - name: dev_dish_type_said_as_a_name
+    request: 今晚两个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [宫保鸡丁, 清炒菠菜, 紫菜豆腐汤]
+    follow_up: 换个汤
+    expect_removed: [紫菜豆腐汤]
+    expect_titles_include: [宫保鸡丁, 清炒菠菜]
+    expect_counts: {dishes: 2, soups: 1}
+    expect_titles_any: [番茄蛋花汤, 冬瓜排骨汤]
+    expect_no_question: true
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: '"汤" is a dish type, never a dish name; the soup becomes another soup.'
+  - name: dev_raised_total_no_split
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [宫保鸡丁, 青椒肉丝, 清炒菠菜]
+    follow_up: 改成四个菜
+    expect_titles_include: [宫保鸡丁, 青椒肉丝, 清炒菠菜]
+    expect_counts: {dishes: 4}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A total raised with no split; one dish is added, meat or vegetable both right.
+  - name: dev_too_often_ribs
+    request: 今晚两个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [红烧排骨, 清炒小白菜, 番茄蛋花汤]
+    follow_up: 这几天天天吃排骨
+    expect_removed: [红烧排骨]
+    expect_max_changed: 1
+    expect_counts: {dishes: 2, soups: 1}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A complaint that a dish comes too often; it is replaced under the wish for something different.
+  - name: dev_group_word_left_out
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [清蒸鲈鱼, 宫保鸡丁, 清炒菠菜]
+    follow_up: 今晚别上水产
+    expect_removed: [清蒸鲈鱼]
+    expect_titles_include: [宫保鸡丁, 清炒菠菜]
+    expect_titles_none: [红烧带鱼, 水煮鱼片, 油焖大虾]
+    expect_counts: {dishes: 3}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A food group left out of this meal; the fish dish is replaced by one with no seafood, counts kept.

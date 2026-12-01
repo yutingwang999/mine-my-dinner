@@ -10,7 +10,6 @@ the card or the list changed since, and nothing is written.
 """
 
 import uuid
-from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter
@@ -18,9 +17,9 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from minemydinner.agent.edits import recheck
-from minemydinner.agent.plan_card import client_card, meal_constraints
-from minemydinner.agent.saving import card_fingerprint, list_view, write_saved_plan
+from minemydinner.agent.plan_card import client_card
+from minemydinner.agent.saving import list_view
+from minemydinner.agent.saving_flow import locked_row, save_newest, touch
 from minemydinner.api.chat import RuntimeDep, _snapshot
 from minemydinner.api.deps import ApiError
 from minemydinner.api.plan_edits import (
@@ -32,15 +31,7 @@ from minemydinner.api.plan_edits import (
 )
 from minemydinner.api.thread_locks import thread_lock
 from minemydinner.models import ShoppingList
-from minemydinner.planning.context import load_planning_context
-from minemydinner.planning.shopping import (
-    GROUP_ORDER,
-    ListItem,
-    ShoppingDraft,
-    build_list,
-    carry_over,
-    group_of,
-)
+from minemydinner.planning.shopping import GROUP_ORDER, ListItem, ShoppingDraft, group_of
 
 router = APIRouter(prefix="/api/chat")
 
@@ -87,82 +78,40 @@ class GroupBody(BaseModel):
     name: Name
 
 
-def _new_draft(session: Session, values: dict, card: dict, old: ShoppingDraft | None):
-    ctx = load_planning_context(session, meal_constraints(values))
-    constraints = values.get("constraints") or {}
-    headcount = constraints.get("headcount") or len(constraints.get("diner_ids") or []) or 1
-    draft = build_list(session, ctx, [r["id"] for r in card["recipes"]], headcount)
-    return draft if old is None else carry_over(old, draft)
-
-
-def _touch(row: ShoppingList) -> None:
-    """Every write of a list moves its revision and its time."""
-    row.rev += 1
-    row.updated_at = datetime.now(timezone.utc)
-
-
-def _locked_row(session: Session, plan_id: int) -> ShoppingList | None:
-    return session.scalar(
-        select(ShoppingList).where(ShoppingList.plan_id == plan_id).with_for_update()
-    )
-
-
 @router.post("/threads/{thread_id}/plan/save")
 def save_plan(
     thread_id: str, body: SaveBody, runtime: RuntimeDep, session: SessionDep
 ) -> dict[str, Any]:
     """Save the newest card as the meal's plan and rebuild its list draft. Refused while the
-    card has an unresolved conflict, also one found by checking it again now."""
+    card has an unresolved conflict, also one found by checking it again now. The save steps
+    are shared with a typed save (`save_newest`); the lock and the reply-id and version checks
+    are the button's own."""
     with thread_lock(thread_id):
-        config, state, card = _editable(runtime, thread_id, body.reply_id, body.card_version)
+        config, state, _ = _editable(runtime, thread_id, body.reply_id, body.card_version)
         values = state.values
-        if not card.get("recipes"):
-            raise ApiError(409, "no_plan")
-        if (card.get("edit") or {}).get("conflicts"):
-            raise ApiError(409, "unresolved_conflicts", extra={"plan": client_card(card)})
         with _thread_labels(session, values, body.locale):
-            ctx = load_planning_context(session, meal_constraints(values))
-            conflicts, update = recheck(session, ctx, values, body.locale)
-        if update:
-            # A new conflict marks the card, and a dish that left the library leaves it: the
-            # card is written back either way, as an edit would.
-            runtime.graph.update_state(config, update, as_node="present_plan")
-            card = update["reply_plans"][body.reply_id]
-            values = {**values, **update}
-            if conflicts:
-                raise ApiError(409, "unresolved_conflicts", extra={"plan": client_card(card)})
-            if not card["recipes"]:
-                raise ApiError(409, "no_plan")
+            outcome = save_newest(session, thread_id, values, body.locale)
+        if outcome.status != "saved":
+            if outcome.update:
+                # The check rewrote the card (a new conflict, a dish that left the library):
+                # it is written back either way, as an edit would.
+                runtime.graph.update_state(config, outcome.update, as_node="present_plan")
+            if outcome.status == "blocked":
+                raise ApiError(
+                    409, "unresolved_conflicts", extra={"plan": client_card(outcome.card)}
+                )
+            raise ApiError(409, "no_plan")
+        plan_id = outcome.plan_id
         # The card as saved, when the check rewrote it (a dish left the library); else None.
-        rewritten = client_card(card) if update else None
-
+        rewritten = client_card(outcome.card) if outcome.rewritten else None
         old_id = values.get("saved_plan_id")
         old_plans = dict(values.get("saved_plans") or {})
-        plan_id = write_saved_plan(session, thread_id, values, card, old_id)
-        row = _locked_row(session, plan_id)
-        old = None if row is None else ShoppingDraft.model_validate(row.items)
-        draft = _new_draft(session, values, card, old).model_dump(mode="json")
-        if row is None:
-            session.add(ShoppingList(plan_id=plan_id, items=draft, confirmed=False, rev=0))
-        else:
-            row.items = draft
-            row.confirmed = False
-            _touch(row)
-        session.flush()
 
         # The database writes are flushed, not committed, while the state is written: a
         # failed state write rolls them back. A failed commit after it puts the state's saved
         # fields back, so the two never disagree.
-        saved_plans = {
-            **old_plans,
-            str(plan_id): {"reply_id": body.reply_id, "fingerprint": card_fingerprint(card)},
-        }
         try:
-            runtime.graph.update_state(
-                config,
-                {"saved_plan_id": plan_id, "saved_plans": saved_plans},
-                as_node="present_plan",
-            )
+            runtime.graph.update_state(config, outcome.update, as_node="present_plan")
         except Exception:
             session.rollback()
             raise
@@ -233,7 +182,7 @@ def _write_list(
     runtime, session: Session, thread_id: str, plan_id: int, body: ListBody, confirmed: bool
 ) -> dict[str, Any]:
     _saved_plan(runtime, thread_id, plan_id)
-    row = _locked_row(session, plan_id)
+    row = locked_row(session, plan_id)
     if row is None:
         raise ApiError(404, "not_found")
     if row.rev != body.rev:
@@ -242,7 +191,7 @@ def _write_list(
     draft = _merged(ShoppingDraft.model_validate(row.items), body)
     row.items = draft.model_dump(mode="json")
     row.confirmed = confirmed
-    _touch(row)
+    touch(row)
     session.commit()
     return list_view(session, plan_id)
 

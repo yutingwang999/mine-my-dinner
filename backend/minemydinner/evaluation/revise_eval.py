@@ -35,7 +35,7 @@ from minemydinner.agent.edits import (
     newest_reply_id,
 )
 from minemydinner.agent.frame import RULE_BREAKS
-from minemydinner.agent.graph import WISH_UNMET_NOTE_EN, WISH_UNMET_NOTE_ZH
+from minemydinner.agent.graph import READING_INTENTS, WISH_UNMET_NOTE_EN, WISH_UNMET_NOTE_ZH
 from minemydinner.agent.labels import LabelTable, labels_scope, load_label_context
 from minemydinner.agent.plan_card import build_dishes_card, card_base, meal_constraints
 from minemydinner.agent.request import ParsedRequest
@@ -66,6 +66,7 @@ FOLLOW_UP_KEYS = (
     "expect_follow_up_diner_card",
     "button_before",
     "expect_stated_total",
+    "expect_saved",
 )
 # expect_* keys an expect_any_of entry may not hold: the list itself, and the diner checks,
 # which are judged once over the whole scenario.
@@ -127,6 +128,7 @@ def check_revise_keys(scenario: Any, any_of_keys: Collection[str]) -> None:
         "expect_no_question",
         "expect_follow_up_diner_card",
         "expect_some_next_action",
+        "expect_saved",
     ):
         value = getattr(scenario, key)
         if value is not None and not isinstance(value, bool):
@@ -331,6 +333,8 @@ class TurnFacts:
     before: dict[int, str] | None = None
     after: dict[int, str] | None = None
     locked_before: frozenset[int] = field(default_factory=frozenset)
+    # Plan 3b-3a: the judged turn saved a plan (typed saving, spec 5.4; `turn_saved`).
+    saved: bool = False
     # ---- plan 3b-1b ----
     # Questions the judged turn asked: ask-first and count questions (answered or not), a
     # revision that asked which dish was meant, and the empty-plan question.
@@ -424,8 +428,9 @@ def locked_of(plan: dict | None) -> frozenset[int]:
 
 # A follow-up on a plan is read, not routed (plan 3b-2 spec 5.1): the route each reading kind
 # stands for (spec 6: change is revise, new_meal is plan; people is a change in who eats on
-# the plan, today's diner-card path, so revise too).
-ROUTE_OF_READING = {"change": "revise", "people": "revise", "new_meal": "plan", "other": "other"}
+# the plan, today's diner-card path, so revise too). It is the graph's own map
+# (`READING_INTENTS`), so a new kind cannot drift between them.
+ROUTE_OF_READING = dict(READING_INTENTS)
 
 
 def route_of(turn_events: list[list[dict]], values: dict) -> str | None:
@@ -463,6 +468,13 @@ def asked_back(values: dict) -> bool:
     return (values.get("change") or {}).get("asked") == "which_dish"
 
 
+def turn_saved(before: dict | None, after: dict | None) -> bool:
+    """The judged turn saved a plan: the thread's `saved_plans` changed over it (a new row, or
+    the meal's row saved again from another card). A new meal clears only `saved_plan_id`,
+    never `saved_plans`. Pure."""
+    return (before or {}) != (after or {})
+
+
 def follow_up_failures(scenario: Any, facts: TurnFacts) -> list[str]:
     """What about the judged turn did not match the plan 3b-1 expect_* keys the scenario
     states. Pure."""
@@ -471,6 +483,9 @@ def follow_up_failures(scenario: Any, facts: TurnFacts) -> list[str]:
         failures.append(f"route {facts.route}, expected {scenario.expect_route}")
     if scenario.expect_question is not None and facts.question != scenario.expect_question:
         failures.append(f"question to the user={facts.question}, expected {scenario.expect_question}")
+    expect_saved = getattr(scenario, "expect_saved", None)
+    if expect_saved is not None and facts.saved != expect_saved:
+        failures.append(f"plan saved={facts.saved}, expected {expect_saved}")
     failures += _3b1b_failures(scenario, facts)
     wants_change_keys = (
         scenario.expect_unchanged is not None

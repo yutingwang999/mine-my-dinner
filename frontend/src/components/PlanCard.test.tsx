@@ -113,6 +113,16 @@ describe("PlanCard", () => {
     expect(screen.getByText("The 葱花蛋 recipe serves 2; you're cooking for 3 people, so scale up the ingredients.")).toBeInTheDocument();
   });
 
+  it("joins missing ingredients and cookware with the locale's name separator", () => {
+    render(
+      <NextIntlClientProvider locale="zh" messages={zh}>
+        <PlanCard plan={plan({ missing: { "1": ["紫菜", "嫩豆腐"] }, missing_cookware: { "1": ["炒锅", "蒸锅"] } })} />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByText("缺少食材：紫菜、嫩豆腐")).toBeInTheDocument();
+    expect(screen.getByText("缺少厨具：炒锅、蒸锅")).toBeInTheDocument();
+  });
+
   it("asks to scale down when fewer people eat than the recipe serves", () => {
     render(
       <NextIntlClientProvider locale="zh" messages={zh}>
@@ -734,7 +744,7 @@ describe("PlanCard diners and left-out dishes", () => {
         others: 0,
       }),
     );
-    expect(screen.getByText("按 我、小王、Alex 排除")).toBeInTheDocument();
+    expect(screen.getByText("按我、小王、Alex排除")).toBeInTheDocument();
     unmount();
     renderWithProviders(
       <PlanCard
@@ -777,7 +787,7 @@ describe("PlanCard diners and left-out dishes", () => {
         others: 0,
       }),
     );
-    expect(screen.getByText("按 我、Alex、2 位客人 排除")).toBeInTheDocument();
+    expect(screen.getByText("按我、Alex、2 位客人排除")).toBeInTheDocument();
   });
 
   it("shows no diners line for a solo plan", () => {
@@ -912,8 +922,8 @@ describe("PlanCard manual edits", () => {
         <PlanCard plan={withConflict([beef, unknownOil])} editable threadId="t1" replyId="r1" onEdited={vi.fn()} />
       </NextIntlClientProvider>,
     );
-    expect(screen.getByText("规划之后有变化：小王 忌口 牛肉，这道菜含牛肉")).toBeInTheDocument();
-    expect(screen.getByText("这道菜里的 花椒油 过敏原未知，而这顿有人过敏")).toBeInTheDocument();
+    expect(screen.getByText("规划之后有变化：小王忌口牛肉，这道菜含牛肉")).toBeInTheDocument();
+    expect(screen.getByText("这道菜里的花椒油过敏原未知，而这顿有人过敏")).toBeInTheDocument();
     expect(screen.getByText("已手动修改")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "恢复模型方案" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "确认保留" })).toBeInTheDocument();
@@ -1124,10 +1134,10 @@ describe("PlanCard manual edits", () => {
       </NextIntlClientProvider>,
     );
     const row = screen.getByText("牛肉汤").closest("li") as HTMLElement;
-    expect(within(row).getByText("已确认保留：小王 忌口 五花肉")).toBeInTheDocument();
-    expect(within(row).getByText("已确认保留：花椒油 过敏原未知")).toBeInTheDocument();
+    expect(within(row).getByText("已确认保留：小王忌口五花肉")).toBeInTheDocument();
+    expect(within(row).getByText("已确认保留：花椒油过敏原未知")).toBeInTheDocument();
     expect(row).not.toHaveClass("plan-dish-conflict");
-    expect(screen.getByText("按 我、小王 排除（1 道菜已确认保留）")).toBeInTheDocument();
+    expect(screen.getByText("按我、小王排除（1 道菜已确认保留）")).toBeInTheDocument();
   });
 
   it("states kept overrides in English and leaves the diners line alone without them", () => {
