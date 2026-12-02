@@ -521,8 +521,8 @@
       "rename": "重命名",
       "renameLabel": "对话名称",
       "delete": "删除",
-      "deleteTitle": "删除对话\"{title}\"？",
-      "deleteBody": "对话内容会删除。这个对话里保存的方案和已确认的清单会留在\"方案和清单\"里，没确认的清单草稿会一起删除。",
+      "deleteTitle": "删除对话“{title}”？",
+      "deleteBody": "对话内容会删除。这个对话里保存的方案和已确认的清单会留在“方案和清单”里，没确认的清单草稿会一起删除。",
       "keeping": "对话怎么保存",
       "noteTitle": "对话怎么保存",
       "noteLocal": "对话保存在你自己电脑上的数据库里。",
@@ -553,7 +553,7 @@
       "deletePlan": "删除这个方案",
       "deleteTitle": "删除这个方案？",
       "deleteLine": "{heading}：{dishes}",
-      "deleteBody": "方案和它的清单都会删除，这顿饭也不再算进\"最近吃过\"，之后规划时可能会再推荐这几道菜。"
+      "deleteBody": "方案和它的清单都会删除，这顿饭也不再算进“最近吃过”，之后规划时可能会再推荐这几道菜。"
     },
     "newConversation": "新对话",
     "inputLabel": "你的消息",

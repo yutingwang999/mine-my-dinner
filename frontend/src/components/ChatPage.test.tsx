@@ -11,6 +11,15 @@ import { plan } from "@/test/chatFixtures";
 import { exampleList } from "@/test/shoppingFixtures";
 import { type Call, callsTo, mockFetch, renderWithProviders, reply } from "@/test/helpers";
 
+// The app Link needs the Next router; a plain anchor is enough for these tests.
+vi.mock("@/i18n/navigation", () => ({
+  Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 function frame(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 }
@@ -1118,6 +1127,7 @@ describe("ChatPage conversation sidebar", () => {
       saved_at: "2026-11-29T10:00:00",
       headcount: 2,
       titles: ["番茄炒蛋"],
+      dishes: [{ title: "番茄炒蛋", recipe_id: 11 }],
       list_state: gone ? "none" : "draft",
       items: [],
       item_count: 0,

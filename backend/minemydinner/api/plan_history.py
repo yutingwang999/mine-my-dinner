@@ -15,14 +15,15 @@ from minemydinner.planning.shopping import ShoppingDraft
 router = APIRouter(prefix="/api/saved-plans")
 
 
-def _view(plan: MealPlan, titles: list[str], row: ShoppingList | None, existing: set[str]) -> dict:
+def _view(plan: MealPlan, dishes: list[dict], row: ShoppingList | None, existing: set[str]) -> dict:
     items = ShoppingDraft.model_validate(row.items).items if row is not None else []
     state = "none" if row is None else "confirmed" if row.confirmed else "draft"
     return {
         "plan_id": plan.id,
         "saved_at": plan.confirmed_at.isoformat(),
         "headcount": (plan.constraints or {}).get("headcount"),
-        "titles": titles,
+        "titles": [d["title"] for d in dishes],
+        "dishes": dishes,
         "list_state": state,
         "items": [item.model_dump(mode="json") for item in items],
         "item_count": len(items),
@@ -36,14 +37,16 @@ def list_saved_plans(session: SessionDep) -> list[dict]:
     plans = list(
         session.scalars(select(MealPlan).order_by(MealPlan.confirmed_at.desc(), MealPlan.id.desc()))
     )
-    titles: dict[int, list[str]] = {}
-    for plan_id, title in session.execute(
-        select(MealPlanItem.plan_id, MealPlanItem.recipe_title).order_by(MealPlanItem.id)
+    dishes: dict[int, list[dict]] = {}
+    for plan_id, title, recipe_id in session.execute(
+        select(MealPlanItem.plan_id, MealPlanItem.recipe_title, MealPlanItem.recipe_id).order_by(
+            MealPlanItem.id
+        )
     ):
-        titles.setdefault(plan_id, []).append(title)
+        dishes.setdefault(plan_id, []).append({"title": title, "recipe_id": recipe_id})
     lists = {row.plan_id: row for row in session.scalars(select(ShoppingList))}
     existing = set(session.scalars(select(Conversation.thread_id)))
-    return [_view(p, titles.get(p.id, []), lists.get(p.id), existing) for p in plans]
+    return [_view(p, dishes.get(p.id, []), lists.get(p.id), existing) for p in plans]
 
 
 @router.get("/{plan_id}/list")

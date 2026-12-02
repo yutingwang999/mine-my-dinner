@@ -100,6 +100,37 @@ a:hover {
   font-weight: 600;
 }
 
+/* Phone width: the page links wrap by whole words, and the language switch (the header's
+   second nav) stays on the right of the first line. */
+@media (max-width: 40rem) {
+  .site-header {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .site-header > nav:first-child {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .site-header > nav:first-child a {
+    margin-right: 0;
+  }
+
+  .site-header nav a {
+    white-space: nowrap;
+  }
+
+  .site-header > nav:last-child {
+    flex: none;
+  }
+}
+
 .site-main {
   width: 100%;
   max-width: 72rem;
@@ -1453,6 +1484,11 @@ body:has(.chat) {
   gap: 0.5rem;
 }
 
+/* The card's first action starts at the text's left edge. */
+.plan-saved .actions > button.btn-text:first-child {
+  padding-left: 0;
+}
+
 .sidebar {
   flex: none;
   width: 16rem;
@@ -1469,6 +1505,17 @@ body:has(.chat) {
   border: none;
   background: none;
   width: 100%;
+}
+
+/* Every row of the sidebar starts at the same left edge. */
+.sidebar-entry,
+.sidebar-title,
+button.sidebar-keeping {
+  padding-inline: 0.5rem;
+}
+
+.sidebar-list > .hint {
+  margin: 0.5rem 0.5rem 0;
 }
 
 .sidebar-entry[aria-current="page"] {
@@ -1578,6 +1625,12 @@ body:has(.chat) {
 .modal ul {
   margin: 0;
   padding-left: 1.2rem;
+}
+
+/* A text link in a dialog sits at the left edge of the text above it. */
+.modal > button.btn-text {
+  align-self: flex-start;
+  padding-inline: 0;
 }
 
 .modal-actions {

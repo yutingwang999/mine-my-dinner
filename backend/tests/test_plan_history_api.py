@@ -125,3 +125,34 @@ def test_headcount_is_the_saved_one(client, env):  # noqa: F811
     assert stated is not None
     [row] = rows_for(client, tid)
     assert row["headcount"] == stated
+
+
+def test_dishes_list_each_title_with_its_recipe_id_in_order(client, env):  # noqa: F811
+    tid, first, _second = two_plans(client, env)
+    items = list(
+        env.session.scalars(
+            select(MealPlanItem).where(MealPlanItem.plan_id == first).order_by(MealPlanItem.id)
+        )
+    )
+    assert items
+    row = next(r for r in rows_for(client, tid) if r["plan_id"] == first)
+    assert row["dishes"] == [{"title": i.recipe_title, "recipe_id": i.recipe_id} for i in items]
+    assert row["titles"] == [d["title"] for d in row["dishes"]]
+    assert all(isinstance(d["recipe_id"], int) for d in row["dishes"])
+
+
+def test_a_dish_whose_recipe_was_deleted_has_no_recipe_id(client, env):  # noqa: F811
+    tid, first, _second = two_plans(client, env)
+    items = list(
+        env.session.scalars(
+            select(MealPlanItem).where(MealPlanItem.plan_id == first).order_by(MealPlanItem.id)
+        )
+    )
+    gone = items[0]
+    title, others = gone.recipe_title, [i.recipe_id for i in items[1:]]
+    gone.recipe_id = None  # what ON DELETE SET NULL leaves behind
+    env.session.commit()
+    row = next(r for r in rows_for(client, tid) if r["plan_id"] == first)
+    assert row["dishes"][0] == {"title": title, "recipe_id": None}
+    assert [d["recipe_id"] for d in row["dishes"][1:]] == others
+    assert row["titles"][0] == title

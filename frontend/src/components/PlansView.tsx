@@ -1,8 +1,9 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 
+import { Link } from "@/i18n/navigation";
 import type { Locale } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
 import { deleteSavedPlan, listSavedPlans, type SavedPlan, savedPlanList } from "@/lib/history";
@@ -93,7 +94,6 @@ function PlanCard({
 
   const hasList = plan.list_state !== "none";
   const confirmed = plan.list_state === "confirmed";
-  const dishes = plan.titles.join(t("dishJoin"));
   const shown = groupedItems(plan.items)
     .flatMap((group) => group.items)
     .slice(0, PREVIEW_LINES)
@@ -163,7 +163,20 @@ function PlanCard({
           )}
         </span>
       </div>
-      <p>{dishes}</p>
+      <p>
+        {plan.dishes.map((dish, index) => (
+          <Fragment key={index}>
+            {index > 0 && t("dishJoin")}
+            {dish.recipe_id === null ? (
+              dish.title
+            ) : (
+              <Link href={`/library/${dish.recipe_id}`} target="_blank" rel="noopener noreferrer">
+                {dish.title}
+              </Link>
+            )}
+          </Fragment>
+        ))}
+      </p>
       {hasList ? (
         <p className="hint">
           {t("preview", {

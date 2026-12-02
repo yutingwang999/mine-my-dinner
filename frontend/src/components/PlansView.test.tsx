@@ -8,6 +8,15 @@ import { shoppingText } from "@/lib/shopping";
 import { exampleList, translator } from "@/test/shoppingFixtures";
 import { type Call, callsTo, mockFetch, renderWithProviders } from "@/test/helpers";
 
+// The app Link adds the locale prefix itself; here it renders a plain anchor with the same props.
+vi.mock("@/i18n/navigation", () => ({
+  Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 const LIST = exampleList({ plan_id: 7, confirmed: true });
 
 function plan(fields: Partial<SavedPlan> = {}): SavedPlan {
@@ -16,6 +25,10 @@ function plan(fields: Partial<SavedPlan> = {}): SavedPlan {
     saved_at: "2026-11-29T10:00:00",
     headcount: 4,
     titles: ["番茄炒蛋", "葱爆羊肉"],
+    dishes: [
+      { title: "番茄炒蛋", recipe_id: 11 },
+      { title: "葱爆羊肉", recipe_id: 12 },
+    ],
     list_state: "confirmed",
     items: LIST.items,
     item_count: LIST.items.length,
@@ -24,6 +37,9 @@ function plan(fields: Partial<SavedPlan> = {}): SavedPlan {
     ...fields,
   };
 }
+
+const DISHES_LINE = (_: string, node: Element | null) => node?.tagName === "P" && node.textContent === "番茄炒蛋 · 葱爆羊肉";
+const dishesLine = () => screen.findByText(DISHES_LINE);
 
 let calls: Call[];
 const onOpenConversation = vi.fn();
@@ -46,7 +62,7 @@ afterEach(() => {
 describe("PlansView", () => {
   it("a confirmed plan with its conversation has expand, copy and back to the conversation", async () => {
     setup([plan()]);
-    expect(await screen.findByText("番茄炒蛋 · 葱爆羊肉")).toBeInTheDocument();
+    expect(await dishesLine()).toBeInTheDocument();
     expect(screen.getByText("Nov 29 · 4 people")).toBeInTheDocument();
     expect(screen.getByText("✓ Confirmed")).toBeInTheDocument();
     expect(screen.getByText(/^To buy: 番茄, 大葱, 羊肉片…/)).toHaveTextContent("(4 items in all)");
@@ -75,13 +91,23 @@ describe("PlansView", () => {
 
   it("a deleted conversation with no list shows only the dishes", async () => {
     setup([plan({ conversation_exists: false, list_state: "none", items: [], item_count: 0 })]);
-    expect(await screen.findByText("番茄炒蛋 · 葱爆羊肉")).toBeInTheDocument();
+    expect(await dishesLine()).toBeInTheDocument();
     expect(screen.getByText("The list was not confirmed and was deleted with the conversation")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show list" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy list" })).not.toBeInTheDocument();
     expect(screen.queryByText(/^To buy/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete plan" })).toBeInTheDocument();
     expect(screen.queryByText("Conversation deleted")).not.toBeInTheDocument();
+  });
+
+  it("a dish with a recipe links to its page in a new tab; one whose recipe is gone is plain text", async () => {
+    setup([plan({ dishes: [{ title: "番茄炒蛋", recipe_id: 11 }, { title: "葱爆羊肉", recipe_id: null }] })]);
+    const link = await screen.findByRole("link", { name: "番茄炒蛋" });
+    expect(link.getAttribute("href")).toMatch(/\/library\/11$/);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("link", { name: "葱爆羊肉" })).not.toBeInTheDocument();
+    expect(await dishesLine()).toBeInTheDocument();
   });
 
   it("leaves out the people part when the headcount is unknown", async () => {
@@ -133,7 +159,7 @@ describe("PlansView", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     expect(callsTo(calls, "DELETE", "/api/saved-plans/7")).toHaveLength(1);
     await screen.findByText("Saved plans and lists will show here.");
-    expect(screen.queryByText("番茄炒蛋 · 葱爆羊肉")).not.toBeInTheDocument();
+    expect(screen.queryByText(DISHES_LINE, { selector: "p" })).not.toBeInTheDocument();
   });
 
   it("cancelling the delete keeps the card", async () => {
@@ -142,7 +168,7 @@ describe("PlansView", () => {
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(callsTo(calls, "DELETE", "/api/saved-plans/7")).toHaveLength(0);
-    expect(screen.getByText("番茄炒蛋 · 葱爆羊肉")).toBeInTheDocument();
+    expect(screen.getByText(DISHES_LINE, { selector: "p" })).toBeInTheDocument();
   });
 
   it("shows the empty line when there are no plans", async () => {

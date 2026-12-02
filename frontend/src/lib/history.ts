@@ -18,6 +18,8 @@ export type SavedPlan = {
   saved_at: string;
   headcount: number | null;
   titles: string[];
+  /** The dishes in order; `recipe_id` is null once the recipe was deleted from the library. */
+  dishes: { title: string; recipe_id: number | null }[];
   /** `none`: the plan has no list row (the list was never confirmed and went with its conversation). */
   list_state: "confirmed" | "draft" | "none";
   items: ListItem[];
