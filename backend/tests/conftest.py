@@ -6,12 +6,16 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, func, select
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.checkpoint import open_checkpointer
 from minemydinner.db import get_session
 from minemydinner.main import app
+from minemydinner.models import Base
+from minemydinner.seed import seed_all
 from minemydinner.settings import Settings
+from tests.recorded import mark_start
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,9 +30,47 @@ def engine(test_settings: Settings) -> Iterator[Engine]:
     config = Config(REPO_ROOT / "backend" / "alembic.ini")
     config.set_main_option("sqlalchemy.url", test_settings.test_database_url)
     command.upgrade(config, "head")
+    # Create the checkpoint tables before any test opens a transaction: their setup runs
+    # CREATE INDEX CONCURRENTLY, which waits for every open transaction, so on an empty
+    # database (CI) it would wait forever for the test's own session.
+    with open_checkpointer(test_settings.test_database_url):
+        pass
     test_engine = create_engine(test_settings.test_database_url)
     yield test_engine
     test_engine.dispose()
+
+
+# The tables seed_all writes, in insert order.
+SEED_TABLES = ("ingredients", "cookware", "always_in_stock", "diners")
+
+
+@pytest.fixture(scope="session")
+def seed_snapshot(engine: Engine) -> dict[str, list[dict]]:
+    """The rows the real seed_all writes, read once per session; nothing is committed."""
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            filled = [
+                name
+                for name in SEED_TABLES
+                if connection.scalar(select(func.count()).select_from(Base.metadata.tables[name]))
+            ]
+            if filled:
+                pytest.fail(
+                    "The test database's seed tables must be empty: " + ", ".join(filled)
+                    + " already hold rows."
+                )
+            with Session(bind=connection) as seeding:
+                seed_all(seeding)
+                seeding.flush()
+            snapshot = {}
+            for name in SEED_TABLES:
+                table = Base.metadata.tables[name]
+                statement = select(table).order_by(*table.primary_key.columns)
+                snapshot[name] = [dict(row) for row in connection.execute(statement).mappings()]
+        finally:
+            transaction.rollback()
+    return snapshot
 
 
 @pytest.fixture
@@ -37,6 +79,7 @@ def session(engine: Engine) -> Iterator[Session]:
     with engine.connect() as connection:
         transaction = connection.begin()
         with Session(bind=connection, join_transaction_mode="create_savepoint") as test_session:
+            mark_start(test_session)
             yield test_session
         transaction.rollback()
 

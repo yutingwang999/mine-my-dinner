@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from minemydinner.agent.graph import OTHER_REPLY_EN, GraphDeps, build_graph
 from minemydinner.agent.records import PlanningRecorder
@@ -23,6 +23,7 @@ from minemydinner.models import AppPreference, PlanningRun
 from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client, tool_call
 from tests.planningfakes import L, make_recipe, rollback_session_factory, stock
 from tests.recipefakes import seeded  # noqa: F401
+from tests.recorded import latest_run
 
 
 def sse(response) -> list[tuple[str, Any]]:
@@ -310,7 +311,7 @@ def test_models_down_yields_error_event_finishes_record_and_stays_resumable(
     assert of(events, "error") == [{"code": "models_unavailable"}]
     assert names(events)[-2:] == ["error", "done"] and "plan" not in names(events)
     chat_env.session.expire_all()
-    run = chat_env.session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    run = latest_run(chat_env.session)
     assert run.final_passed is False and run.final_plan is None and run.retries == 0
     # The conversation stays resumable: a new message works once the model is back.
     model.invoke = working
@@ -361,13 +362,13 @@ def test_client_disconnect_mid_run_finishes_the_record(client, chat_env):
         if '"context"' in chunk:  # the planning record exists from here on
             break
     chat_env.session.expire_all()
-    run = chat_env.session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    run = latest_run(chat_env.session)
     assert run.final_passed is None
     # Starlette does not call close(); the generator is closed on garbage collection or
     # explicitly, and either way its finally block runs.
     stream.close()
     chat_env.session.expire_all()
-    run = chat_env.session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    run = latest_run(chat_env.session)
     assert run.final_passed is False and run.final_plan is None
     assert not any("done" in c for c in chunks)
     # The thread's lock is free again.

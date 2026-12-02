@@ -825,7 +825,6 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 
 ## Deferred from Phase 1 plan 3b-3a
 
-- `Open` **Speed up and tidy the backend test suite (user, 2026-11-30) (→ code health, after plan 3b-3a; timing not decided).** The full backend suite takes about 15 minutes at about 1,900 tests, mostly database and whole-graph tests. Find the slowest tests (`pytest --durations`), share prepared data or use tests that need no database where the behaviour allows, and merge tests that cover the same rule twice. Delete nothing that guards a past bug or a stated rule; the evaluation scenario sets stay as they are (the user decided not to delete any now).
 - `Open` **A second button after a plan-anew button relies on the constraints for categories (Task 3 fix round 1) (→ code health, any step).** A button that plans anew takes the meal-avoid categories its card's request carries; a further button on the resulting card finds them only in the stored constraints. The chain is untested.
 - `Open` **Typed saving small gaps (Task 4 review) (→ code health, any step).** The `card_updated` event finds its target card by value equality, not by reply id; `turn_saved` misses a re-save of the same card; an import is out of order.
 - `Open` **Category guard small gaps (category guard review) (→ code health, any step).** `meal_rules`'s docstring does not mention that a word which is one dictionary food takes no category; `_is_one_food` runs twice per word (in `with_meal_avoid` and in `meal_rules`); a personal alias equal to a group word (for example an alias "肉") makes the word one food, untested.
@@ -835,7 +834,10 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 - `Note` **Shorter reader prompts did not hold up on deepseek-flash (rounds 19 and 20; user 2026-12-01: recorded, no plan to act yet).** `follow_up_v13` (4,661 characters, a rewrite of `follow_up_v12`'s rules) lost the people-with-a-change reading on the development and diner sets, and `follow_up_v14` (v13 plus those lines) was perfect on development (73/73) but averaged 48.67/54 on the revise regression sets, below v12's 50.0, with one must-never-be-wrong. The short form fit the development sentences and generalized less well. If the reader is shortened later, add development sentences for the forms the regression misses showed (a fresh start, a food group dropped, a named swap) before the rewrite, and judge it with a full round.
 
 <details>
-<summary>Closed items (1)</summary>
+<summary>Closed items (2)</summary>
+
+- `Done` **Speed up and tidy the backend test suite (user, 2026-11-30) (→ code health, after plan 3b-3a; timing not decided).** The full backend suite takes about 15 minutes at about 1,900 tests, mostly database and whole-graph tests. Find the slowest tests (`pytest --durations`), share prepared data or use tests that need no database where the behaviour allows, and merge tests that cover the same rule twice. Delete nothing that guards a past bug or a stated rule; the evaluation scenario sets stay as they are (the user decided not to delete any now).
+  - Status (2026-12-02): done by the backend test speed-up. The full suite went from 1,295 s for 1,981 tests to 215 s for 1,989 tests (`pytest -q`, 3 min 35 s). Run records are read only from the test's own rows (`tests/recorded.py`, with a guard test in `tests/test_test_tools.py`), and the seeded dictionary is restored from a per-session snapshot instead of running `seed_all` for each test (`seed_snapshot` in `tests/conftest.py`, `restore_seed` and `seeded` in `tests/recipefakes.py`). Merging duplicate tests was dropped by the user (2026-12-02); no test was deleted or weakened. Deferred review findings are in "Deferred from the backend test speed-up".
 
 - `Done` **The evaluation runner does not flag fallback calls (round 19) (→ T1.10).** When the DeepSeek balance ran out mid-round, every call went to the fallback model and the runs ended normally, so round 19 was first read as `follow_up_v13`'s results. The runner should count calls with `fallback_used` per run, print them, and mark a run with any fallback in a judged turn as not comparable.
   - Status (2026-12-01): plan 3b-3b Task 2: the runner counts model calls with `fallback_used` per scenario (`results.jsonl`) and per run (`fallback_calls` in `summary.json` and the printed summary). Whether a run counts is still judged by the controller from that count (plan 3b-3b Global Constraints).
@@ -870,5 +872,21 @@ Findings judged safe to defer during plan 3b-3b's task reviews, evaluation round
 
 - `Superseded` **Until a new parse version ships, `parse_v8` meets code that no longer reinterprets (Task 3 review).** From Task 3 on, a first message such as "三个菜，一荤一素" that `parse_v8` gives as two exact sides gets the count question, and group words reach the meal only through `avoid_groups` (which `parse_v8` does not know) or the re-ask. Development runs before `parse_v9` show this; if neither new version meets the standard, Task 9 reverts Tasks 3 and 4 together with keeping `parse_v8` (plan, Global Constraints).
   - Status (2026-12-02): `parse_v10` ships (round 22; user 2026-12-02), so the interim is over and no revert was needed.
+
+</details>
+
+## Deferred from the backend test speed-up
+
+Findings judged safe to defer during the task reviews of the backend test speed-up (design and plan of 2026-12-02).
+
+- `Open` **The run-record guard is line-based (Task 1 review) (→ code health, any step).** It misses a multi-line `select(` followed by `PlanningRun)` on the next line, and `session.query(PlanningRun)`. Nothing like that exists today.
+- `Open` **`seeded` is defined twice and `SEED_TABLES` is imported from `tests.conftest` (Task 2 review) (→ code health, any step).** `test_imports_api.py`'s local `seeded` is now a copy of the one in `tests/recipefakes.py`, and `test_normalize.py`'s `session_seeded` could take `seeded`. `tests/recipefakes.py` and `tests/test_test_tools.py` import `SEED_TABLES` from `tests.conftest`, which pytest discourages; move the constant to a plain helper module.
+- `Open` **`restore_seed` assumes ingredient parents are one level deep, and its equality tests are thin (Task 2 review) (→ code health, any step).** `restore_seed` does not assert the one-level assumption (`test_restored_seed_equals_seed_all` would most likely catch a deeper chain). That test compares `always_in_stock` and `diners` with a fresh `seed_all` only by names, and `test_seed_all_writes_only_the_snapshot_tables` compares row counts, so it would miss an update to an existing row (irrelevant on the empty test database).
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **The "only this test's rows" helper tests can pass on an empty test database (Task 1 review) (→ code health, any step).** The tests in `tests/test_test_tools.py` that check the helpers see only this test's rows pass vacuously when nothing exists below the mark. Assert the mark is above 0, or write a row before re-marking.
+  - Status (2026-12-02): final-review fix wave: each test writes a row, marks again, and asserts the earlier row is excluded.
 
 </details>

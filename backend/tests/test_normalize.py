@@ -2,13 +2,12 @@ import pytest
 
 from minemydinner.extraction.normalize import find_term_owner, match_cookware, match_ingredient
 from minemydinner.models import Cookware, Ingredient
-from minemydinner.seed import seed_all
+from tests.recipefakes import restore_seed
 
 
 @pytest.fixture
-def session_seeded(session):
-    seed_all(session)
-    session.flush()
+def session_seeded(session, seed_snapshot):
+    restore_seed(session, seed_snapshot)
     return session
 
 
