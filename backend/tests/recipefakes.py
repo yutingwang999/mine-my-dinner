@@ -58,7 +58,18 @@ def restore_seed(session, snapshot: dict[str, list[dict]]) -> None:
         for batch in batches:
             if batch:
                 session.execute(insert(table), batch)
+        if "id" in table.columns and rows:
+            _move_sequence_past(session, name, max(row["id"] for row in rows))
     session.flush()
+
+
+def _move_sequence_past(session, table_name: str, max_id: int) -> None:
+    """Keep the table's id sequence above the restored ids. The evaluation runner's
+    `clear_app_tables` restarts sequences, so on a fresh database (CI) the next id could
+    otherwise be one the snapshot already uses."""
+    sequence = session.scalar(select(func.pg_get_serial_sequence(table_name, "id")))
+    if session.scalar(select(func.nextval(sequence))) <= max_id:
+        session.execute(select(func.setval(sequence, max_id)))
 
 
 @pytest.fixture

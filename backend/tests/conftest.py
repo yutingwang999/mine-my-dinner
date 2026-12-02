@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, event, func, select
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.checkpoint import open_checkpointer
 from minemydinner.db import get_session
 from minemydinner.main import app
 from minemydinner.models import Base
@@ -29,6 +30,11 @@ def engine(test_settings: Settings) -> Iterator[Engine]:
     config = Config(REPO_ROOT / "backend" / "alembic.ini")
     config.set_main_option("sqlalchemy.url", test_settings.test_database_url)
     command.upgrade(config, "head")
+    # Create the checkpoint tables before any test opens a transaction: their setup runs
+    # CREATE INDEX CONCURRENTLY, which waits for every open transaction, so on an empty
+    # database (CI) it would wait forever for the test's own session.
+    with open_checkpointer(test_settings.test_database_url):
+        pass
     test_engine = create_engine(test_settings.test_database_url)
     yield test_engine
     test_engine.dispose()
