@@ -388,7 +388,7 @@
     "ingredientField": "食材",
     "allergen": "过敏原",
     "text": "描述",
-    "deleteFriendNotice": "这位朋友的饮食规则也会一起删除，已保存的菜单不受影响。",
+    "deleteFriendNotice": "朋友的饮食规则会一起删除，已保存的方案不受影响；提到这位朋友的对话要在<link>对话列表</link>里另外删除。",
     "noRules": "没有规则。"
   },
   "ruleType": {
@@ -680,6 +680,8 @@
       "dinersLine": "按{names}排除",
       "dinersLineOthers": "按{names}排除，另外 {count} 人的忌口未知",
       "dinersOthersOnly": "另外 {count} 人的忌口未知",
+      "dinersLineOthersNone": "按{names}排除，另外 {count} 人没有忌口",
+      "dinersOthersOnlyNone": "另外 {count} 人没有忌口",
       "dinerSelf": "我",
       "dinerGuests": "{count, plural, one {一位客人} other {# 位客人}}",
       "nameSeparator": "、",

@@ -718,6 +718,29 @@ describe("PlanCard diners and left-out dishes", () => {
     expect(screen.getByText("另外 2 人的忌口未知")).toBeInTheDocument();
   });
 
+  it("others answered 'none' read as no limits", () => {
+    const { unmount } = zhCard(plan({ diners: [], others: 2, others_answer: "none" }));
+    expect(screen.getByText("另外 2 人没有忌口")).toBeInTheDocument();
+    unmount();
+    const named = [
+      { name: null, is_self: true, guest: false },
+      { name: "小王", is_self: false, guest: false },
+    ];
+    const second = zhCard(plan({ diners: named, others: 2, others_answer: "none" }));
+    expect(screen.getByText("按我、小王排除，另外 2 人没有忌口")).toBeInTheDocument();
+    second.unmount();
+    renderWithProviders(<PlanCard plan={plan({ diners: [], others: 2, others_answer: "none" })} />);
+    expect(screen.getByText("2 other people have no restrictions")).toBeInTheDocument();
+  });
+
+  it("others answered 'unsure' or not answered read as unknown", () => {
+    const { unmount } = zhCard(plan({ diners: [], others: 2, others_answer: "unsure" }));
+    expect(screen.getByText("另外 2 人的忌口未知")).toBeInTheDocument();
+    unmount();
+    zhCard(plan({ diners: [], others: 2, others_answer: undefined }));
+    expect(screen.getByText("另外 2 人的忌口未知")).toBeInTheDocument();
+  });
+
   it("lists the left-out dishes on an early-stop reply with no dishes", () => {
     renderWithProviders(
       <PlanCard

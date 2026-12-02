@@ -219,6 +219,9 @@ def card_base(state_values: dict, session: Session) -> dict:
         "semantic_paused": notes.get("semantic_paused", False),
         "diners": diners,
         "others": others,
+        # What the diner card's answer said about them: "none" (no limits), "unsure", or
+        # None (not asked, or no card).
+        "others_answer": (state_values.get("settled_diners") or {}).get("others_answer"),
         "reasons": [],
         # This meal's one-meal avoidance (plan 3b-1b spec 5.4), the base a revision carries.
         "meal_avoid": list(state_values["constraints"].get("meal_avoid") or []),

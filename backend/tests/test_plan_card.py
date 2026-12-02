@@ -248,3 +248,17 @@ def test_stored_category_dropped_for_a_single_food(session, seeded):  # noqa: F8
     assert [r.ingredient_id for r in meal_rules(session, ["白菜"], {"白菜": "vegetable"})] == [
         cabbage.id
     ]
+
+
+def test_card_carries_the_others_answer(graph_env, veg, meat):  # noqa: F811
+    session = graph_env.session
+    out = plan(graph_env, "dinner", replies=[final_proposal([veg.id, meat.id])])
+    state = _state(session, out["current_plan"])
+    assert card_base(state, session)["others_answer"] is None
+    self_id = state["constraints"]["diner_ids"][0]
+    for answer in ("none", "unsure"):
+        state["settled_diners"] = {
+            "diner_ids": [self_id], "others": 2, "others_answer": answer, "guest_names": {},
+        }
+        base = card_base(state, session)
+        assert base["others"] == 2 and base["others_answer"] == answer

@@ -388,7 +388,7 @@
     "ingredientField": "Ingredient",
     "allergen": "Allergen",
     "text": "Description",
-    "deleteFriendNotice": "This friend's dietary rules are deleted too. Saved menus are not affected.",
+    "deleteFriendNotice": "This friend's dietary rules are deleted too. Saved menus are not affected. Conversations that mention this friend must be deleted separately in the <link>conversation list</link>.",
     "noRules": "No rules."
   },
   "ruleType": {
@@ -680,6 +680,8 @@
       "dinersLine": "Checked against: {names}",
       "dinersLineOthers": "Checked against: {names}; {count, plural, one {# more person has} other {# more people have}} unknown limits",
       "dinersOthersOnly": "{count, plural, one {# person has} other {# people have}} unknown limits",
+      "dinersLineOthersNone": "Checked against: {names}; {count, plural, one {# other person has} other {# other people have}} no restrictions",
+      "dinersOthersOnlyNone": "{count, plural, one {# other person has} other {# other people have}} no restrictions",
       "dinerSelf": "you",
       "dinerGuests": "{count, plural, one {a guest} other {# guests}}",
       "nameSeparator": ", ",

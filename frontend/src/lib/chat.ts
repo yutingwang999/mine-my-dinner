@@ -97,6 +97,8 @@ export type ChatPlan = {
   diners: PlanDiner[];
   /** People eating who match no diner; their limits are unknown. */
   others: number;
+  /** What the diner card's answer said about them; absent on cards saved earlier (unknown). */
+  others_answer?: "none" | "unsure" | null;
   semantic_paused: boolean;
   passed: boolean;
   /**

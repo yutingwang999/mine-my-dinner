@@ -207,8 +207,10 @@ function DinersLine({ plan }: { plan: ChatPlan }) {
   if (unnamed > 0) parts.push(t("dinerGuests", { count: unnamed }));
   const names = parts.join(t("nameSeparator"));
   let text: string;
-  if (diners.length === 0) text = t("dinersOthersOnly", { count: others });
-  else if (others > 0) text = t("dinersLineOthers", { names, count: others });
+  // Absent (a card saved earlier) reads as unknown, like "unsure".
+  const none = plan.others_answer === "none";
+  if (diners.length === 0) text = t(none ? "dinersOthersOnlyNone" : "dinersOthersOnly", { count: others });
+  else if (others > 0) text = t(none ? "dinersLineOthersNone" : "dinersLineOthers", { names, count: others });
   else text = t("dinersLine", { names });
   // Dishes kept against someone's rule: the line no longer says the plan follows every rule.
   // This meal's own wish is no one's rule, so a dish kept against it is not counted here.
