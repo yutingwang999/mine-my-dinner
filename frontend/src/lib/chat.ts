@@ -334,6 +334,18 @@ export function put(path: string, data: unknown): Promise<Response> {
   });
 }
 
+export function patch(path: string, data: unknown): Promise<Response> {
+  return call(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+export function del(path: string): Promise<Response> {
+  return call(path, { method: "DELETE" });
+}
+
 export async function startThread(): Promise<string> {
   const body = (await (await post("/api/chat/threads")).json()) as { thread_id: string };
   return body.thread_id;
