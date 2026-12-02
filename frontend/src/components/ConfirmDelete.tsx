@@ -14,7 +14,7 @@ type Props = {
   label?: string;
   question?: string;
   confirmLabel?: string;
-  /** Classes of the first button; the soft danger look by default. */
+  /** Classes of the first button; the danger text button by default. */
   className?: string;
 };
 
@@ -26,7 +26,7 @@ export function ConfirmDelete({
   label,
   question,
   confirmLabel,
-  className = "btn-danger",
+  className = "btn-danger-text",
 }: Props) {
   const t = useTranslations("common");
   const errorText = useErrorText();
@@ -57,7 +57,7 @@ export function ConfirmDelete({
   return (
     <span role="group" className="confirm-box">
       <span>{question ?? t("confirmDelete", { name })}</span> {notice && <span>{notice}</span>}{" "}
-      <button type="button" className="btn-danger-solid" disabled={busy} onClick={confirm}>
+      <button type="button" className="btn-danger" disabled={busy} onClick={confirm}>
         {confirmLabel ?? t("yesDelete")}
       </button>
       <button type="button" onClick={() => setAsking(false)}>

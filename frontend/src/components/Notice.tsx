@@ -7,6 +7,7 @@ type Props = {
   kind: NoticeKind;
   /** A line tied to one field or one person: icon, colour and leading word, no box. */
   inline?: boolean;
+  /** An error is an alert unless another role is given; other kinds have a role only when given. */
   role?: "alert" | "status";
   /** For layout only (position, width), never for look. */
   className?: string;
@@ -58,7 +59,7 @@ export function Notice({ kind, inline = false, role, className, children }: Prop
     .join(" ");
 
   return (
-    <div className={classes} role={role}>
+    <div className={classes} role={role ?? (kind === "error" ? "alert" : undefined)}>
       <NoticeIcon kind={kind} />
       <div className="notice-body">
         {lead !== null && (

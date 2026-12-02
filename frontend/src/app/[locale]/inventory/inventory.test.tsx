@@ -114,7 +114,7 @@ describe("inventory", () => {
     search = new URLSearchParams("tab=always");
     setup();
     const salt = within(await screen.findByTestId("always-3"));
-    expect(salt.getByRole("button", { name: "Remove" })).toHaveClass("btn-danger");
+    expect(salt.getByRole("button", { name: "Remove" })).toHaveClass("btn-danger-text");
   });
 
   it("makes the add button of a stock row primary", async () => {

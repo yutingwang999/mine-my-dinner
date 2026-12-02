@@ -27,24 +27,14 @@ const STYLE_FILES = [
  */
 const ALLOWED_LITERALS: Record<string, string[]> = {
   "app/styles/chat.css": ["#dc2626", "#dc2626", "#dc262614", "#fff", "rgb(0 0 0 / 0.4)", "rgb(0 0 0 / 0.4)"],
-  "app/styles/components.css": [
-    "#8886",
-    "#8886",
-    "#b91c1c",
-    "#b91c1c",
-    "#dc2626",
-    "#dc2626",
-    "#dc2626",
-    "#dc2626",
-    "#dc262614",
-    "#dc26261a",
-    "#ffffff",
-  ],
   "app/styles/dictionary.css": ["#8883"],
   "app/styles/import-review.css": ["#8884", "#8886", "#d97706", "#d9770614"],
   "app/styles/library.css": ["#d64545"],
   "app/styles/people.css": ["rgb(0 0 0 / 0.12)"],
 };
+
+/** Style files already moved onto the tokens: no raw font size, padding, margin or gap. */
+const MOVED_FILES = ["base", "components"];
 
 function read(file: string): string {
   return fs.readFileSync(file, "utf8");
@@ -157,6 +147,20 @@ describe("style files", () => {
       }
       expect(contrast(all["--danger-text"], all["--danger"])).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it.each(MOVED_FILES)("%s.css sizes its text and spacing only with the tokens", (name) => {
+    const code = read(path.join(stylesDir, `${name}.css`)).replace(/\/\*[\s\S]*?\*\//g, "");
+    const raw: string[] = [];
+    const declarations = /(?:^|[;{\s])((?:font-size|padding|margin|gap|row-gap|column-gap)[\w-]*)\s*:\s*([^;}]+)/g;
+    for (const match of code.matchAll(declarations)) {
+      // Each part is a token, 0 or auto; -1px is the visually-hidden helper's margin.
+      const parts = match[2].trim().split(/\s+/);
+      if (!parts.every((part) => /^(?:var\(--(?:fs-[a-z]+|sp-\d)\)|0|auto|inherit|-1px)$/.test(part))) {
+        raw.push(`${match[1]}: ${match[2].trim()}`);
+      }
+    }
+    expect(raw).toEqual([]);
   });
 
   it("holds no colour literal outside tokens.css except the listed ones", () => {

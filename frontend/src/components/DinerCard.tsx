@@ -453,7 +453,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                           {isEditing && (
                             <button
                               type="button"
-                              className="btn-danger btn-small"
+                              className="btn-danger-text btn-small"
                               disabled={busy}
                               onClick={() => removeRule(row.diner_id, rule.id)}
                             >
@@ -544,7 +544,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                     </button>
                     <button
                       type="button"
-                      className="btn-text btn-danger"
+                      className="btn-danger-text"
                       disabled={busy}
                       onClick={() => removeGuest(guest.key)}
                     >

@@ -301,11 +301,11 @@ export function IngredientReviewRow({
         </span>
         <span className="line-actions">
           {onUngroup && (
-            <button type="button" className="compact" onClick={onUngroup}>
+            <button type="button" className="btn-small" onClick={onUngroup}>
               {t("choiceOut")}
             </button>
           )}
-          <button type="button" className="btn-danger compact" onClick={onRemove}>
+          <button type="button" className="btn-danger-text btn-small" onClick={onRemove}>
             {t("remove")}
           </button>
         </span>

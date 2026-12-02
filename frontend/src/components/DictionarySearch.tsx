@@ -93,7 +93,7 @@ export function DictionarySearch<T extends DictionaryEntry>({
             <li key={entry.id}>
               <button
                 type="button"
-                className="chip"
+                className="chip btn-small"
                 aria-label={`${t("choose")} ${name}`}
                 aria-pressed={selectedId === undefined ? undefined : selectedId === entry.id}
                 onClick={() => onChoose(entry, query)}

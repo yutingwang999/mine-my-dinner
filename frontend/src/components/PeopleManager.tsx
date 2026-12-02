@@ -114,7 +114,7 @@ function DinerCard({ diner, onChanged }: { diner: Diner; onChanged: () => void }
           <span className="person-slot" aria-hidden="true" />
         ) : (
           <ConfirmDelete
-            className="btn-text btn-danger person-delete"
+            className="btn-danger-text person-delete"
             name={diner.display_name}
             notice={t.rich("deleteFriendNotice", {
               link: (chunks) => <Link href="/">{chunks}</Link>,

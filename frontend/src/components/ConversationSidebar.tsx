@@ -185,7 +185,7 @@ export function ConversationSidebar({
                             <button
                               type="button"
                               role="menuitem"
-                              className="btn-danger"
+                              className="btn-danger-text"
                               onClick={() => {
                                 setMenuFor(null);
                                 setNotice(null);
@@ -224,7 +224,7 @@ export function ConversationSidebar({
               <button type="button" disabled={busy} onClick={() => setDeleting(null)}>
                 {common("cancel")}
               </button>
-              <button type="button" className="btn-danger-solid" disabled={busy} onClick={confirmDelete}>
+              <button type="button" className="btn-danger" disabled={busy} onClick={confirmDelete}>
                 {t("delete")}
               </button>
             </div>

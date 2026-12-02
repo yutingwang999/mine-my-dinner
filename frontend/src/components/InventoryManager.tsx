@@ -171,7 +171,7 @@ function RefList({
           visible.map((item) => (
             <li key={item.id} data-testid={`${testId}-${item.id}`}>
               <span>{entryName(asEntry(item), locale)}</span>
-              <button type="button" className="btn-danger" onClick={() => run(() => remove(item.id))}>
+              <button type="button" className="btn-danger-text" onClick={() => run(() => remove(item.id))}>
                 {tCommon("remove")}
               </button>
             </li>
@@ -279,7 +279,7 @@ export function InventoryManager() {
                   </span>
                   <button
                     type="button"
-                    className="btn-danger"
+                    className="btn-danger-text"
                     onClick={async () => {
                       try {
                         await api.deleteInventory(row.ingredient_id);

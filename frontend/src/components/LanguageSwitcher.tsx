@@ -63,7 +63,7 @@ function Switcher({ search }: { search: string }) {
           <span>{t("switchWarning", { count: drafts.length })}</span>{" "}
           <button
             type="button"
-            className="btn-danger-solid"
+            className="btn-danger"
             onClick={() => router.push(hrefWithQuery, { locale: confirming })}
           >
             {t("switchAnyway")}

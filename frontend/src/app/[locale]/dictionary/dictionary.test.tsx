@@ -283,7 +283,7 @@ describe("dictionary", () => {
     await userEvent.click(row.getByRole("button", { name: "Link to an existing entry" }));
     await userEvent.type(row.getByRole("searchbox", { name: "Search the dictionary" }), "牛肉");
     const chip = await row.findByRole("button", { name: "Choose minced beef" });
-    expect(chip).toHaveClass("chip");
+    expect(chip).toHaveClass("chip", "btn-small");
     expect(chip.closest("ul")).toHaveClass("search-results");
   });
 
@@ -340,7 +340,7 @@ describe("dictionary", () => {
     search = new URLSearchParams("tab=mine");
     setup();
     const own = within(await screen.findByTestId("user-ingredient-9"));
-    expect(own.getByRole("button", { name: "Delete" })).toHaveClass("btn-danger");
+    expect(own.getByRole("button", { name: "Delete" })).toHaveClass("btn-danger-text");
     await userEvent.click(own.getByRole("button", { name: "Edit" }));
     expect(own.getByRole("button", { name: "Save" })).toHaveClass("btn-primary");
   });

@@ -81,6 +81,32 @@ describe("Notice", () => {
     expect(line.querySelector(".notice-lead")).toHaveTextContent("Warning");
   });
 
+  it("makes an error an alert by default; other kinds have no role unless given", () => {
+    renderIn(
+      "en",
+      <>
+        <Notice kind="error">Failed.</Notice>
+        <Notice kind="warning">Careful.</Notice>
+        <Notice kind="info">Note.</Notice>
+        <Notice kind="success">Done.</Notice>
+      </>,
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Error: Failed.");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("keeps a given role on an error", () => {
+    renderIn(
+      "en",
+      <Notice kind="error" role="status">
+        Failed.
+      </Notice>,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Error: Failed.");
+  });
+
   it("passes the role and a layout class through", () => {
     renderIn(
       "en",

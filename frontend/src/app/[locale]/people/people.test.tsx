@@ -62,7 +62,7 @@ describe("people", () => {
     const friend = within(await screen.findByTestId("diner-2"));
     expect(friend.getByRole("button", { name: "New rule" })).toHaveClass("btn-text");
     expect(friend.getByRole("button", { name: "Rename" })).toHaveClass("btn-text");
-    expect(friend.getByRole("button", { name: "Delete" })).toHaveClass("btn-text", "btn-danger");
+    expect(friend.getByRole("button", { name: "Delete" })).toHaveClass("btn-danger-text");
     expect(friend.queryByRole("heading", { name: "Rules" })).toBeNull();
   });
 

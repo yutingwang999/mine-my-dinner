@@ -60,7 +60,7 @@ describe("review", () => {
   it("uses the shared button classes: Save recipe primary, Remove danger", () => {
     setup();
     expect(screen.getByRole("button", { name: "Save recipe" })).toHaveClass("btn-primary");
-    expect(within(row("葱花")).getByRole("button", { name: "Remove" })).toHaveClass("btn-danger");
+    expect(within(row("葱花")).getByRole("button", { name: "Remove" })).toHaveClass("btn-danger-text");
   });
 
   it("shows the three unmatched-line actions as one compact group, and the toggles close on a second click", async () => {

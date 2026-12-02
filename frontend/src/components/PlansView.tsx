@@ -336,7 +336,7 @@ export function PlansView({ onOpenConversation, reloadKey = 0, disabled = false 
               <button type="button" disabled={busy} onClick={() => setDeleting(null)}>
                 {common("cancel")}
               </button>
-              <button type="button" className="btn-danger-solid" disabled={busy} onClick={() => void confirmDelete()}>
+              <button type="button" className="btn-danger" disabled={busy} onClick={() => void confirmDelete()}>
                 {common("delete")}
               </button>
             </div>

@@ -706,7 +706,7 @@ export function ReviewForm({
               <span>{name}</span>
               <button
                 type="button"
-                className="btn-danger"
+                className="btn-danger-text"
                 aria-label={t("removeSupply", { name })}
                 onClick={() => setSupplies((current) => current.filter((item) => item !== name))}
               >

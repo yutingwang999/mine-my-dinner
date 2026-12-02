@@ -41,9 +41,9 @@ describe("recipe page", () => {
     mockFetch({ "GET /api/recipes/1": () => savedRecipe() });
     renderWithProviders(<RecipePage id={1} />);
     const trigger = await screen.findByRole("button", { name: "Delete" });
-    expect(trigger).toHaveClass("btn-danger");
+    expect(trigger).toHaveClass("btn-danger-text");
     await userEvent.click(trigger);
-    expect(screen.getByRole("button", { name: /^Yes/ })).toHaveClass("btn-danger-solid");
+    expect(screen.getByRole("button", { name: /^Yes/ })).toHaveClass("btn-danger");
   });
 
   it("keeps the library search in the back link", async () => {

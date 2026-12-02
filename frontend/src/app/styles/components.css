@@ -1,55 +1,113 @@
-/* Shared components. The first part holds the existing shared rules; the token-based
-   component classes (btn, ui-card, ui-field, ui-input, notice) follow at the end. */
+/* Shared components. Every size, space and colour here comes from tokens.css. */
 
-/* A plain button is the secondary style; primary and danger are marked with a class. */
-button {
+/* ===== Buttons: five kinds, two sizes (spec 6.2). =====
+   Every button element is the secondary kind. A class picks another kind: btn-primary,
+   btn-text, btn-danger (solid, for the final "yes, delete") or btn-danger-text (the first
+   click of delete and remove); btn-small picks the small size. The btn class gives a link the
+   same look and lays out an icon beside the text. Area files and one-off button classes add
+   only layout (position, width, margin), never their own look. */
+button,
+.btn {
   min-height: var(--control-height);
-  padding: 0 0.85rem;
+  padding: 0 var(--sp-3);
   border: 1px solid var(--control-border);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--control);
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
-  border-color: var(--accent);
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
 }
 
-button:disabled {
+button:hover:not(:disabled),
+.btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+button:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled,
+.btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-button[type="submit"],
-.btn-primary {
+:is(button, .btn).btn-small {
+  min-height: var(--control-height-small);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+:is(button, .btn).btn-primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
 }
 
-button.btn-primary:hover:not(:disabled) {
+:is(button, .btn).btn-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 88%, var(--foreground));
+  border-color: color-mix(in srgb, var(--accent) 88%, var(--foreground));
 }
 
-/* btn-danger: soft red text on the secondary look, for the first click of delete and remove.
-   btn-danger-solid: filled red, only for the final "yes, delete" inside a confirm box. */
-button.btn-danger {
-  color: var(--danger-legacy);
+:is(button, .btn).btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-text);
+  font-weight: 600;
 }
 
-button.btn-danger:hover:not(:disabled) {
-  border-color: var(--danger-legacy);
+:is(button, .btn).btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, var(--foreground));
+  border-color: color-mix(in srgb, var(--danger) 88%, var(--foreground));
 }
+
+:is(button, .btn):is(.btn-text, .btn-danger-text) {
+  padding-inline: var(--sp-2);
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+}
+
+:is(button, .btn).btn-danger-text {
+  color: var(--danger);
+}
+
+:is(button, .btn).btn-text:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+:is(button, .btn).btn-danger-text:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+/* ===== Older shared rules, now on the tokens. ===== */
 
 .card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 1rem 1.25rem;
-  margin-bottom: 1rem;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
 }
 
 .card > h2 {
@@ -57,7 +115,7 @@ button.btn-danger:hover:not(:disabled) {
 }
 
 .hint {
-  font-size: 0.875rem;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -65,7 +123,7 @@ button.btn-danger:hover:not(:disabled) {
 .stack-field {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: var(--sp-1);
   font-weight: 600;
 }
 
@@ -78,7 +136,7 @@ button.btn-danger:hover:not(:disabled) {
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--sp-2);
   align-items: center;
 }
 
@@ -94,8 +152,8 @@ button.btn-danger:hover:not(:disabled) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding: 0.5rem 0;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) 0;
   border-bottom: 1px solid var(--border);
 }
 
@@ -106,7 +164,7 @@ button.btn-danger:hover:not(:disabled) {
 .row-main {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
+  gap: var(--sp-1) var(--sp-3);
   align-items: baseline;
 }
 
@@ -114,22 +172,24 @@ button.btn-danger:hover:not(:disabled) {
   flex-basis: 100%;
 }
 
+/* The older notice boxes (notice-warning, notice-info without the <Notice> icon). Each area
+   moves its notices onto <Notice> in its own batch; the box rules below then take over. */
 .notice {
-  border-radius: 6px;
-  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-notice);
+  padding: var(--sp-2) var(--sp-3);
 }
 
 .notice-warning {
-  border: 1px solid #dc2626;
-  background: #dc262614;
+  border: 1px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
 .notice-info {
-  border: 1px solid #8886;
+  border: 1px solid var(--border);
 }
 
 .notice ul {
-  margin-left: 1.25rem;
+  margin-left: var(--sp-5);
 }
 
 /* A boxed notice keeps equal space above and below: no outer margin on its first and last
@@ -145,19 +205,19 @@ button.btn-danger:hover:not(:disabled) {
 }
 
 .badge {
-  border: 1px solid #8886;
+  border: 1px solid var(--control-border);
   border-radius: 999px;
-  padding: 0 0.4rem;
-  font-size: 0.75rem;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-xs);
 }
 
 .pager {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1rem;
+  gap: var(--sp-2) var(--sp-4);
   align-items: center;
   justify-content: space-between;
-  margin: 0.5rem 0;
+  margin: var(--sp-2) 0;
 }
 
 .pager-bottom {
@@ -168,13 +228,8 @@ button.btn-danger:hover:not(:disabled) {
 .pager-size {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--sp-2);
   align-items: center;
-}
-
-/* A text-style danger button (remove, delete) keeps its red, which the later btn-text colour would override. */
-button.btn-text.btn-danger {
-  color: var(--danger-legacy);
 }
 
 /* An inline confirmation for an action that loses data: hard to miss. */
@@ -182,119 +237,17 @@ button.btn-text.btn-danger {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.6rem;
-  border: 1px solid #dc2626;
-  border-radius: 8px;
-  background: #dc26261a;
-}
-
-button.btn-danger-solid {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #ffffff;
-  font-weight: 600;
-}
-
-button.btn-danger-solid:hover:not(:disabled) {
-  background: #b91c1c;
-  border-color: #b91c1c;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-notice);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
 /* ===== Token-based components (T1.9b). =====
-   Pages move onto these area by area. Until an area moves, its older rules above and in
-   the area files keep their look: every rule here needs the new base class (btn,
-   ui-card, ui-field, ui-input) or, for notices, the drawn icon only <Notice> renders. */
-
-/* Buttons: btn is the secondary look; add btn-primary, btn-text, btn-danger (solid) or
-   btn-danger-text for the other kinds, and btn-small for the small size.
-   `button.btn` outranks the older `button[type="submit"]` fill, so a submit button with
-   only `btn` stays secondary. */
-.btn,
-button.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-2);
-  min-height: var(--control-height);
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-control);
-  background: var(--control);
-  color: var(--foreground);
-  font: inherit;
-  font-size: var(--fs-md);
-  line-height: 1.25;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  text-decoration: none;
-}
-
-.btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn.btn-small {
-  min-height: var(--control-height-small);
-  padding: 0 var(--sp-2);
-  font-size: var(--fs-sm);
-}
-
-.btn.btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-}
-
-.btn.btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, var(--foreground));
-  border-color: color-mix(in srgb, var(--accent) 88%, var(--foreground));
-}
-
-.btn.btn-danger {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--danger-text);
-  font-weight: 600;
-}
-
-.btn.btn-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 88%, var(--foreground));
-  border-color: color-mix(in srgb, var(--danger) 88%, var(--foreground));
-}
-
-.btn.btn-text,
-.btn.btn-danger-text {
-  padding-inline: var(--sp-2);
-  border-color: transparent;
-  background: none;
-  color: var(--accent);
-}
-
-.btn.btn-danger-text {
-  color: var(--danger);
-}
-
-.btn.btn-text:hover:not(:disabled) {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.btn.btn-danger-text:hover:not(:disabled) {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-}
+   Pages move their cards, fields and notices onto these area by area. Until an area moves,
+   its older rules keep their look: every rule here needs the new class (ui-card, ui-field,
+   ui-input) or, for notices, the drawn icon only <Notice> renders. */
 
 /* Cards: one border, radius and padding. */
 .ui-card {
