@@ -40,3 +40,19 @@ class AppPreference(Base):
     key: Mapped[str] = mapped_column(Text, primary_key=True)
     # A JSON null is a stored value; the column itself is never SQL NULL.
     value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+
+
+class Conversation(Base):
+    """One chat thread as the conversation list shows it. The thread's content lives in its
+    checkpoints; this row holds the title and the last activity."""
+
+    __tablename__ = "conversations"
+
+    thread_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

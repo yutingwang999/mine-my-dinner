@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.conversations import record_activity
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.saving import list_view
 from minemydinner.agent.saving_flow import locked_row, save_newest, touch
@@ -116,6 +117,7 @@ def save_plan(
             session.rollback()
             raise
         try:
+            record_activity(session, thread_id)
             session.commit()
         except Exception:
             session.rollback()
@@ -192,6 +194,7 @@ def _write_list(
     row.items = draft.model_dump(mode="json")
     row.confirmed = confirmed
     touch(row)
+    record_activity(session, thread_id)
     session.commit()
     return list_view(session, plan_id)
 
