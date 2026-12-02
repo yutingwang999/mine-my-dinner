@@ -8,7 +8,7 @@ from minemydinner.llm.client import AllModelsFailed, MonthlyCapExceeded, Structu
 from minemydinner.main import app
 from minemydinner.models import ExtractionLog, Recipe
 from minemydinner.imports.service import first_url
-from minemydinner.seed import seed_all
+from tests.recipefakes import restore_seed
 from tests.webfakes import *  # noqa: F403
 
 PAYLOAD = {
@@ -72,9 +72,8 @@ def fake_extraction(client):
 
 
 @pytest.fixture
-def seeded(session):
-    seed_all(session)
-    session.flush()
+def seeded(session, seed_snapshot):
+    restore_seed(session, seed_snapshot)
     return session
 
 

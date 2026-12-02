@@ -3,11 +3,15 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.records import PlanningRecorder
-from minemydinner.models import LlmCall
+from minemydinner.models import Base, LlmCall
+from minemydinner.seed import seed_all
+from tests.conftest import SEED_TABLES
 from tests.planningfakes import rollback_session_factory
+from tests.recipefakes import restore_seed
 from tests.recorded import calls_in_test, latest_run, run_count_in_test, runs_in_test
 
 
@@ -71,3 +75,73 @@ def test_no_test_reads_a_whole_record_table():
         if WHOLE_TABLE.search(line)
     ]
     assert found == [], "read run records through tests/recorded.py: " + ", ".join(found)
+
+
+def table_rows(connection, names) -> dict[str, list[dict]]:
+    """Rows of each table, ordered by primary key, as dicts."""
+    rows = {}
+    for name in names:
+        table = Base.metadata.tables[name]
+        statement = select(table).order_by(*table.primary_key.columns)
+        rows[name] = [dict(row) for row in connection.execute(statement).mappings()]
+    return rows
+
+
+def test_seed_all_writes_only_the_snapshot_tables(engine):
+    tables = Base.metadata.sorted_tables
+
+    def counts(connection) -> dict[str, int]:
+        return {t.name: connection.scalar(select(func.count()).select_from(t)) for t in tables}
+
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            before = counts(connection)
+            with Session(bind=connection) as seeding:
+                seed_all(seeding)
+                seeding.flush()
+            after = counts(connection)
+        finally:
+            transaction.rollback()
+    assert {name for name in before if before[name] != after[name]} == set(SEED_TABLES)
+
+
+def by_names(rows: dict[str, list[dict]]) -> dict:
+    """The seeded rows with ids replaced by names, so two seedings compare equal."""
+    ingredient_names = {row["id"]: row["name_zh"] for row in rows["ingredients"]}
+    ingredients = {
+        row["name_zh"]: {
+            **{k: v for k, v in row.items() if k not in ("id", "parent_id")},
+            "parent": ingredient_names.get(row["parent_id"]),
+        }
+        for row in rows["ingredients"]
+    }
+    cookware = {
+        row["name_zh"]: {k: v for k, v in row.items() if k != "id"} for row in rows["cookware"]
+    }
+    always = sorted(ingredient_names[row["ingredient_id"]] for row in rows["always_in_stock"])
+    diners = sorted((row["display_name"], row["is_self"]) for row in rows["diners"])
+    return {"ingredients": ingredients, "cookware": cookware, "always": always, "diners": diners}
+
+
+def test_restored_seed_equals_seed_all(engine, seed_snapshot):
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            with Session(bind=connection) as restoring:
+                restore_seed(restoring, seed_snapshot)
+            restored = table_rows(connection, SEED_TABLES)
+        finally:
+            transaction.rollback()
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            with Session(bind=connection) as seeding:
+                seed_all(seeding)
+                seeding.flush()
+            seeded = table_rows(connection, SEED_TABLES)
+        finally:
+            transaction.rollback()
+    assert restored == seed_snapshot
+    assert all(restored[name] for name in SEED_TABLES)
+    assert by_names(restored) == by_names(seeded)

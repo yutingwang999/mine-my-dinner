@@ -1,14 +1,14 @@
 import copy
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
 from minemydinner.api.deps import get_llm_client
 from minemydinner.constants import EMBEDDING_DIMENSION
 from minemydinner.llm.client import AllModelsFailed, MonthlyCapExceeded, StructuredResult
 from minemydinner.main import app
-from minemydinner.models import Cookware, Ingredient, Recipe
-from minemydinner.seed import seed_all
+from minemydinner.models import Base, Cookware, Ingredient, Recipe
+from tests.conftest import SEED_TABLES
 
 
 class FakeLLMClient:
@@ -43,10 +43,27 @@ def use_llm(llm: FakeLLMClient) -> FakeLLMClient:
     return llm
 
 
-@pytest.fixture
-def seeded(session):
-    seed_all(session)
+def restore_seed(session, snapshot: dict[str, list[dict]]) -> None:
+    """Bulk-insert the rows seed_all writes, as taken by the seed_snapshot fixture."""
+    for name in SEED_TABLES:
+        rows = snapshot[name]
+        table = Base.metadata.tables[name]
+        if name == "ingredients":
+            # parent_id is a self FK, one level deep: parents first.
+            parents = [row for row in rows if row["parent_id"] is None]
+            children = [row for row in rows if row["parent_id"] is not None]
+            batches = [parents, children]
+        else:
+            batches = [rows]
+        for batch in batches:
+            if batch:
+                session.execute(insert(table), batch)
     session.flush()
+
+
+@pytest.fixture
+def seeded(session, seed_snapshot):
+    restore_seed(session, seed_snapshot)
     return session
 
 
