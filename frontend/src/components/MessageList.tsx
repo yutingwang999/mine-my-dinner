@@ -182,7 +182,7 @@ export function MessageList({
                   onSaved={onSaved}
                 />
               )}
-              {item.saved && threadId !== null && lists[String(item.saved.plan_id)] && onListChange && (
+              {item.saved?.list && threadId !== null && lists[String(item.saved.plan_id)] && onListChange && (
                 <ShoppingList
                   threadId={threadId}
                   list={lists[String(item.saved.plan_id)]}

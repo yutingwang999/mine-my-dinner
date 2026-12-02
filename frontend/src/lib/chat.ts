@@ -218,7 +218,7 @@ export type AskedQuestion =
   | { kind: "diners"; summary: DinerSummary | null };
 
 /** The saved plan a reply's card went into (backend api/chat.py `saved`). */
-export type SavedMark = { plan_id: number; current: boolean };
+export type SavedMark = { plan_id: number; current: boolean; list: boolean };
 
 export type ThreadState = {
   items: ThreadItem[];

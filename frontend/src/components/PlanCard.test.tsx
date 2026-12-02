@@ -1341,14 +1341,14 @@ describe("PlanCard saving", () => {
   });
 
   it("shows 已保存 when the card is saved and current", () => {
-    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: true }} savedPlanId={7} />);
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: true, list: true }} savedPlanId={7} />);
     expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
   });
 
   it("offers 保存这一版 when the saved card changed", () => {
-    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: false }} savedPlanId={7} />);
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: false, list: true }} savedPlanId={7} />);
     expect(screen.getByText("The saved plan is an earlier version")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save this version" })).toBeEnabled();
   });
@@ -1364,7 +1364,7 @@ describe("PlanCard saving", () => {
     expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
     unmount();
     renderWithProviders(
-      <PlanCard plan={plan()} {...props} actionable={false} saved={{ plan_id: 7, current: true }} savedPlanId={7} />,
+      <PlanCard plan={plan()} {...props} actionable={false} saved={{ plan_id: 7, current: true, list: true }} savedPlanId={7} />,
     );
     expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();

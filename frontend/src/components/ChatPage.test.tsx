@@ -924,13 +924,29 @@ describe("ChatPage saving", () => {
     setupThread({
       [`GET ${THREAD}`]: () => ({
         ...unsaved,
-        items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true } }],
+        items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true, list: true } }],
         saved_plan_id: 7,
         lists: { "7": exampleList() },
       }),
     });
     expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
     expect(screen.getByText("Saved")).toBeInTheDocument();
+  });
+
+  it("shows one list for a plan when a second reply carries the same saved plan", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [
+          { ...unsaved.items[0], saved: { plan_id: 7, current: true, list: true } },
+          { ...unsaved.items[0], id: "r2", saved: { plan_id: 7, current: true, list: false } },
+        ],
+        saved_plan_id: 7,
+        lists: { "7": exampleList() },
+      }),
+    });
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { name: "Shopping list" })).toHaveLength(1);
   });
 
   it("replaces the card with the marked one when a conflict blocks the save", async () => {
@@ -976,7 +992,7 @@ describe("ChatPage saving", () => {
         return {
           ...unsaved,
           items: [
-            { ...unsaved.items[0], saved: { plan_id: 7, current: true } },
+            { ...unsaved.items[0], saved: { plan_id: 7, current: true, list: true } },
             { type: "user", text: "Let's go with this" },
             { type: "assistant", id: "r2", text: "Saved. The shopping list is under the plan card.", plan: null, saved: null },
           ],
@@ -1025,7 +1041,7 @@ describe("ChatPage saving", () => {
     });
     const saved = {
       ...unsaved,
-      items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true } }],
+      items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true, list: true } }],
       saved_plan_id: 7,
       lists: { "7": exampleList() },
     };
@@ -1240,7 +1256,7 @@ describe("ChatPage conversation sidebar", () => {
 
   /** Thread t2: a saved plan with its list, so a leak from t1 would be visible. */
   const savedTwo = {
-    items: [{ type: "assistant", id: "r1", text: "Reply two.", plan: plan(), saved: { plan_id: 7, current: true } }],
+    items: [{ type: "assistant", id: "r1", text: "Reply two.", plan: plan(), saved: { plan_id: 7, current: true, list: true } }],
     pending: null,
     editable: true,
     saved_plan_id: 7,

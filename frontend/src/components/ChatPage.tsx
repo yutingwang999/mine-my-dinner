@@ -421,7 +421,7 @@ export function ChatPage() {
       current.map((item) => {
         if (item.type !== "assistant") return item;
         if (item.id === replyId) {
-          return { ...item, plan: result.plan ?? item.plan, saved: { plan_id: result.plan_id, current: true } };
+          return { ...item, plan: result.plan ?? item.plan, saved: { plan_id: result.plan_id, current: true, list: true } };
         }
         return item.saved?.plan_id === result.plan_id ? { ...item, saved: null } : item;
       }),

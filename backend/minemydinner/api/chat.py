@@ -151,15 +151,32 @@ def _visible_messages(messages: list) -> list[dict[str, str]]:
 
 
 def _saved_replies(values: dict) -> dict[str, dict[str, Any]]:
-    """Per reply a saved plan names (plan 3c spec 6.2): the plan's id, and whether the reply's
-    card is still the version saved (`current`)."""
+    """Per reply a saved plan names (plan 3c spec 6.2): the plan's id, whether the reply's card
+    is still the version saved (`current`), and whether the plan's shopping list shows under
+    it (`list`: only the reply that saved it). On the current meal's plan, another reply whose
+    card has the saved fingerprint (a change turn that kept the plan) is marked current too,
+    without the list."""
     reply_plans = values.get("reply_plans") or {}
+    saved_plans = values.get("saved_plans") or {}
     saved: dict[str, dict[str, Any]] = {}
-    for plan_id, entry in (values.get("saved_plans") or {}).items():
+    fingerprints = {reply_id: card_fingerprint(card) for reply_id, card in reply_plans.items()}
+    for plan_id, entry in saved_plans.items():
         card = reply_plans.get(entry["reply_id"])
         if card is not None:
-            current = card_fingerprint(card) == entry["fingerprint"]
-            saved[entry["reply_id"]] = {"plan_id": int(plan_id), "current": current}
+            saved[entry["reply_id"]] = {
+                "plan_id": int(plan_id),
+                "current": fingerprints[entry["reply_id"]] == entry["fingerprint"],
+                "list": True,
+            }
+    entry = saved_plans.get(str(values.get("saved_plan_id")))
+    if entry is not None:
+        for reply_id, fingerprint in fingerprints.items():
+            if reply_id not in saved and fingerprint == entry["fingerprint"]:
+                saved[reply_id] = {
+                    "plan_id": int(values["saved_plan_id"]),
+                    "current": True,
+                    "list": False,
+                }
     return saved
 
 

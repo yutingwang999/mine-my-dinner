@@ -96,6 +96,7 @@ def list_view(session: Session, plan_id: int) -> dict | None:
     return {
         "plan_id": plan_id,
         "confirmed": row.confirmed,
+        "ever_confirmed": row.ever_confirmed,
         "rev": row.rev,
         "saved_at": plan.confirmed_at.isoformat(),
         "titles": list(titles),

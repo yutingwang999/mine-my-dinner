@@ -70,12 +70,11 @@ def locked_row(session: Session, plan_id: int) -> ShoppingList | None:
     )
 
 
-def _is_saved(values: dict, reply_id: str, card: dict) -> bool:
-    """Whether the thread's saved plan is this reply's card as it now is."""
+def _is_saved(values: dict, card: dict) -> bool:
+    """Whether the thread's saved plan is this card as it now is, whichever reply saved it."""
     entry = (values.get("saved_plans") or {}).get(str(values.get("saved_plan_id")))
     return (
         entry is not None
-        and entry["reply_id"] == reply_id
         and entry["fingerprint"] == card_fingerprint(card)
     )
 
@@ -108,7 +107,7 @@ def save_newest(
             return SaveOutcome("blocked", update=update, card=card, rewritten=True)
         if not card["recipes"]:
             return SaveOutcome("nothing", update=update, card=card, rewritten=True)
-    if skip_saved and _is_saved(values, reply_id, card):
+    if skip_saved and _is_saved(values, card):
         return SaveOutcome("already", card=card)
 
     plan_id = write_saved_plan(session, thread_id, values, card, values.get("saved_plan_id"))
@@ -120,6 +119,8 @@ def save_newest(
     else:
         row.items = draft
         row.confirmed = False
+        # A list rebuilt from another card is a new list.
+        row.ever_confirmed = False
         touch(row)
     session.flush()
     saved_plans = {

@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import func, select
 
 from minemydinner.agent.plan_card import meal_constraints
-from minemydinner.agent.saving import card_version
+from minemydinner.agent.saving import card_fingerprint, card_version
 from minemydinner.api.thread_locks import thread_lock
 from minemydinner.models import MealPlan, Recipe, ShoppingList
 from minemydinner.planning.context import load_planning_context
@@ -12,7 +12,7 @@ from minemydinner.planning.shopping import build_list
 from tests.agentfakes import final_proposal
 from tests.planningfakes import rule
 from tests.recipefakes import by_zh, seeded  # noqa: F401
-from tests.test_chat_api import names, post_message, sse
+from tests.test_chat_api import names, picker_reply, post_message, sse
 from tests.test_plan_edits_api import (  # noqa: F401
     edit,
     env,
@@ -98,7 +98,7 @@ def test_save_writes_plan_and_draft(client, env):
     assert values["saved_plans"][str(plan_id)]["reply_id"] == reply_id
     shown = thread(client, tid)
     assert shown["saved_plan_id"] == plan_id
-    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": True}
+    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": True, "list": True}
     assert shown["lists"][str(plan_id)] == view
     assert client.get(lists_url(tid, plan_id)).json() == view
 
@@ -108,13 +108,13 @@ def test_save_again_same_meal_overwrites(client, env):
     reply_id = newest(client, tid)
     plan_id = save(client, tid).json()["plan_id"]
     assert edit(client, tid, "remove", recipe_id=env.egg.id).status_code == 200
-    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": False}
+    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": False, "list": True}
     r = save(client, tid)
     assert r.status_code == 200, r.text
     assert r.json()["plan_id"] == plan_id
     assert plan_rows(env, tid) == 1
     assert r.json()["list"]["items"] == [] and r.json()["list"]["titles"] == ["清炒白菜"]
-    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": True}
+    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": True, "list": True}
 
 
 def test_save_after_change_turn_moves_list(client, env):
@@ -135,7 +135,7 @@ def test_save_after_change_turn_moves_list(client, env):
     assert plan_rows(env, tid) == 1
     assert values_of(env, tid)["saved_plans"][str(plan_id)]["reply_id"] == second
     assert reply_item(client, tid, first)["saved"] is None
-    assert reply_item(client, tid, second)["saved"] == {"plan_id": plan_id, "current": True}
+    assert reply_item(client, tid, second)["saved"] == {"plan_id": plan_id, "current": True, "list": True}
 
 
 def test_new_meal_saves_new_row(client, env):
@@ -264,6 +264,7 @@ def test_draft_put_and_confirm(client, env):
     assert confirmed.json()["confirmed"] is True
     assert confirmed.json()["items"] == saved["items"]
     assert list_row(env, plan_id).confirmed is True
+    assert confirmed.json()["ever_confirmed"] is True
     again = client.put(
         lists_url(tid, plan_id),
         json={
@@ -273,7 +274,107 @@ def test_draft_put_and_confirm(client, env):
         },
     )
     assert again.status_code == 200 and again.json()["confirmed"] is False
+    # An edit after a confirm keeps the list "ever confirmed".
+    assert again.json()["ever_confirmed"] is True
+    assert list_row(env, plan_id).ever_confirmed is True
     assert keys_of(again.json()) == [first["key"]]
+
+
+def test_ever_confirmed_starts_false(client, env):
+    tid = with_egg(client, env)
+    view = save(client, tid).json()["list"]
+    assert view["ever_confirmed"] is False and view["confirmed"] is False
+    assert list_row(env, view["plan_id"]).ever_confirmed is False
+
+
+def test_saved_card_match_by_fingerprint():
+    from minemydinner.api.chat import _saved_replies
+
+    def card(*ids):
+        return {"recipes": [{"id": i} for i in ids]}
+
+    values = {
+        "reply_plans": {"a": card(1, 2), "b": card(1, 2), "c": card(1), "d": card(3, 4)},
+        "saved_plans": {
+            "7": {"reply_id": "a", "fingerprint": card_fingerprint(card(1, 2))},
+            "6": {"reply_id": "d", "fingerprint": card_fingerprint(card(3, 4))},
+        },
+        "saved_plan_id": 7,
+    }
+    # Only the current meal's plan matches other replies; the older meal's plan marks just
+    # its own reply. One reply per plan carries the list.
+    assert _saved_replies(values) == {
+        "a": {"plan_id": 7, "current": True, "list": True},
+        "b": {"plan_id": 7, "current": True, "list": False},
+        "d": {"plan_id": 6, "current": True, "list": True},
+    }
+    values["reply_plans"]["a"] = card(1, 2, 5)
+    assert _saved_replies(values)["a"] == {"plan_id": 7, "current": False, "list": True}
+    assert _saved_replies(values)["b"] == {"plan_id": 7, "current": True, "list": False}
+
+
+def kept_plan_turn(client, env, tid) -> str:
+    """A change turn that finds nothing better: the plan stays, in a new reply."""
+    swap = {"id": env.veg.id, "mode": "replace", "quote": "清炒白菜这道"}
+    env.model.structured["FollowUpReading"] = [{"kind": "change", "remove": [swap]}]
+    env.model.replies = [picker_reply(slots=[(0, None)], note="没有更合适的了。")]
+    assert "plan" in names(sse(post_message(client, tid, "清炒白菜这道换掉吧")))
+    return newest(client, tid)
+
+
+def test_kept_plan_reply_is_marked_saved_without_a_second_list(client, env):
+    tid = planned_thread(client, env)
+    first = newest(client, tid)
+    plan_id = save(client, tid).json()["plan_id"]
+    second = kept_plan_turn(client, env, tid)
+    assert second != first
+    assert reply_item(client, tid, first)["saved"] == {"plan_id": plan_id, "current": True, "list": True}
+    assert reply_item(client, tid, second)["saved"] == {
+        "plan_id": plan_id,
+        "current": True,
+        "list": False,
+    }
+
+
+def test_typed_save_of_a_kept_plan_reply_keeps_the_list_confirmed(client, env):
+    tid = planned_thread(client, env)
+    view = save(client, tid).json()["list"]
+    plan_id = view["plan_id"]
+    ok = client.post(
+        lists_url(tid, plan_id, "/confirm"),
+        json={"items": view["items"], "removed_keys": [], "rev": view["rev"]},
+    )
+    assert ok.status_code == 200
+    kept_plan_turn(client, env, tid)
+    events = accept(client, env, tid)
+    assert not [d for n, d in events if n == "saved"]
+    assert list_row(env, plan_id).confirmed is True
+
+
+def test_resave_of_a_different_card_resets_ever_confirmed(client, env):
+    tid = with_egg(client, env)
+    view = save(client, tid).json()["list"]
+    plan_id = view["plan_id"]
+    ok = client.post(
+        lists_url(tid, plan_id, "/confirm"),
+        json={"items": view["items"], "removed_keys": [], "rev": view["rev"]},
+    )
+    assert ok.json()["ever_confirmed"] is True
+    assert edit(client, tid, "remove", recipe_id=env.egg.id).status_code == 200
+    again = save(client, tid).json()["list"]
+    assert again["confirmed"] is False and again["ever_confirmed"] is False
+
+
+def test_new_meal_matching_an_older_plan_is_not_marked(client, env):
+    tid = planned_thread(client, env)
+    first = newest(client, tid)
+    save(client, tid)
+    env.model.replies = [final_proposal([env.veg.id])]
+    assert "plan" in names(sse(post_message(client, tid, "明天吃什么")))
+    second = newest(client, tid)
+    assert second != first
+    assert values_of(env, tid)["saved_plan_id"] is None
+    assert reply_item(client, tid, second)["saved"] is None
 
 
 def test_list_refuses_injected_facts_and_bad_input(client, env):
@@ -577,7 +678,7 @@ def test_typed_save_saves_newest_card(client, env):
     assert shown["lists"][str(plan_id)]["titles"] == ["清炒白菜", "番茄炒蛋"]
     # The list stays under the saved card: the reply has no card of its own.
     assert newest(client, tid) == reply_id
-    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": True}
+    assert reply_item(client, tid, reply_id)["saved"] == {"plan_id": plan_id, "current": True, "list": True}
     # The reader's call only: the save itself makes no model call.
     assert len(env.model.sent) == calls + 1
 

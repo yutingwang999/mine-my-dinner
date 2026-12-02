@@ -193,6 +193,8 @@ def _write_list(
     draft = _merged(ShoppingDraft.model_validate(row.items), body)
     row.items = draft.model_dump(mode="json")
     row.confirmed = confirmed
+    if confirmed:
+        row.ever_confirmed = True
     touch(row)
     record_activity(session, thread_id)
     session.commit()

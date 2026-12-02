@@ -64,6 +64,10 @@ class ShoppingList(Base):
     confirmed: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
+    # True once the list was confirmed; never reset, so an edited list still shows it was.
+    ever_confirmed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     # Set on every write, as `rev` moves.
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
