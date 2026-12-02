@@ -1,8 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { InlineConfirm } from "@/components/InlineConfirm";
+import { Notice } from "@/components/Notice";
 import { useErrorText } from "@/lib/errors";
 
 type Props = {
@@ -18,7 +20,11 @@ type Props = {
   className?: string;
 };
 
-/** A delete button that asks inline first, without a browser dialog. */
+/**
+ * A delete button that asks in place first, without a browser dialog or a box: the question
+ * as grey text, then a solid danger confirm and a text cancel. Escape cancels, and the focus
+ * moves to the confirm button on opening and back to the trigger on cancelling.
+ */
 export function ConfirmDelete({
   name,
   notice,
@@ -33,6 +39,16 @@ export function ConfirmDelete({
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Set by a cancel, so the trigger gets the focus back once it shows again.
+  const refocus = useRef(false);
+
+  useEffect(() => {
+    if (!asking && refocus.current) {
+      refocus.current = false;
+      trigger.current?.focus();
+    }
+  }, [asking]);
 
   async function confirm() {
     setBusy(true);
@@ -47,23 +63,42 @@ export function ConfirmDelete({
     }
   }
 
+  function cancel() {
+    refocus.current = true;
+    setError(null);
+    setAsking(false);
+  }
+
   if (!asking) {
     return (
-      <button type="button" className={className} onClick={() => setAsking(true)}>
+      <button ref={trigger} type="button" className={className} onClick={() => setAsking(true)}>
         {label ?? t("delete")}
       </button>
     );
   }
   return (
-    <span role="group" className="confirm-box">
-      <span>{question ?? t("confirmDelete", { name })}</span> {notice && <span>{notice}</span>}{" "}
-      <button type="button" className="btn-danger" disabled={busy} onClick={confirm}>
-        {confirmLabel ?? t("yesDelete")}
-      </button>
-      <button type="button" onClick={() => setAsking(false)}>
-        {t("cancel")}
-      </button>
-      {error !== null && <span role="alert">{errorText(error)}</span>}
-    </span>
+    <InlineConfirm
+      text={
+        <>
+          <span>{question ?? t("confirmDelete", { name })}</span>
+          {notice && (
+            <>
+              {" "}
+              <span>{notice}</span>
+            </>
+          )}
+        </>
+      }
+      confirmLabel={confirmLabel ?? t("yesDelete")}
+      onConfirm={() => void confirm()}
+      onCancel={cancel}
+      busy={busy}
+    >
+      {error !== null && (
+        <Notice kind="error" inline className="inline-confirm-error">
+          {errorText(error)}
+        </Notice>
+      )}
+    </InlineConfirm>
   );
 }

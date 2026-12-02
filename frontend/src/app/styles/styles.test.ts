@@ -27,13 +27,11 @@ const STYLE_FILES = [
  */
 const ALLOWED_LITERALS: Record<string, string[]> = {
   "app/styles/dictionary.css": ["#8883"],
-  "app/styles/import-review.css": ["#8884", "#8886", "#d97706", "#d9770614"],
   "app/styles/library.css": ["#d64545"],
-  "app/styles/people.css": ["rgb(0 0 0 / 0.12)"],
 };
 
 /** Style files already moved onto the tokens: no raw font size, padding, margin or gap. */
-const MOVED_FILES = ["base", "components", "chat"];
+const MOVED_FILES = ["base", "components", "chat", "import-review"];
 
 function read(file: string): string {
   return fs.readFileSync(file, "utf8");

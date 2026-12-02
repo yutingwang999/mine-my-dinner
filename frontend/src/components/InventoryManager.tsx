@@ -46,6 +46,8 @@ function AddInventory({ onAdded }: { onAdded: () => void }) {
   const [grams, setGrams] = useState("");
   const [expiresOn, setExpiresOn] = useState("");
   const [error, setError] = useState<unknown>(null);
+  // A new key after each add gives a fresh search, so its box starts empty.
+  const [searchKey, setSearchKey] = useState(0);
 
   async function add() {
     if (entry === null) return;
@@ -62,6 +64,7 @@ function AddInventory({ onAdded }: { onAdded: () => void }) {
       setCount("");
       setGrams("");
       setExpiresOn("");
+      setSearchKey((key) => key + 1);
       onAdded();
     } catch (caught) {
       setError(caught);
@@ -70,7 +73,12 @@ function AddInventory({ onAdded }: { onAdded: () => void }) {
 
   return (
     <div>
-      <DictionarySearch search={api.searchIngredients} onChoose={setEntry} onCancel={() => setEntry(null)} />
+      <DictionarySearch
+        key={searchKey}
+        search={api.searchIngredients}
+        onChoose={setEntry}
+        onCancel={() => setEntry(null)}
+      />
       {entry !== null && (
         <div className="line-fields">
           <strong>{entryName(entry, locale)}</strong>

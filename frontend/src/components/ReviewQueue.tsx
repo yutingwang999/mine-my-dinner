@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
 import { ConfirmDelete } from "@/components/ConfirmDelete";
+import { Notice } from "@/components/Notice";
 import { ReviewForm, type SavedInfo } from "@/components/ReviewForm";
 import { ScreenshotPreview } from "@/components/ScreenshotPreview";
 import { Link } from "@/i18n/navigation";
@@ -30,19 +31,19 @@ export function ReviewQueue() {
   // Names the last save did not remember; shown until the next save replaces them.
   const conflictNotice =
     conflicts.length > 0 ? (
-      <p role="status" className="notice notice-info">
-        {t("aliasConflict", { names: conflicts.join(", ") })}
-      </p>
+      <Notice kind="info" role="status">
+        <p>{t("aliasConflict", { names: conflicts.join(", ") })}</p>
+      </Notice>
     ) : null;
 
   if (drafts.length === 0) {
     return (
-      <>
+      <div className="review-queue">
         {conflictNotice}
         <p>
           {t("empty")} <Link href="/import">{t("goImport")}</Link>
         </p>
-      </>
+      </div>
     );
   }
 
@@ -54,11 +55,13 @@ export function ReviewQueue() {
   }
 
   return (
-    <section>
+    <section className="review-queue">
       {conflictNotice}
-      <p className="notice notice-info">
-        <strong>{t("position", { current: 1, total: drafts.length })}</strong> {t("unsavedNotice")}
-      </p>
+      <Notice kind="info">
+        <p>
+          <strong>{t("position", { current: 1, total: drafts.length })}</strong> {t("unsavedNotice")}
+        </p>
+      </Notice>
       <div className="review-layout">
         <section ref={sourcePanel} className="card source-panel" aria-label={t("sourceText")}>
           <h2>{t("sourceText")}</h2>

@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 
+import { Notice } from "@/components/Notice";
 import { Link, useRouter } from "@/i18n/navigation";
 import { api, ApiError, type BatchItem, type RecipeDraft } from "@/lib/api";
 import { useDrafts } from "@/lib/drafts";
@@ -102,10 +103,10 @@ export function ImportForm() {
     if (error?.source !== source) return null;
     const suggestPaste = error.error instanceof ApiError && error.error.suggestPaste;
     return (
-      <div role="alert" className="notice notice-warning">
+      <Notice kind="error">
         <p>{errorText(error.error)}</p>
         {suggestPaste && <p>{t("pasteSuggestion")}</p>}
-      </div>
+      </Notice>
     );
   }
 
@@ -114,11 +115,11 @@ export function ImportForm() {
 
   return (
     <div className="import-grid">
-      <div className="notice notice-info wide">
+      <Notice kind="info" className="wide">
         <p>{t("rightsNotice")}</p>
         <p>{t("storageNotice")}</p>
         <p>{t("modelNotice")}</p>
-      </div>
+      </Notice>
 
       <form
         className="card wide"

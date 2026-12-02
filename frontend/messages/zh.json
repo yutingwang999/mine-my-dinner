@@ -132,7 +132,8 @@
     "aliasConflict": "这些名字已是其他条目的名称或别名，没有记住：{names}",
     "saveFailed": "保存失败：{error}你的修改已保留。",
     "discard": "放弃这份草稿",
-    "allergyWarning": "过敏提醒。菜谱仍然可以保存。",
+    "allergyCheck": "过敏检查",
+    "canStillSave": "菜谱仍然可以保存。",
     "allergenConflict": "{name}含有{allergen}，你对它过敏。",
     "ruleConflict": "{name}符合你的一条过敏规则。",
     "unknownAllergens": "这些食材的过敏原未知：{names}",
@@ -208,15 +209,15 @@
     "title": "过敏原",
     "loading": "正在获取建议…",
     "suggested": "以下是模型的建议，确认后才生效。",
+    "fromSuggestion": "已按模型建议勾选：{list}。请核对后再保存。",
     "noneSuggested": "模型没有建议任何过敏原。这不代表已确认不含过敏原。",
     "unavailable": "暂时无法获取建议。你仍然可以自己选择，或保持未知。",
-    "confirm": "确认所选过敏原",
-    "containsNone": "确认不含过敏原",
     "saveSelected": "保存所选过敏原",
     "saveNone": "保存为不含过敏原",
+    "noneBox": "确认不含任何过敏原",
     "confirmedList": "已确认：{list}",
     "confirmedNone": "已确认：不含过敏原",
-    "unconfirmed": "未确认：过敏原保持未知。"
+    "unconfirmed": "都不勾：过敏原保持未知。"
   },
   "lang": {
     "zh": "中文",

@@ -70,7 +70,11 @@ export function ConfirmPanel({
 
   return (
     <div className="dish-panel form-panel">
-      {isNewEntry && <EntryTypeFields type={type} fieldClass="panel-row" />}
+      {isNewEntry && (
+        <div className="entry-fields">
+          <EntryTypeFields type={type} fieldClass="mini-field" />
+        </div>
+      )}
       {direct ? (
         <AllergenPicker
           name={name}

@@ -79,17 +79,18 @@ describe("dictionary", () => {
     expect(unmatched.getByText("2 dishes")).toBeInTheDocument();
     expect(within(screen.getByTestId("unresolved-entry-9")).getByText("1 dish")).toBeInTheDocument();
     await userEvent.click(unmatched.getByRole("button", { name: "Confirm allergens" }));
-    expect(await unmatched.findByText(/A model suggested these/)).toBeInTheDocument();
+    expect(await unmatched.findByText(/Ticked from the model's suggestion: Soy/)).toBeInTheDocument();
     expect(unmatched.getByRole("checkbox", { name: "Soy" })).toBeChecked();
   });
 
-  it("does not send a value until containsNone or confirm is clicked", async () => {
+  it("does not send a value while nothing is ticked, and sends contains-none when ticked", async () => {
     setup();
     const unmatched = within(await screen.findByTestId("unresolved-name-秘制酱"));
     await userEvent.click(unmatched.getByRole("button", { name: "Confirm allergens" }));
-    await unmatched.findByText(/A model suggested these/);
+    await unmatched.findByText(/Ticked from the model's suggestion/);
+    await userEvent.click(unmatched.getByRole("checkbox", { name: "Soy" }));
     expect(unmatched.getByRole("button", { name: "Save allergens" })).toBeDisabled();
-    await userEvent.click(unmatched.getByRole("button", { name: "Confirm it contains none" }));
+    await userEvent.click(unmatched.getByRole("checkbox", { name: "Confirm: contains none" }));
     await userEvent.click(unmatched.getByRole("button", { name: "Save allergens" }));
     await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
     expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({
@@ -104,7 +105,8 @@ describe("dictionary", () => {
     setup();
     const entry = within(await screen.findByTestId("unresolved-entry-9"));
     await userEvent.click(entry.getByRole("button", { name: "Confirm allergens" }));
-    await userEvent.click(await entry.findByRole("button", { name: "Confirm selected allergens" }));
+    // The pre-ticked suggestion is the confirmed list.
+    await entry.findByText(/Ticked from the model's suggestion/);
     await userEvent.click(entry.getByRole("button", { name: "Save allergens" }));
     await waitFor(() =>
       expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({
@@ -277,7 +279,7 @@ describe("dictionary", () => {
     expect(callsTo(calls, "POST", "/api/allergens/link")[0].body).toMatchObject({ remember: false });
   });
 
-  it("shows search results as a wrapping row of chips", async () => {
+  it("shows search results as chips in the floating dropdown", async () => {
     setup();
     const row = within(await screen.findByTestId("unresolved-name-秘制酱"));
     await userEvent.click(row.getByRole("button", { name: "Link to an existing entry" }));
@@ -285,6 +287,7 @@ describe("dictionary", () => {
     const chip = await row.findByRole("button", { name: "Choose minced beef" });
     expect(chip).toHaveClass("chip", "btn-small");
     expect(chip.closest("ul")).toHaveClass("search-results");
+    expect(chip.closest(".search-dropdown")).not.toBeNull();
   });
 
   const LINK_NOTICE =
@@ -360,7 +363,7 @@ describe("dictionary", () => {
     const entry = within(await screen.findByTestId("unresolved-entry-9"));
     expect(entry.queryByRole("button", { name: "Link to an existing entry" })).toBeNull();
     await userEvent.click(entry.getByRole("button", { name: "Confirm allergens" }));
-    await entry.findByText(/A model suggested these/);
+    await entry.findByText(/Ticked from the model's suggestion/);
     // Only a new entry takes a category and stock mode.
     expect(entry.queryByRole("combobox", { name: "Category" })).toBeNull();
     expect(entry.queryByRole("combobox", { name: "Stock mode" })).toBeNull();
@@ -405,7 +408,7 @@ describe("dictionary", () => {
     const row = await openConfirm();
     await waitFor(() => expect(row.getByRole("combobox", { name: "Category" })).toHaveValue("meat"));
     await userEvent.selectOptions(row.getByRole("combobox", { name: "Stock mode" }), "availability");
-    await userEvent.click(row.getByRole("button", { name: "Confirm selected allergens" }));
+    expect(row.getByRole("checkbox", { name: "Soy" })).toBeChecked();
     await userEvent.click(row.getByRole("button", { name: "Save allergens" }));
     await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
     expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({
@@ -419,14 +422,17 @@ describe("dictionary", () => {
   it("closes the confirm panel with cancel and discards the picks", async () => {
     setup();
     const row = await openConfirm();
-    await userEvent.click(await row.findByRole("button", { name: "Confirm selected allergens" }));
+    await row.findByText(/Ticked from the model's suggestion/);
+    await userEvent.click(row.getByRole("checkbox", { name: "Peanut" }));
     expect(row.getByRole("button", { name: "Save allergens" })).toBeEnabled();
     expect(row.getByRole("button", { name: "Cancel" }).closest(".dish-panel")).not.toBeNull();
     await userEvent.click(row.getByRole("button", { name: "Cancel" }));
     expect(row.queryByRole("button", { name: "Save allergens" })).toBeNull();
     expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(0);
     await userEvent.click(row.getByRole("button", { name: "Confirm allergens" }));
-    expect(row.getByRole("button", { name: "Save allergens" })).toBeDisabled();
+    // A reopened panel starts again from the suggestion; the user's pick is gone.
+    await row.findByText(/Ticked from the model's suggestion/);
+    expect(row.getByRole("checkbox", { name: "Peanut" })).not.toBeChecked();
   });
 
   it("opens only one panel per row at a time", async () => {

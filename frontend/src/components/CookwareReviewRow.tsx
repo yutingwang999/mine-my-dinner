@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { DictionarySearch } from "@/components/DictionarySearch";
+import { Notice } from "@/components/Notice";
 import { api, ApiError, entryName, type Lang } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
 
@@ -79,7 +80,7 @@ export function CookwareReviewRow({ item, lang, onChange }: Props) {
           <>
             {t("notNeededDone")}{" "}
             <span className="dish-toggles">
-              <button type="button" onClick={() => onChange({ ...item, skipped: false })}>
+              <button type="button" className="btn-small" onClick={() => onChange({ ...item, skipped: false })}>
                 {t("undoSkip")}
               </button>
             </span>
@@ -88,7 +89,7 @@ export function CookwareReviewRow({ item, lang, onChange }: Props) {
           <>
             {t("matched", { name: item.linkedName ?? item.name })}{" "}
             <span className="dish-toggles">
-              <button type="button" onClick={() => onChange({ ...item, skipped: true })}>
+              <button type="button" className="btn-small" onClick={() => onChange({ ...item, skipped: true })}>
                 {t("notNeeded")}
               </button>
             </span>
@@ -99,6 +100,7 @@ export function CookwareReviewRow({ item, lang, onChange }: Props) {
             <span className="dish-toggles">
               <button
                 type="button"
+                className="btn-small"
                 aria-expanded={mode === "link"}
                 onClick={() => setMode(mode === "link" ? "idle" : "link")}
               >
@@ -106,12 +108,13 @@ export function CookwareReviewRow({ item, lang, onChange }: Props) {
               </button>
               <button
                 type="button"
+                className="btn-small"
                 aria-expanded={mode === "create"}
                 onClick={() => setMode(mode === "create" ? "idle" : "create")}
               >
                 {t("createEntry")}<span aria-hidden="true"> {mode === "create" ? "▴" : "▾"}</span>
               </button>
-              <button type="button" onClick={() => onChange({ ...item, skipped: true })}>
+              <button type="button" className="btn-small" onClick={() => onChange({ ...item, skipped: true })}>
                 {t("notNeeded")}
               </button>
             </span>
@@ -127,15 +130,15 @@ export function CookwareReviewRow({ item, lang, onChange }: Props) {
       )}
       {mode === "create" && item.cookware_id === null && (
         <div className="line-panel">
-          <label>
+          <label className="mini-field">
             {tEntry("nameZh")}
             <input value={nameZh} onChange={(event) => setNameZh(event.target.value)} />
           </label>
-          <label>
+          <label className="mini-field">
             {tEntry("nameEn")}
             <input value={nameEn} onChange={(event) => setNameEn(event.target.value)} />
           </label>
-          <label>
+          <label className="mini-field inline">
             <input
               type="checkbox"
               checked={owned}
@@ -143,17 +146,29 @@ export function CookwareReviewRow({ item, lang, onChange }: Props) {
             />
             {tEntry("owned")}
           </label>
-          <button type="button" className="btn-primary" disabled={busy} onClick={create}>
-            {busy ? tEntry("creating") : tEntry("create")}
-          </button>
-          <button type="button" onClick={() => setMode("idle")}>
-            {t("cancel")}
-          </button>
-          {error !== null && <p role="alert">{errorText(error)}</p>}
-          {ownerId !== null && (
-            <button type="button" onClick={() => link(ownerId, String((error as ApiError).body.term))}>
-              {tEntry("linkToOwner")}
+          <div className="actions">
+            <button type="button" className="btn-primary" disabled={busy} onClick={create}>
+              {busy ? tEntry("creating") : tEntry("create")}
             </button>
+            <button type="button" onClick={() => setMode("idle")}>
+              {t("cancel")}
+            </button>
+          </div>
+          {error !== null && (
+            <Notice kind="error" inline>
+              <p>{errorText(error)}</p>
+              {ownerId !== null && (
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="btn-small"
+                    onClick={() => link(ownerId, String((error as ApiError).body.term))}
+                  >
+                    {tEntry("linkToOwner")}
+                  </button>
+                </div>
+              )}
+            </Notice>
           )}
         </div>
       )}

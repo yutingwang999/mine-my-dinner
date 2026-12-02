@@ -132,7 +132,8 @@
     "aliasConflict": "Not remembered, already a name or alias of another entry: {names}",
     "saveFailed": "Saving failed: {error} Your edits are kept.",
     "discard": "Discard this draft",
-    "allergyWarning": "Allergy warning. The recipe can still be saved.",
+    "allergyCheck": "Allergy check",
+    "canStillSave": "The recipe can still be saved.",
     "allergenConflict": "{name} contains {allergen}, which you are allergic to.",
     "ruleConflict": "{name} matches one of your allergy rules.",
     "unknownAllergens": "Allergens unknown for: {names}",
@@ -208,15 +209,15 @@
     "title": "Allergens",
     "loading": "Getting suggestions…",
     "suggested": "A model suggested these. They take effect only after you confirm.",
+    "fromSuggestion": "Ticked from the model's suggestion: {list}. Please check before saving.",
     "noneSuggested": "The model suggested none. This does not confirm that there are none.",
     "unavailable": "Suggestions are unavailable. You can still choose allergens or leave them unknown.",
-    "confirm": "Confirm selected allergens",
-    "containsNone": "Confirm it contains none",
     "saveSelected": "Save the selected allergens",
     "saveNone": "Save as containing none",
+    "noneBox": "Confirm: contains none",
     "confirmedList": "Confirmed: {list}",
     "confirmedNone": "Confirmed: contains none",
-    "unconfirmed": "Not confirmed: allergens stay unknown."
+    "unconfirmed": "Nothing ticked: allergens stay unknown."
   },
   "lang": {
     "zh": "Chinese",

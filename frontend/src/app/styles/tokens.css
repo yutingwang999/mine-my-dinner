@@ -51,6 +51,8 @@
   --bubble-user: color-mix(in srgb, var(--accent) 15%, var(--background));
   /* The dimmed page behind a dialog or the opened phone sidebar. */
   --backdrop: rgb(0 0 0 / 0.4);
+  /* The shadow under a floating panel, such as the dictionary search's dropdown. */
+  --shadow-popover: 0 4px 12px rgb(0 0 0 / 0.12);
   /* The knob of an on/off switch: white on both the off (border) and on (accent) track. */
   --switch-knob: #ffffff;
 }
@@ -73,5 +75,7 @@
     --danger-text: #121212;
     --warning-text: #f59e0b;
     --bubble-user: color-mix(in srgb, var(--accent) 25%, var(--background));
+    /* A faint shadow disappears on a dark page, so it is darker here. */
+    --shadow-popover: 0 4px 12px rgb(0 0 0 / 0.5);
   }
 }

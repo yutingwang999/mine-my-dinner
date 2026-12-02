@@ -6,6 +6,7 @@ const FONT_SIZES = ["--fs-xs", "--fs-sm", "--fs-md", "--fs-lg", "--fs-xl"];
 const SPACING = ["--sp-1", "--sp-2", "--sp-3", "--sp-4", "--sp-5"];
 const RADII = ["--radius-control", "--radius-notice", "--radius-card"];
 const HEIGHTS = ["--control-height", "--control-height-small"];
+const SHADOWS = ["--shadow-popover"];
 const COLOURS = [
   "--background",
   "--foreground",
@@ -92,6 +93,12 @@ export function StyleOverview() {
           {HEIGHTS.map((name) => (
             <div key={name} className="style-tile">
               <span className="style-box" style={{ height: `var(${name})` }} />
+              <code>{name}</code>
+            </div>
+          ))}
+          {SHADOWS.map((name) => (
+            <div key={name} className="style-tile">
+              <span className="style-box" style={{ boxShadow: `var(${name})` }} />
               <code>{name}</code>
             </div>
           ))}

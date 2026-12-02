@@ -248,16 +248,32 @@ button:disabled,
   align-items: center;
 }
 
-/* An inline confirmation for an action that loses data: hard to miss. */
-.confirm-box {
+/* The in-place confirmation of an action that loses data (InlineConfirm: a delete, a
+   discard, a language switch with unsaved drafts): no box. The question is
+   grey secondary text; the solid danger button and the text cancel follow it, and the whole
+   wraps cleanly (text, then the buttons) from the trigger's left edge. */
+.inline-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+
+.inline-confirm-text {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.inline-confirm-actions {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-2);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius-notice);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.inline-confirm-error {
+  flex-basis: 100%;
 }
 
 /* ===== Token-based components (T1.9b). =====

@@ -107,7 +107,7 @@ button.rule-chip-remove:hover:not(:disabled) {
 }
 
 /* Delete's question and the notes, warnings, and rule editor go under the rules column. */
-.person-actions > .confirm-box,
+.person-actions > .inline-confirm,
 .person-note,
 .person-edit {
   grid-column: 2 / -1;
@@ -160,7 +160,7 @@ button.rule-chip-remove:hover:not(:disabled) {
     display: none;
   }
 
-  .person-actions > .confirm-box,
+  .person-actions > .inline-confirm,
   .person-note,
   .person-edit {
     flex-basis: 100%;
@@ -214,24 +214,5 @@ button.rule-chip-remove:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
-/* Its results open as a dropdown under the box instead of growing the field, so the other
-   controls of the row stay on their line. */
-.rule-ingredient .dictionary-search {
-  position: relative;
-}
-
-.rule-ingredient .search-results,
-.rule-ingredient .dictionary-search > p {
-  position: absolute;
-  top: calc(100% + 0.25rem);
-  left: 0;
-  z-index: 5;
-  width: 18rem;
-  max-width: calc(100vw - 2rem);
-  margin: 0;
-  padding: 0.5rem;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
-}
+/* Its results open in the shared dictionary-search dropdown (import-review.css), so the
+   other controls of the row stay on their line. */

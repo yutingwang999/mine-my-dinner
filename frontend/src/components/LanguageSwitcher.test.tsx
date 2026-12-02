@@ -82,6 +82,26 @@ describe("LanguageSwitcher", () => {
     expect(screen.getByTestId("queue")).toHaveTextContent("葱花蛋");
   });
 
+  it("asks in place without a box, like the delete confirmation", async () => {
+    renderWithProviders(<LanguageSwitcher />, [draft()]);
+    await userEvent.click(screen.getByRole("link", { name: "中文" }));
+    const group = screen.getByRole("group", { name: /Switching the language will lose 1 unsaved draft/ });
+    expect(group).toHaveClass("inline-confirm");
+    expect(group).not.toHaveClass("confirm-box");
+    expect(screen.getByRole("button", { name: "Switch anyway" })).toHaveClass("btn-danger");
+    expect(screen.getByRole("button", { name: "Switch anyway" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("btn-text");
+  });
+
+  it("cancels on Escape and returns the focus to the language link", async () => {
+    renderWithProviders(<LanguageSwitcher />, [draft()]);
+    await userEvent.click(screen.getByRole("link", { name: "中文" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "中文" })).toHaveFocus();
+  });
+
   it("does not ask when clicking the current language", async () => {
     renderWithProviders(<LanguageSwitcher />, [draft()]);
 

@@ -23,7 +23,10 @@ type Props<T extends DictionaryEntry> = {
   /** When given, the typed text can be added as a new entry, under this label. */
   onAddUnlisted?: (name: string) => void;
   unlistedLabel?: (name: string) => string;
-  /** The entry the caller has chosen, shown as the pressed chip among the results. */
+  /**
+   * The entry the caller has chosen, shown as the pressed chip among the results. Choosing
+   * closes the dropdown, so the pressed chip shows once the user searches again.
+   */
   selectedId?: number | null;
 };
 
@@ -41,9 +44,14 @@ export function DictionarySearch<T extends DictionaryEntry>({
   // Results remember their query, so a slow older response never shows for newer text.
   const [found, setFound] = useState<{ query: string; entries: T[] } | null>(null);
   const latest = useRef("");
+  const box = useRef<HTMLInputElement>(null);
+  // The dropdown covers the content below, so it closes on choosing, on Escape and when the
+  // focus leaves the field; the typed text stays, and focusing or typing opens it again.
+  const [closed, setClosed] = useState(false);
 
   async function update(value: string) {
     setQuery(value);
+    setClosed(false);
     latest.current = value;
     if (!value.trim()) {
       setFound(null);
@@ -63,47 +71,83 @@ export function DictionarySearch<T extends DictionaryEntry>({
   const results = found?.query === query ? found.entries : null;
   const term = query.trim();
   const hasExactMatch = (results ?? []).some((entry) => namesEntry(entry, query));
+  const showUnlisted = Boolean(onAddUnlisted && unlistedLabel && results !== null && term && !hasExactMatch);
+  // The dropdown's content: the results for the current query, until an entry is chosen.
+  const shown = closed ? null : results;
 
   return (
     <div className="dictionary-search">
       <div className="search-bar">
-        <input
-          type="search"
-          aria-label={t("search")}
-          placeholder={t("search")}
-          value={query}
-          onChange={(event) => update(event.target.value)}
-        />
+        {/* The results float under the box, over the content below, so typing never moves it. */}
+        <span
+          className="search-field"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || closed || results === null) return;
+            event.preventDefault();
+            // Focus first: focusing the box from a result would otherwise reopen it.
+            box.current?.focus();
+            setClosed(true);
+          }}
+          onBlur={(event) => {
+            // Focus moving to a result stays inside the field; anywhere else closes it.
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setClosed(true);
+          }}
+        >
+          <input
+            ref={box}
+            type="search"
+            onFocus={() => setClosed(false)}
+            onClick={() => setClosed(false)}
+            aria-label={t("search")}
+            placeholder={t("search")}
+            value={query}
+            onChange={(event) => update(event.target.value)}
+          />
+          {shown !== null && (
+            <div
+              className="search-dropdown"
+              // A click on a result keeps the focus in the field, so the click is not lost
+              // to a close on blur in browsers that do not focus a clicked button.
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              {shown.length === 0 && <p>{t("noResults")}</p>}
+              {showUnlisted && (
+                <button type="button" className="btn-text btn-small" onClick={() => onAddUnlisted?.(term)}>
+                  {unlistedLabel?.(term)}
+                </button>
+              )}
+              {shown.length > 0 && (
+                <ul className="search-results">
+                  {shown.map((entry) => {
+                    const name = entryName(entry, locale);
+                    return (
+                      <li key={entry.id}>
+                        <button
+                          type="button"
+                          className="chip btn-small"
+                          aria-label={`${t("choose")} ${name}`}
+                          aria-pressed={selectedId === undefined ? undefined : selectedId === entry.id}
+                          onClick={() => {
+                            setClosed(true);
+                            onChoose(entry, query);
+                          }}
+                        >
+                          {name}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </span>
         {onCancel && (
           <button type="button" onClick={onCancel}>
             {t("cancel")}
           </button>
         )}
       </div>
-      {results !== null && results.length === 0 && <p>{t("noResults")}</p>}
-      {onAddUnlisted && unlistedLabel && results !== null && term && !hasExactMatch && (
-        <button type="button" onClick={() => onAddUnlisted(query.trim())}>
-          {unlistedLabel(query.trim())}
-        </button>
-      )}
-      <ul className="search-results">
-        {results?.map((entry) => {
-          const name = entryName(entry, locale);
-          return (
-            <li key={entry.id}>
-              <button
-                type="button"
-                className="chip btn-small"
-                aria-label={`${t("choose")} ${name}`}
-                aria-pressed={selectedId === undefined ? undefined : selectedId === entry.id}
-                onClick={() => onChoose(entry, query)}
-              >
-                {name}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
     </div>
   );
 }

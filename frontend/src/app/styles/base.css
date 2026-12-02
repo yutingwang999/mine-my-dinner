@@ -103,6 +103,25 @@ a:focus-visible {
   .site-header > nav:last-child {
     flex: none;
   }
+
+  /* While the switch asks about unsaved drafts, the language links and the question take
+     a full line under the page links, so the question can wrap instead of overflowing. */
+  .site-header:has(.language-confirm) {
+    flex-wrap: wrap;
+  }
+
+  .site-header > nav:last-child:has(.language-confirm) {
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: var(--sp-2) 0;
+  }
+
+  .site-header .language-confirm {
+    flex-basis: 100%;
+  }
 }
 
 .site-main {

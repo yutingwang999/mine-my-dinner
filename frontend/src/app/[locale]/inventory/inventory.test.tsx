@@ -110,6 +110,17 @@ describe("inventory", () => {
     });
   });
 
+  it("clears the search box after a stock add", async () => {
+    setup();
+    await choose("鸡蛋");
+    await userEvent.type(screen.getByRole("spinbutton", { name: "Count" }), "3");
+    await userEvent.click(screen.getByRole("button", { name: "Add to inventory" }));
+    await waitFor(() => expect(callsTo(calls, "PUT", "/api/inventory")).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getAllByRole("searchbox", { name: "Search the dictionary" })[0]).toHaveValue(""),
+    );
+  });
+
   it("uses the shared button classes: Remove danger", async () => {
     search = new URLSearchParams("tab=always");
     setup();
