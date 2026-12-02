@@ -890,3 +890,9 @@ Findings judged safe to defer during the task reviews of the backend test speed-
   - Status (2026-12-02): final-review fix wave: each test writes a row, marks again, and asserts the earlier row is excluded.
 
 </details>
+
+## Deferred from Phase 1 T1.9 (conversation history)
+
+Decisions and findings deferred while designing and building the conversation history list, the plans-and-lists view and conversation deletion.
+
+- `Open` **Conversation titles written by a model (user, 2026-12-02: first message for now) (→ later, if wanted).** A conversation's title is the start of its first message, and the user can rename it. A short title written by a model after the first turn (as ChatGPT and Gemini do) would read better, at the cost of one more model call per conversation, a `title_v1` prompt, a `conversation_title` task in `config/models.yaml`, a fallback to the first message when the call fails, and a line in the "how conversations are kept" note saying the first turn is sent once more. The list and renaming would not change.
