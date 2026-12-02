@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from minemydinner.db import get_session
 from minemydinner.main import app
 from minemydinner.settings import Settings
+from tests.recorded import mark_start
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,6 +38,7 @@ def session(engine: Engine) -> Iterator[Session]:
     with engine.connect() as connection:
         transaction = connection.begin()
         with Session(bind=connection, join_transaction_mode="create_savepoint") as test_session:
+            mark_start(test_session)
             yield test_session
         transaction.rollback()
 

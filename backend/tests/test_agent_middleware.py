@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from minemydinner.agent.graph import GraphDeps
 from minemydinner.agent.planner import (
@@ -23,6 +23,7 @@ from minemydinner.planning.tools import PlannerDeps
 from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client, tool_call
 from tests.planningfakes import L, make_recipe, rollback_session_factory
 from tests.recipefakes import seeded  # noqa: F401
+from tests.recorded import calls_in_test
 
 
 @dataclass
@@ -58,7 +59,7 @@ def run_planner(env: PlannerEnv, script=None, text="Plan dinner for me.") -> tup
 
 
 def calls(session) -> list[LlmCall]:
-    return list(session.scalars(select(LlmCall).order_by(LlmCall.id)))
+    return calls_in_test(session)
 
 
 def events(session, run_id: int) -> list[dict]:

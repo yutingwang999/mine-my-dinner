@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from minemydinner.agent.edits import Add, apply_edit
 from minemydinner.agent.graph import GraphDeps, build_graph
@@ -28,6 +28,7 @@ from tests.planningfakes import (
     self_diner,
 )
 from tests.recipefakes import seeded  # noqa: F401
+from tests.recorded import latest_run
 
 
 @dataclass
@@ -103,7 +104,7 @@ def hand_edit(env: Env, action) -> dict:
 
 def last_record(env: Env) -> PlanningRun:
     env.session.expire_all()
-    return env.session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    return latest_run(env.session)
 
 
 def test_from_version_names_the_version_the_plan_is():

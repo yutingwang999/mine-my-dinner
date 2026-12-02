@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete
 
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.labels import replace_nicknames, restore_labels
@@ -23,6 +23,7 @@ from tests.agentfakes import FakeEmbeddings, ScriptedChatModel, final_proposal, 
 from tests.agentfakes import tool_call
 from tests.planningfakes import L, make_recipe, rollback_session_factory, rule, self_diner, stock
 from tests.recipefakes import by_zh, seeded  # noqa: F401
+from tests.recorded import run_count_in_test
 from tests.test_chat_api import names, new_thread, of, post_message, post_resume, sse
 
 LABEL = re.compile(r"(?i)diner\s*\d+")
@@ -334,7 +335,7 @@ def test_edits_do_not_touch_planning_runs(client, env):
     session = env.session
     session.expire_all()
     run_id = values_of(env, tid)["run_id"]
-    count = session.scalar(select(func.count()).select_from(PlanningRun))
+    count = run_count_in_test(session)
     final_plan = session.get(PlanningRun, run_id).final_plan
     calls_before = len(env.model.sent)
     conflicts = edit(client, tid, "add", recipe_id=env.pork.id).json()["conflicts"]
@@ -342,7 +343,7 @@ def test_edits_do_not_touch_planning_runs(client, env):
     edit(client, tid, "remove", recipe_id=env.veg.id)
     edit(client, tid, "restore")
     session.expire_all()
-    assert session.scalar(select(func.count()).select_from(PlanningRun)) == count
+    assert run_count_in_test(session) == count
     assert session.get(PlanningRun, run_id).final_plan == final_plan
     # No model call during an edit.
     assert len(env.model.sent) == calls_before

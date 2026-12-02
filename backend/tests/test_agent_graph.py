@@ -55,6 +55,7 @@ from tests.planningfakes import (
     stock,
 )
 from tests.recipefakes import seeded  # noqa: F401
+from tests.recorded import calls_in_test, latest_run, run_count_in_test
 
 
 def thread(name: str) -> dict:
@@ -160,7 +161,7 @@ def planning_events(record: PlanningRun) -> list[dict]:
 
 def run_record(env: GraphEnv) -> PlanningRun:
     env.session.expire_all()
-    return env.session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    return latest_run(env.session)
 
 
 def planner_requests(env: GraphEnv) -> list[str]:
@@ -443,7 +444,7 @@ def test_named_ingredient_name_goes_through_prepare_text_in_the_event(
     graph = build_graph(GraphDeps(factory, client, PlanningRecorder(factory)), InMemorySaver())
     out = graph.invoke({"messages": [HumanMessage("dinner")], "locale": "en"}, thread("hook-f"))
     session.expire_all()
-    record = session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    record = latest_run(session)
     (event,) = [e for e in record.events if e["kind"] == "feasibility"]
     assert [s["ingredient"] for s in event["shortfalls"]] == ["Diner 2酱"]
     assert "小李" not in json.dumps(record.events, ensure_ascii=False)
@@ -609,7 +610,7 @@ def test_task_name_is_configurable(tmp_path, session, seeded, veg):
     build_graph(deps, InMemorySaver()).invoke(
         {"messages": [HumanMessage("dinner?")], "locale": "en"}, thread("t4")
     )
-    tasks = {row.task for row in session.scalars(select(LlmCall))}
+    tasks = {row.task for row in calls_in_test(session)}
     assert tasks == {"planning_eval"}
 
 
@@ -671,7 +672,7 @@ def test_record_keeps_replaced_names_and_state_keeps_restored(tmp_path, session,
     assert out["current_plan"]["recipes"][0]["title"] == "小李的白菜"
     assert out["messages"][-1].content == "小李 will like it"
     session.expire_all()
-    record = session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    record = latest_run(session)
     assert record.request["parsed"]["query"] == "something Diner 2 likes"
     assert record.request["parsed"]["prefer_use"] == ["Diner 2"]
     assert record.request["messages"] == ["dinner Diner 2 likes"]
@@ -1270,13 +1271,13 @@ def test_question_then_answer_records_both_parse_calls(graph_env, veg):
 
 def test_non_planning_message_records_nothing(graph_env):
     graph_env.model.structured["Intent"] = [{"intent": "other"}]
-    before = len(graph_env.session.scalars(select(PlanningRun)).all())
+    before = run_count_in_test(graph_env.session)
     out = graph_env.graph.invoke(
         {"messages": [HumanMessage("hi")], "locale": "en"}, graph_env.config
     )
     assert out["messages"][-1].content == OTHER_REPLY_EN
     graph_env.session.expire_all()
-    assert len(graph_env.session.scalars(select(PlanningRun)).all()) == before
+    assert run_count_in_test(graph_env.session) == before
 
 
 def test_nickname_is_replaced_in_recorded_route_and_parse(tmp_path, session, seeded):
@@ -1299,7 +1300,7 @@ def test_nickname_is_replaced_in_recorded_route_and_parse(tmp_path, session, see
     graph = build_graph(GraphDeps(factory, client, PlanningRecorder(factory)), InMemorySaver())
     graph.invoke({"messages": [HumanMessage("dinner 小李 likes")], "locale": "en"}, thread("nick"))
     session.expire_all()
-    record = session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    record = latest_run(session)
     early = [e for e in record.events if e.get("step") in ("route", "parse")]
     assert len(early) == 2
     dumped = json.dumps(early, ensure_ascii=False)
@@ -2360,7 +2361,7 @@ def planner_runs(env) -> list[list]:
 
 def latest_record(env) -> PlanningRun:
     env.session.expire_all()
-    return env.session.scalars(select(PlanningRun).order_by(PlanningRun.id.desc())).first()
+    return latest_run(env.session)
 
 
 PLAN_NOTE = "[App note, not written by the user] Current plan: "
