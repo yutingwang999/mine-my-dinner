@@ -1105,9 +1105,48 @@ describe("ChatPage conversation sidebar", () => {
   });
 
   it("opens the plans area from the sidebar", async () => {
-    setup();
+    setup({ "GET /api/saved-plans": () => [] });
     await userEvent.click(screen.getByRole("button", { name: "Plans and lists" }));
     expect(screen.getByTestId("plans-view")).toBeInTheDocument();
+  });
+
+  it("deleting another conversation while the plans view is open updates its cards", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t1");
+    let gone = false;
+    const savedPlan = () => ({
+      plan_id: 7,
+      saved_at: "2026-11-29T10:00:00",
+      headcount: 2,
+      titles: ["番茄炒蛋"],
+      list_state: gone ? "none" : "draft",
+      items: [],
+      item_count: 0,
+      thread_id: "t2",
+      conversation_exists: !gone,
+    });
+    setup({
+      "GET /api/conversations": () => [
+        { thread_id: "t1", title: "First", updated_at: now },
+        ...(gone ? [] : [{ thread_id: "t2", title: "Second", updated_at: now }]),
+      ],
+      "GET /api/chat/threads/t1": () => thread("Reply one."),
+      "GET /api/saved-plans": () => [savedPlan()],
+      "DELETE /api/conversations/t2": () => {
+        gone = true;
+        return new Response(null, { status: 204 });
+      },
+    });
+    await screen.findByText("Reply one.");
+    await userEvent.click(screen.getByRole("button", { name: "Plans and lists" }));
+    expect(await screen.findByRole("button", { name: "Back to the conversation to confirm →" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Second" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    // The draft list went with the conversation: the card shows the dishes and the deleted-list line.
+    expect(await screen.findByText("The list was not confirmed and was deleted with the conversation")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show list" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Back to the conversation/ })).toBeNull();
   });
 
   /** Thread t2: a saved plan with its list, so a leak from t1 would be visible. */

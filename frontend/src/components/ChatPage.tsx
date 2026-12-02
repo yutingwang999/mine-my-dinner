@@ -8,6 +8,7 @@ import { Composer } from "@/components/Composer";
 import { ConversationSidebar } from "@/components/ConversationSidebar";
 import type { DinerDraft } from "@/components/DinerCard";
 import { MessageList } from "@/components/MessageList";
+import { PlansView } from "@/components/PlansView";
 import { RequestStyleSwitch } from "@/components/RequestStyleSwitch";
 import { ApiError } from "@/lib/api";
 import {
@@ -54,7 +55,6 @@ type Seen = {
 
 export function ChatPage() {
   const t = useTranslations("chat");
-  const h = useTranslations("chat.history");
   const locale = useLocale() as Locale;
   const threadRef = useRef<string | null>(null);
   // Starts false so the first client render matches the server; the effect below sets it.
@@ -91,6 +91,8 @@ export function ChatPage() {
   // The sidebar: the saved conversations, and whether the main area shows the plans-and-lists view.
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [view, setView] = useState<"chat" | "plans">("chat");
+  // Bumped when a conversation is deleted, so the plans view reads its cards again.
+  const [plansReload, setPlansReload] = useState(0);
   // Counts opens, so a thread read that finishes after a newer open or new conversation is dropped.
   const openCount = useRef(0);
   // The diner card's edits for the pending value they belong to, so a failed confirm, which
@@ -384,6 +386,8 @@ export function ChatPage() {
   function conversationDeleted(id: string) {
     if (id === threadRef.current) newConversation();
     refreshConversations();
+    // The plans view's cards for that conversation lose their link, draft lists and gain a delete button.
+    setPlansReload((count) => count + 1);
   }
 
   /** A manual edit returned the newest plan card: it replaces that reply's plan in place. */
@@ -518,8 +522,7 @@ export function ChatPage() {
       />
       {view === "plans" && (
         <div className="chat-plans" data-testid="plans-view">
-          <h1 className="sr-only">{h("plans")}</h1>
-          <p className="hint">{h("plansPlaceholder")}</p>
+          <PlansView onOpenConversation={openConversation} reloadKey={plansReload} />
         </div>
       )}
       <div className="chat" hidden={view === "plans"}>

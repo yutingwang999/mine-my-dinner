@@ -1,4 +1,5 @@
 import { del, get, patch } from "@/lib/chat";
+import type { ListItem, ListView } from "@/lib/shopping";
 
 export type Conversation = { thread_id: string; title: string; updated_at: string };
 
@@ -10,6 +11,31 @@ export async function listConversations(): Promise<Conversation[]> {
 
 export async function renameConversation(id: string, title: string): Promise<Conversation> {
   return (await (await patch(`/api/conversations/${id}`, { title })).json()) as Conversation;
+}
+
+export type SavedPlan = {
+  plan_id: number;
+  saved_at: string;
+  headcount: number | null;
+  titles: string[];
+  /** `none`: the plan has no list row (the list was never confirmed and went with its conversation). */
+  list_state: "confirmed" | "draft" | "none";
+  items: ListItem[];
+  item_count: number;
+  thread_id: string;
+  conversation_exists: boolean;
+};
+
+export async function listSavedPlans(): Promise<SavedPlan[]> {
+  return (await (await get("/api/saved-plans")).json()) as SavedPlan[];
+}
+
+export async function savedPlanList(planId: number): Promise<ListView> {
+  return (await (await get(`/api/saved-plans/${planId}/list`)).json()) as ListView;
+}
+
+export async function deleteSavedPlan(planId: number): Promise<void> {
+  await del(`/api/saved-plans/${planId}`);
 }
 
 export async function deleteConversation(id: string): Promise<void> {

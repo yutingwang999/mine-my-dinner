@@ -10,6 +10,7 @@ import {
   confirmList,
   GROUP_ORDER,
   groupOf,
+  groupedItems,
   type ListItem,
   type ListView,
   lineAmount,
@@ -363,10 +364,7 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
     });
   }
 
-  const groups = GROUP_ORDER.map((id) => ({
-    id,
-    items: list.items.filter((item) => item.group === id),
-  })).filter((entry) => entry.items.length > 0);
+  const groups = groupedItems(list.items);
   let status: string;
   if (list.confirmed) status = copied ? t("copied") : t("confirmedOnly");
   else status = wasConfirmed ? t("unconfirmed") : t("draft");
