@@ -9,7 +9,6 @@ import argparse
 import hashlib
 import json
 import math
-import shutil
 import subprocess
 import sys
 import time
@@ -220,6 +219,11 @@ class RunOutcome:
     # Attempts whose dishes code picked because the planner gave no answer, over every run
     # of the scenario.
     fallbacks: int = 0
+    # Model calls of the scenario that went to the fallback model (`fallback_used`).
+    fallback_calls: int = 0
+    # The parse's re-asks of the scenario (`parse_reask` events: a `meal_avoid` word matched
+    # nothing, plan 3b-3b spec 5.2).
+    parse_reasks: int = 0
     # With button_after after a follow-up that ran the revise step: that revise turn's
     # planning_eval model calls (turn_model_calls holds the button turn's). Counted in the
     # calls per revise turn; None otherwise.
@@ -373,6 +377,8 @@ class Scenario:
     # The last diner card of the follow-up turn shows this stated total: the message's total
     # is below the people ticked, and nobody was unticked by code (spec 5.2).
     expect_stated_total: int | None = None
+    # The confirmed set after the judged turn counts this many people (its `headcount`).
+    expect_headcount: int | None = None
 
 
 def _ratio(part: float, whole: int) -> float:
@@ -450,6 +456,8 @@ def summarize(all_runs: list[RunOutcome]) -> dict[str, Any]:
         "buttons": f"{sum(r.as_expected for r in buttons)}/{len(buttons)}",
         "fallbacks": sum(r.fallbacks for r in runs),
         "fallback_scenarios": sum(r.fallbacks > 0 for r in runs),
+        "fallback_calls": sum(r.fallback_calls for r in runs),
+        "parse_reasks": sum(r.parse_reasks for r in runs),
         "must_violations": sum(len(r.must_failures) for r in runs),
         "must_violation_scenarios": sum(bool(r.must_failures) for r in runs),
         "unnecessary_questions": asked,
@@ -1952,12 +1960,27 @@ def run_scenario(
         zero_dishes_shown=bool(zero_dishes),
         wish_unmet_missed=scenario.expect_wish_unmet is True and not facts.wish_unmet_said,
         fallbacks=fallback_count(r.events for r in runs),
+        fallback_calls=fallback_call_count(rows),
+        parse_reasks=parse_reask_count(r.events for r in runs),
         earlier_revise_calls=earlier_revise_calls,
         must_failures=must,
         change_allowed=change_allowed(scenario),
         unnecessary_question=unnecessary_question(scenario, facts),
         people_turn=turn == "revision" and diner_change is not None,
         **counts,
+    )
+
+
+def fallback_call_count(rows: Any) -> int:
+    """How many of the recorded model calls went to the fallback model. Pure."""
+    return sum(bool(row.fallback_used) for row in rows)
+
+
+def parse_reask_count(runs_events: Any) -> int:
+    """How many times the parse was asked again (`parse_reask` events) over the runs' events.
+    Pure."""
+    return sum(
+        event.get("kind") == "parse_reask" for events in runs_events for event in events
     )
 
 
@@ -2093,6 +2116,10 @@ def print_outcome(outcome: RunOutcome) -> None:
                 else ""
             )
         )
+    if outcome.fallback_calls:
+        print(f"  model calls on the fallback model: {outcome.fallback_calls}")
+    if outcome.parse_reasks:
+        print(f"  parse re-asks: {outcome.parse_reasks}")
     if outcome.fallbacks:
         print(f"  planner gave no answer, code picked the dishes: {outcome.fallbacks} attempts")
     if outcome.unnecessary_question:
@@ -2155,6 +2182,8 @@ def print_summary(outcomes: list[RunOutcome]) -> None:
         f"  planner fallbacks:       {s['fallbacks']} attempts in "
         f"{s['fallback_scenarios']} scenarios"
     )
+    print(f"  model calls on the fallback model: {s['fallback_calls']}")
+    print(f"  parse re-asks:           {s['parse_reasks']}")
     # Plan 3b-2 spec 6: the two layers, and the change path's calls.
     print(
         f"  must-never-be-wrong:     {s['must_violations']} violations in "
@@ -2197,8 +2226,12 @@ def print_summary(outcomes: list[RunOutcome]) -> None:
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RUNS_ROOT = Path(__file__).resolve().parents[2] / "eval_data" / "planning" / "runs"
-# Run folders are written by the evaluation itself, so they never count as uncommitted work.
+# Run folders, and new (untracked) schema archive files named <surface>_<fingerprint>.json,
+# are written by the evaluation itself, so they never count as uncommitted work. A modified
+# tracked archive file still counts: archive files never change once written.
 RUNS_PREFIX = "backend/eval_data/planning/runs/"
+SCHEMAS_PREFIX = "backend/eval_data/planning/schemas/"
+_ARCHIVE_NAME = re.compile(r"[a-z][a-z0-9_]*_[0-9a-f]{12}\.json")
 
 
 def _git(*args: str) -> str | None:
@@ -2220,10 +2253,15 @@ def ensure_clean_tree() -> None:
         raise UnsafeWorkingTree("git is unavailable, so the working tree cannot be checked; refusing to run")
     for line in status.splitlines():
         path = line[3:].split(" -> ")[-1].strip().strip('"')
-        if line.strip() and not path.startswith(RUNS_PREFIX):
-            raise UnsafeWorkingTree(
-                "The working tree has uncommitted changes; commit them before a run"
-            )
+        if not line.strip() or path.startswith(RUNS_PREFIX):
+            continue
+        if (
+            line.startswith("?? ")
+            and path.startswith(SCHEMAS_PREFIX)
+            and _ARCHIVE_NAME.fullmatch(path[len(SCHEMAS_PREFIX) :])
+        ):
+            continue
+        raise UnsafeWorkingTree("The working tree has uncommitted changes; commit them before a run")
 
 
 def _file_info(path: Path) -> dict[str, str]:
@@ -2305,6 +2343,9 @@ def run_info(
             },
             "tools_version": TOOLS_VERSION,
             "pick_tools_version": PICK_TOOLS_VERSION,
+            # One fingerprint per model surface; the archive in eval_data/planning/schemas
+            # holds the content of each (docs/local-development.md).
+            "schema_versions": schema_versions(),
             "flags": {"no_shortlist": no_shortlist, "with_embeddings": with_embeddings},
             "constants": {
                 "MODEL_CALL_LIMIT": MODEL_CALL_LIMIT,
@@ -2378,7 +2419,9 @@ METRICS_BASIS = (
     "dishes; target 0), wish_unmet_not_said (expect_wish_unmet true but no code-written "
     "sign; target 0), buttons (as expected after a next-action button, deferred left "
     "out), fallbacks (attempts whose dishes code picked because the planner gave no "
-    "answer) and fallback_scenarios. Plan 3b-2: a revision is a turn of the change path "
+    "answer), fallback_scenarios and fallback_calls (model calls that went to the fallback "
+    "model, `fallback_used`; also per scenario), parse_reasks (times the parse was asked "
+    "again because a meal_avoid word matched no food; also per scenario). Plan 3b-2: a revision is a turn of the change path "
     "(reader, frame, picker; its run records `revision`), and its pass rate is the share "
     "that made a new version. two_layers: must_violations (what must never be wrong, over "
     "every scenario, deferred included; target 0) and must_violation_scenarios; "
@@ -2510,6 +2553,8 @@ def group_metrics(
             "buttons": s["buttons"],
             "fallbacks": s["fallbacks"],
             "fallback_scenarios": s["fallback_scenarios"],
+            "fallback_calls": s["fallback_calls"],
+            "parse_reasks": s["parse_reasks"],
         },
         "notes": {
             "checked": len(checked),
@@ -2558,33 +2603,93 @@ def build_summary(
     }
 
 
-def _tools_document() -> dict[str, Any]:
-    """The model-facing surface: the planner's tools (the picker uses search_recipes of them),
-    each step's final-answer schema, and the tools version each step's records carry."""
+def _tool_entries(tools: Sequence[Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": tool.name,
+            "description": tool.description,
+            "args_schema": tool.tool_call_schema.model_json_schema(),
+        }
+        for tool in tools
+    ]
+
+
+def schema_documents() -> dict[str, dict[str, Any]]:
+    """The model-facing content of each surface, as the archive files hold it: the planner's
+    tools and final-answer schema, the picker's tools and answer schema, and the JSON schema of
+    each structured call (route, parse, follow-up reader)."""
+    from minemydinner.agent.follow_up import FollowUpReading
+    from minemydinner.agent.graph import Intent
     from minemydinner.agent.picker import PickerAnswer
-    from minemydinner.agent.planner import (
-        PICK_TOOLS,
-        PICK_TOOLS_VERSION,
-        TOOLS_VERSION,
-        PlanProposal,
-    )
+    from minemydinner.agent.planner import PICK_TOOLS, PlanProposal
+    from minemydinner.agent.request import ParsedRequest
     from minemydinner.planning.tools import PLANNER_TOOLS
 
     return {
-        "tools": [
-            {
-                "name": tool.name,
-                "description": tool.description,
-                "args_schema": tool.tool_call_schema.model_json_schema(),
-            }
-            for tool in PLANNER_TOOLS
-        ],
-        "final_answer": {"name": "PlanProposal", "schema": PlanProposal.model_json_schema()},
-        "pick_tools": [tool.name for tool in PICK_TOOLS],
-        "pick_final_answer": {"name": "PickerAnswer", "schema": PickerAnswer.model_json_schema()},
-        "tools_version": TOOLS_VERSION,
-        "pick_tools_version": PICK_TOOLS_VERSION,
+        "planner": {
+            "tools": _tool_entries(PLANNER_TOOLS),
+            "final_answer": {"name": "PlanProposal", "schema": PlanProposal.model_json_schema()},
+        },
+        "pick": {
+            "pick_tools": _tool_entries(PICK_TOOLS),
+            "pick_final_answer": {
+                "name": "PickerAnswer",
+                "schema": PickerAnswer.model_json_schema(),
+            },
+        },
+        "route": Intent.model_json_schema(),
+        "parse": ParsedRequest.model_json_schema(),
+        "follow_up": FollowUpReading.model_json_schema(),
     }
+
+
+def document_fingerprint(surface: str, document: dict[str, Any]) -> str:
+    """The fingerprint of an archived surface document, recomputed from its content the way
+    the code computes it: tools_version for planner and pick, schema_version for the rest."""
+    from minemydinner.planning.fingerprint import spec_fingerprint
+
+    keys = {"planner": ("tools", "final_answer"), "pick": ("pick_tools", "pick_final_answer")}
+    if surface not in keys:
+        return spec_fingerprint(document)
+    tools_key, answer_key = keys[surface]
+    spec: list[Any] = [
+        {"name": t["name"], "description": t["description"], "args": t["args_schema"]}
+        for t in document[tools_key]
+    ]
+    spec.append({"schema": document[answer_key]["name"], "json": document[answer_key]["schema"]})
+    return spec_fingerprint(spec)
+
+
+def schema_versions() -> dict[str, str]:
+    """The fingerprint of each model surface, for summary.json conditions.schema_versions."""
+    from minemydinner.agent.follow_up import READER_SCHEMA_VERSION
+    from minemydinner.agent.graph import ROUTE_SCHEMA_VERSION
+    from minemydinner.agent.planner import PICK_TOOLS_VERSION, TOOLS_VERSION
+    from minemydinner.agent.request import PARSE_SCHEMA_VERSION
+
+    return {
+        "planner": TOOLS_VERSION,
+        "pick": PICK_TOOLS_VERSION,
+        "route": ROUTE_SCHEMA_VERSION,
+        "parse": PARSE_SCHEMA_VERSION,
+        "follow_up": READER_SCHEMA_VERSION,
+    }
+
+
+def write_schema_archive(folder: Path) -> list[Path]:
+    """Write one file per surface version, <surface>_<fingerprint>.json, into the archive
+    folder, only when it does not exist yet. Returns the files written."""
+    documents = schema_documents()
+    folder.mkdir(parents=True, exist_ok=True)
+    written = []
+    for surface, version in schema_versions().items():
+        path = folder / f"{surface}_{version}.json"
+        if path.exists():
+            continue
+        text = json.dumps(documents[surface], ensure_ascii=False, indent=2, sort_keys=True)
+        path.write_text(text + "\n", encoding="utf-8")
+        written.append(path)
+    return written
 
 
 def _dump(value: Any, indent: int | None = None) -> str:
@@ -2592,20 +2697,22 @@ def _dump(value: Any, indent: int | None = None) -> str:
 
 
 def write_run(
-    root: Path, run_id: str, summary: dict[str, Any], outcomes: list[RunOutcome]
+    root: Path,
+    run_id: str,
+    summary: dict[str, Any],
+    outcomes: list[RunOutcome],
+    schemas_root: Path | None = None,
 ) -> Path:
-    """Write the run folder: summary.json, results.jsonl (git-ignored), tools.json, and the
-    prompt files in use. Returns the folder."""
-    from minemydinner.agent.request import prompt_files
-
+    """Write the run folder: summary.json and results.jsonl (git-ignored). The prompts and
+    schemas the run used are not copied: summary.json names their versions, and the schema
+    archive (default: ../schemas beside the runs folder) gets any version it lacks. Returns
+    the folder."""
     folder = root / run_id
-    (folder / "prompts").mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / "summary.json").write_text(_dump(summary, indent=2), encoding="utf-8")
-    (folder / "tools.json").write_text(_dump(_tools_document(), indent=2), encoding="utf-8")
     lines = [_dump({**_entry(o), **o.record}) for o in outcomes]
     (folder / "results.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    for prompt in prompt_files():
-        shutil.copy2(prompt, folder / "prompts" / prompt.name)
+    write_schema_archive(schemas_root if schemas_root is not None else root.parent / "schemas")
     return folder
 
 

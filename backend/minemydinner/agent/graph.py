@@ -66,6 +66,7 @@ from minemydinner.agent.change_text import (
     locked_count_kept,
     must_unmet_names,
     open_conflict_ids,
+    parse_problem,
     partial_text,
     reading_sentence,
     remade_sentence,
@@ -74,6 +75,7 @@ from minemydinner.agent.change_text import (
     unchanged_card,
     unchanged_note,
     unfinished_sentence,
+    unmatched_sentence,
     which_dish_question,
     who_eats_sentence,
     wish_matched_nothing,
@@ -94,6 +96,7 @@ from minemydinner.agent.diners import (
     card_needed,
     constraints_from,
     guest_key,
+    match_unnamed,
     not_yet_known,
     profile_rules,
     settled_friend_deleted,
@@ -145,7 +148,9 @@ from minemydinner.agent.plan_card import (
     build_dishes_card,
     card_base,
     meal_constraints,
-    parsed_avoid_categories,
+    parsed_categories,
+    text_rule_words,
+    unmatched_avoid_words,
     with_meal_avoid,
 )
 from minemydinner.agent.picker import (
@@ -188,6 +193,7 @@ from minemydinner.models import Diner, Recipe
 from minemydinner.planning.composition import composition_gap, count_categories, side_ranges
 from minemydinner.planning.context import MEAL_KEY, diner_codes, load_planning_context
 from minemydinner.planning.feasibility import Shortfall, check_feasibility, needed_dish_types
+from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.inventory import meal_preferences
 from minemydinner.planning.search import ExcludedRecipe, unknown_allergen_exclusions
 from minemydinner.planning.shortlist import (
@@ -266,6 +272,9 @@ class Intent(BaseModel):
     intent: IntentName
 
 
+ROUTE_SCHEMA_VERSION = schema_version(Intent)
+
+
 _PLAN_LINE_CATEGORIES = (
     ("soups", "soup", "soups"),
     ("staples", "staple food", "staple foods"),
@@ -275,7 +284,15 @@ _PLAN_LINE_CATEGORIES = (
 
 
 # Marks the plan line as the app's, so the parse does not take it for the user's newest words.
-PLAN_LINE_PREFIX = "[App note, not written by the user] Current plan: "
+APP_NOTE_PREFIX = "[App note, not written by the user] "
+PLAN_LINE_PREFIX = f"{APP_NOTE_PREFIX}Current plan: "
+# Heads the who-eats lines the parse gets with a confirmed set (plan 3b-3b spec 5.3).
+WHO_EATS_HEADER = "Who eats this meal:"
+
+
+def who_eats_text(lines: list[str]) -> str:
+    """The who-eats lines (`confirmed_set_lines`, labels only) under their header."""
+    return "\n".join([WHO_EATS_HEADER, *lines])
 
 
 def current_plan_line(plan: dict) -> str:
@@ -1014,13 +1031,53 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         conversation = parse_messages(
             state["messages"], state.get("questions") or [], state.get("locale", "en")
         )
+        # Plan 3b-3b spec 5.3: with a confirmed set the parse sees who eats, by label only
+        # (the reader's lines), so it can state whether an unnamed person already eats.
+        settled = state.get("settled_diners")
+        who = None
+        if settled:
+            table = current_labels.get().table
+            who = who_eats_text(confirmed_set_lines(settled, table, settled["headcount"]))
         if _revises(state):
             # A relative count ("再加一道") needs the plan's size (spec 5.3). The line is
-            # marked as the app's, not the user's; parse_v6 counts from it.
-            conversation.append(HumanMessage(current_plan_line(state["current_plan"])))
+            # marked as the app's, not the user's; parse_v6 counts from it. The who-eats
+            # lines join this note.
+            note = current_plan_line(state["current_plan"])
+            conversation.append(HumanMessage(f"{note}\n{who}" if who else note))
+        elif who:
+            conversation.append(HumanMessage(f"{APP_NOTE_PREFIX}{who}"))
         messages = [SystemMessage(load_prompt("parse")), *conversation]
         result = deps.client.invoke_structured(deps.task, messages, ParsedRequest)
         parsed = _restore_parsed(result.parsed.model_dump())
+        events = [_model_call_event(deps.client, "parse", messages, result)]
+        if not (_revises(state) and _has_dishes(state)):
+            # Plan 3b-3b spec 5.2: on a turn whose parse `meal_avoid` becomes the meal's rules,
+            # a word that gets no category and matches no dictionary entry makes the parse be
+            # asked again once, with the fixed problem text. The second answer is used as it
+            # is (as the reader's re-ask); a word still unmatched is said in the reply.
+            with deps.session_factory() as session:
+                unmatched = unmatched_avoid_words(session, ParsedRequest.model_validate(parsed))
+            if unmatched:
+                problem = parse_problem(unmatched)
+                first_avoid = list(parsed.get("meal_avoid") or [])
+                messages = [*messages, HumanMessage(problem)]
+                result = deps.client.invoke_structured(deps.task, messages, ParsedRequest)
+                parsed = _restore_parsed(result.parsed.model_dump())
+                with deps.session_factory() as session:
+                    still = unmatched_avoid_words(session, ParsedRequest.model_validate(parsed))
+                events.append(
+                    {
+                        "kind": "parse_reask",
+                        "problem": deps.client.prepare_text(problem),
+                        "unmatched_before": map_strings(unmatched, deps.client.prepare_text),
+                        "unmatched_after": map_strings(still, deps.client.prepare_text),
+                        "meal_avoid_before": map_strings(first_avoid, deps.client.prepare_text),
+                        "meal_avoid_after": map_strings(
+                            list(parsed.get("meal_avoid") or []), deps.client.prepare_text
+                        ),
+                    }
+                )
+                events.append(_model_call_event(deps.client, "parse", messages, result))
         # The number the message itself states, before the plan's request fills a null.
         parsed_headcount = parsed.get("headcount")
         if _revises(state):
@@ -1031,10 +1088,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         return {
             "request": parsed,
             "parsed_headcount": parsed_headcount,
-            "model_calls": [
-                *(state.get("model_calls") or []),
-                _model_call_event(deps.client, "parse", messages, result),
-            ],
+            "model_calls": [*(state.get("model_calls") or []), *events],
         }
 
     def _restore_parsed(parsed: dict) -> dict:
@@ -1057,7 +1111,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
 
     def after_parse(state: ChatState) -> str:
         parsed = ParsedRequest.model_validate(state["request"])
-        if request_problem(parsed):
+        if _count_problem(state, parsed):
             # A contradiction is asked about whatever the style, once per new user message.
             if len(state["messages"]) > state.get("problem_asked_at", -1):
                 return "ask_question"
@@ -1084,6 +1138,15 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         elif diner_card_needed(state, parsed):
             return "select_diners"
         return "load_context"
+
+    def _count_problem(state: ChatState, parsed: ParsedRequest) -> str | None:
+        """`request_problem` for this turn's parse. On a revise turn the counts may be the plan
+        request's, carried by `carry_unstated`: two exact sides below the total are not a new
+        statement there (nor on "plan again", which reuses the stored request), and `ranges_for`
+        still reads them as minimums (plan 3b-3b spec 5.1)."""
+        return request_problem(
+            parsed, exact_sides_below_total=not (_revises(state) or _reuses_parse(state))
+        )
 
     def friend_deleted_since(state: ChatState) -> bool:
         """A friend in the settled set no longer exists; read from the database."""
@@ -1119,8 +1182,15 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 known = [*saved[diner_id], *settled_rules(settled, f"diner:{diner_id}")]
                 for item in items:
                     uncovered += not_yet_known(stated_to_rules(session, item), known)
-            for guest in parsed.guests:
-                key = guest_key(settled, guest.name)
+            # An unnamed guest whose rules go on a settled unnamed row is checked against that
+            # row's rules, as the card proposes them (`match_unnamed`, plan 3b-3b spec 5.3).
+            on_row = {
+                index: key
+                for key, indexes in match_unnamed(parsed, settled).rules_on_rows.items()
+                for index in indexes
+            }
+            for index, guest in enumerate(parsed.guests):
+                key = on_row.get(index) or guest_key(settled, guest.name)
                 known = settled_rules(settled, key) if key else []
                 uncovered += not_yet_known(stated_to_rules(session, guest), known)
         return card_needed(
@@ -1182,6 +1252,15 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # the commit would create a saved guest twice.
             asked = {"kind": "diners", "summary": answer_summary(session, chosen)}
             update["questions"] = [*(state.get("questions") or []), _question(state, asked)]
+            if (
+                stated is None
+                and before is not None
+                and (_reuses_parse(state) or _is_action_message(state))
+            ):
+                # A turn with no parse (a plan-again or a button) keeps the set's own stated
+                # headcount, so a later message that repeats it asks nothing new. A typed
+                # turn whose parse states none stores None, as the set's size may have moved.
+                stated = before.get("stated_headcount")
             settled = apply_answer(
                 session, chosen, ctx.table, stated_headcount=stated, settled=before
             )
@@ -1214,7 +1293,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
 
     def ask_question(state: ChatState) -> dict:
         parsed = ParsedRequest.model_validate(state["request"])
-        problem = request_problem(parsed)
+        problem = _count_problem(state, parsed)
         update: dict[str, Any] = {}
         if problem:
             asked = {"kind": "question", "fields": ["composition"], "problem": problem}
@@ -1252,11 +1331,12 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         }
         with deps.session_factory() as session:
             # A one-meal avoidance is this meal's own rule, never a person's (spec 5.4).
-            # Its group words keep the category MEAL_GROUP_WORDS gives them, so a later
-            # reading that states none carries it (plan 3b-3a spec 5.3).
-            categories = parsed_avoid_categories(parsed.meal_avoid)
-            if _button_turn(state):
-                # A button that plans anew keeps the categories its card's request carries.
+            # Its group words keep the category the parse states for them, so a later
+            # reading that states none carries it (plan 3b-3a spec 5.3, plan 3b-3b spec 5.2).
+            categories = parsed_categories(parsed)
+            if _button_turn(state) or _reuses_parse(state):
+                # A button that plans anew, or "plan again" over a change turn's request,
+                # keeps the categories the stored request carries.
                 categories.update(state["request"].get("meal_avoid_categories") or {})
             constraints_state = with_meal_avoid(
                 session, constraints_state, parsed.meal_avoid, categories
@@ -1667,6 +1747,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 chosen = {*plan["next_actions"], *wish_unmet_actions(spec)}
                 plan["next_actions"] = [a for a in NEXT_ACTION_ORDER if a in chosen]
             note = "\n\n".join(part for part in parts if part)
+        # A `meal_avoid` word that stayed a text rule (matched no dictionary entry, even after
+        # the parse was asked again): the reply says how little was left out (plan 3b-3b 5.2).
+        said = [unmatched_sentence(word, locale) for word in text_rule_words(state["constraints"])]
+        if said:
+            note = "\n\n".join(part for part in (note, " ".join(said)) if part)
         # The card keeps the request it was built from, for a button on it (spec 5.5).
         plan = _reply_card(plan, state["request"])
         # The run is over: its query embeddings are no longer needed.
@@ -1776,7 +1861,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 stop["plan_request"] = {**base, "headcount": people["new_headcount"]}
             return Command(update=stop, goto="unclear")
 
-        if request_problem(parsed):
+        if request_problem(parsed, exact_sides_below_total=False):
             # Stated counts that contradict each other: nothing changes (no question, spec
             # 5.6); the reply asks for the counts again.
             return unclear_exit()
@@ -2571,11 +2656,16 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                     )
                 have = count_categories(types[i] for i in result_ids if i in types)
                 reached = {k: have[k] for k in moved}
-                if any(have[k] > v for k, v in moved.items()):
-                    # A count the new headcount lowers that the result still exceeds: the
-                    # dishes it would drop are all locked (spec 5.4, a drop never takes a
-                    # locked dish).
-                    locked_text = locked_count_kept(locale)
+                over = [k for k, v in moved.items() if have[k] > v]
+                if over:
+                    # Plan 3b-3b spec 5.5: say the dishes were kept by hand only when that is
+                    # the cause: for every count still exceeded, every dish of that type
+                    # in the result is locked (a drop never takes a locked dish), so the
+                    # sentence is true of every dish that stayed.
+                    held = (locked_ids(live) - open_conflict_ids(live)) & set(result_ids)
+                    held_types = count_categories(types[i] for i in held if i in types)
+                    if all(held_types[k] == have[k] for k in over):
+                        locked_text = locked_count_kept(locale)
             skipped_text = diners_unchanged_sentence(locale) if diner_change["skipped"] else ""
             remade_text = ""
             if diner_change["remade"]:

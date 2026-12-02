@@ -6,7 +6,7 @@ This document follows one user message through the planning conversation: which 
 
 ## How to read this document
 
-The document describes the code **as of Phase 1 plan 3b-3a** (the reader: its rule table, avoid categories, typed saving). Prompt versions: `route_v6`, `parse_v8`, `planner_v5`, `follow_up_v12`, `pick_v6` (`PROMPT_VERSIONS` in `backend/minemydinner/agent/request.py`).
+The document describes the code **as of Phase 1 plan 3b-3b** (the parse: "at least" counts, group-word categories, the who-eats lines; after plan 3b-3a's reader: its rule table, avoid categories, typed saving). Prompt versions: `route_v6`, `parse_v10`, `planner_v5`, `follow_up_v12`, `pick_v6` (`PROMPT_VERSIONS` in `backend/minemydinner/agent/request.py`).
 
 Three labels separate what the code does now from what it did before:
 
@@ -53,7 +53,7 @@ flowchart TD
     P0 --> PR
     RP --> AP
 
-    PR["Parse parse_request<br/>(model call 2: parse_v8)<br/>with intent revise, one line is added at the end:<br/>[App note] Current plan: ..."] --> AP{"after_parse<br/>(code only)"}
+    PR["Parse parse_request<br/>(model call 2: parse_v10)<br/>with intent revise, one line is added at the end:<br/>[App note] Current plan: ...<br/>with a confirmed set, the who-eats lines by label<br/>(in that note, or as their own app note)"] --> AP{"after_parse<br/>(code only)"}
 
     AP -->|"the request contradicts itself (request_problem)<br/>and this message has not been asked about"| Q["⏸ Question ask_question<br/>(one node: the contradiction if any,<br/>otherwise the mode / dish count)"] --> PR
     AP -->|"contradiction, already asked"| U["unclear: the fixed did-not-understand reply"] --> E2([End])
@@ -110,9 +110,11 @@ flowchart TD
 - **The total**:
   - when the message states a headcount (`parsed_headcount`), that number, never below the people preselected. When the stated number is below, the card shows a notice (`stated_total`) and code unticks nobody;
   - otherwise the set's headcount plus the people the message adds (new guests and newly matched friends). A turn with no parse (a button, or plan again) states no number: `parsed_headcount` is reset by every new message.
-- **Unnamed people in the message**:
-  - one with a stated rule (allergy, avoid item or diet word) is always listed as a new guest, so the rule is never lost;
-  - one with no rule is covered by the set's unnamed people first (unnamed guests and unmatched people), and is a new guest only beyond them.
+- **Unnamed people in the message** (plan 3b-3b): the parse, which sees who eats by label whenever a set is confirmed, states for each unnamed guest whether that person already eats (`already_eating`). Code only matches the statement against the set (`match_unnamed`, shared with `card_needed`), in the parse's order:
+  - joining now (or a first turn, with no set): a new guest;
+  - already eating, no rule: takes one of the set's unnamed people (unnamed guest rows first, then unmatched people) and is not listed;
+  - already eating, with a rule (allergy, avoid item or diet word): the rule is proposed on the first unused unnamed guest row by guest number; with no such row, one of the unmatched people becomes an unnamed guest row with the rule (`others` one lower, the total unchanged); a diet word, which never becomes a rule, always shows the card (`card_needed`), so its hint on that row reaches the user;
+  - already eating, with no unnamed person left: the set contradicts the statement, so a new guest (the user unticks).
 - **Frontend, follow-up card only** (the card carries `others_answer`, even when null):
   - unticking a person or removing a guest lowers the total by one; ticking back or adding one guest raises it by one;
   - "fill in" on the unmatched people turns them into named guests and keeps the total.
@@ -120,13 +122,13 @@ flowchart TD
 - **Invariant**: confirming the card untouched gives back the set plus exactly what the message added.
 
 **One-meal avoidance**: words about this meal only ("今天不想吃土豆") are nobody's lasting rule and show no card.
-- First turn: the parse puts it in `meal_avoid` (`parse_v8`).
+- First turn: the parse puts it in `meal_avoid` (`parse_v10`).
 - Follow-up: the reader gives this meal's **whole** `meal_avoid` list after the message, so "香菜其实放点也行" takes 香菜 off the list and the avoidance is withdrawn.
-- It is this meal's own rule (diner key `meal`, `with_meal_avoid`) and goes into no profile. A word that means a whole kind of food covers the dictionary's whole category: on a follow-up the reader states the category (`avoid_groups`, plan 3b-3a; a value outside `CATEGORIES` is ignored and the word is one food, and so is a category for a word that is itself one dictionary food, such as 芹菜); on a new plan the parse's group words ("肉", "海鲜", ...) are mapped through `MEAL_GROUP_WORDS` until plan 3b-3b (a change never falls back to that map: a word with no stated or kept category is one food). The categories are kept with the words (`constraints["meal_avoid_categories"]`, on the card, and in the turn's request, so a button on a card that kept its plan, or one that plans anew, still has them): a stated category replaces the kept one, a word restated with none keeps its own, a withdrawn word loses it.
+- It is this meal's own rule (diner key `meal`, `with_meal_avoid`) and goes into no profile. A word that means a whole kind of food covers the dictionary's whole category: on a follow-up the reader states the category (`avoid_groups`, plan 3b-3a; a value outside `CATEGORIES` is ignored and the word is one food, and so is a category for a word that is itself one dictionary food, such as 芹菜); on a new plan the parse states it the same way (`avoid_groups` on `ParsedRequest`, read by `parsed_categories`; plan 3b-3b; no map of group words remains, so a word with no stated or kept category is one food, and a group narrower than a category is stated as the foods it covers in `meal_avoid`). A word that gets no category and matches no dictionary entry makes the parse be asked again once; a word still unmatched stays a text rule and the reply says only dishes with it in an ingredient name were left out. The categories are kept with the words (`constraints["meal_avoid_categories"]`, on the card, and in the turn's request, so a button on a card that kept its plan, or one that plans anew, still has them): a stated category replaces the kept one, a word restated with none keeps its own, a withdrawn word loses it.
 - Taste words ("这顿不要辣的", "豆腐有点多") are a wish (`wish` / `query`), not an avoidance; a lasting rule ("我先生以后都不吃羊肉") is read as `people`.
 - Code replaces a dish that breaks the avoidance, so the reader leaves `remove` empty for the dishes it touches, even when only one dish uses the food (since `follow_up_v7`; `drop` is only for words that point at a dish and say it is not wanted).
 
-The plan card keeps `meal_avoid` and `meal_avoid_categories` for later turns (server only).
+The plan card keeps `meal_avoid` and `meal_avoid_categories` for later turns (server only). "Plan again" reuses the stored request, so it keeps that request's `meal_avoid_categories` too (a word the reader added on a change turn keeps its category).
 
 ---
 

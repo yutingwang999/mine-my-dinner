@@ -1,0 +1,19 @@
+{
+  "properties": {
+    "intent": {
+      "enum": [
+        "plan",
+        "revise",
+        "unsure",
+        "other"
+      ],
+      "title": "Intent",
+      "type": "string"
+    }
+  },
+  "required": [
+    "intent"
+  ],
+  "title": "Intent",
+  "type": "object"
+}

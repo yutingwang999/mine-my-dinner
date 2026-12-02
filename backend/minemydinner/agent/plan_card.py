@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import next_actions, unmet_for_user
+from minemydinner.agent.request import ParsedRequest
 from minemydinner.agent.saving import card_version
 from minemydinner.constants import CATEGORIES
 from minemydinner.extraction.normalize import match_ingredient
@@ -54,20 +55,6 @@ def client_card(card: dict[str, Any] | None) -> dict[str, Any] | None:
     return {**shown, "version": card_version(card)}
 
 
-# Group words of a one-meal avoidance and the dictionary category each covers ("今天不想吃肉"
-# leaves out every meat entry, not only names that contain 肉). Person rules have no groups.
-MEAL_GROUP_WORDS = {
-    "肉": "meat",
-    "肉类": "meat",
-    "荤": "meat",
-    "荤菜": "meat",
-    "meat": "meat",
-    "海鲜": "seafood",
-    "水产": "seafood",
-    "seafood": "seafood",
-}
-
-
 def _group_ingredient_ids(session: Session, category: str) -> list[int]:
     """Every dictionary entry of `category`, and their children, in id order."""
     ids = set(session.scalars(select(Ingredient.id).where(Ingredient.category == category)))
@@ -87,7 +74,7 @@ def _is_one_food(session: Session, word: str) -> bool:
 def meal_rules(session: Session, names: list[str], categories: dict[str, str]) -> list[RuleRef]:
     """This meal's own rules for a one-meal avoidance (plan 3b-1b spec 5.4), all "dietary
     restriction" under MEAL_KEY. A word with a category in `categories` (one of CATEGORIES; the
-    reader states it, plan 3b-3a spec 5.3; the new-plan path passes `parsed_avoid_categories`)
+    reader or the parse states it, plan 3b-3a spec 5.3, plan 3b-3b spec 5.2)
     gives one ingredient rule per entry of that category; another name gives the ingredient the
     dictionary matches (personal aliases included) or else a text rule, as a stated restriction
     becomes. A category outside CATEGORIES is ignored, so the word is matched as one food."""
@@ -119,11 +106,43 @@ def meal_rules(session: Session, names: list[str], categories: dict[str, str]) -
     return rules
 
 
-def parsed_avoid_categories(names: list[str]) -> dict[str, str]:
-    """The categories of a parse's group words (the new-plan path, MEAL_GROUP_WORDS until plan
-    3b-3b), stored with the words so a later reading that states none carries them."""
-    found = {name.strip(): MEAL_GROUP_WORDS.get(name.strip().casefold()) for name in names}
-    return {name: category for name, category in found.items() if name and category}
+def parsed_categories(parsed: ParsedRequest) -> dict[str, str]:
+    """The categories the parse states for its `meal_avoid` words (plan 3b-3b spec 5.2): word
+    to category, for each `avoid_groups` entry whose word (stripped) is in `meal_avoid`. The
+    category itself is checked in `with_meal_avoid`; an entry for another word is ignored."""
+    words = {word.strip() for word in parsed.meal_avoid}
+    return {
+        group.word.strip(): group.category
+        for group in parsed.avoid_groups
+        if group.word.strip() in words
+    }
+
+
+def unmatched_avoid_words(session: Session, parsed: ParsedRequest) -> list[str]:
+    """The words of the parse's `meal_avoid` that get no category in CATEGORIES from
+    `parsed_categories` and match no dictionary entry (`match_ingredient`, personal aliases
+    included): a text rule would leave out only dishes whose ingredient names contain them
+    (plan 3b-3b spec 5.2). In `meal_avoid` order, each word once."""
+    categories = parsed_categories(parsed)
+    found: list[str] = []
+    for raw in parsed.meal_avoid:
+        word = raw.strip()
+        if not word or word in found or categories.get(word) in CATEGORIES:
+            continue
+        if match_ingredient(session, word) is None:
+            found.append(word)
+    return found
+
+
+def text_rule_words(constraints: dict) -> list[str]:
+    """The words of this meal's rules that are text rules (matched no dictionary entry and
+    gave no category), as the reply states them."""
+    words = [
+        rule["text"]
+        for rule in constraints.get("guest_rules") or []
+        if rule["diner_key"] == MEAL_KEY and rule.get("ingredient_id") is None and rule.get("text")
+    ]
+    return list(dict.fromkeys(words))
 
 
 def with_meal_avoid(

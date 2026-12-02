@@ -1,0 +1,85 @@
+{
+  "revise_final_answer": {
+    "name": "RevisionProposal",
+    "schema": {
+      "$defs": {
+        "RemovedDish": {
+          "description": "One dish of the current plan that the revision takes out.",
+          "properties": {
+            "id": {
+              "description": "The id of the dish in the current plan.",
+              "title": "Id",
+              "type": "integer"
+            },
+            "quote": {
+              "default": "",
+              "description": "Only when the target is \"named\": the user's exact words from the latest message that point at THIS dish, copied character for character (for example the words \"茄子这道\" or \"that soup\"). It must appear in the message and match the dish: part of its title, one of its ingredients, or its category word such as soup. Leave it empty for any other target, and for a dish that is removed only because it has an open conflict.",
+              "title": "Quote",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "title": "RemovedDish",
+          "type": "object"
+        }
+      },
+      "description": "What the revision changes in the current plan, and why the message allows it.",
+      "properties": {
+        "add": {
+          "description": "The recipe ids of the dishes to add, as integers only. None of them may already be in the plan, and no id may be in both add and remove.",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Add",
+          "type": "array"
+        },
+        "excepted": {
+          "description": "Only for target \"scope\": the ids of the dishes the scope leaves out (\"except the corn one\"). They must stay in the plan.",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Excepted",
+          "type": "array"
+        },
+        "note": {
+          "description": "One or two sentences for the user, in the user's language, on what you changed and why, or, for \"unclear\", the question that asks which dish is meant.",
+          "title": "Note",
+          "type": "string"
+        },
+        "remove": {
+          "description": "The dishes of the current plan to take out, each by its id.",
+          "items": {
+            "$ref": "#/$defs/RemovedDish"
+          },
+          "title": "Remove",
+          "type": "array"
+        },
+        "scope_quote": {
+          "default": "",
+          "description": "Only for target \"scope\": the user's exact words that state the scope and its exceptions, copied from the latest message. Empty for every other target.",
+          "title": "Scope Quote",
+          "type": "string"
+        },
+        "target": {
+          "description": "Which dishes the latest message targets. \"named\": it points at specific dishes (\"茄子这道不要\", \"drop the soup\"); give a quote for each removed dish. \"scope\": it states a scope of dishes, such as \"replace everything\" or \"everything except the corn one\"; give scope_quote and list the dishes it leaves out in excepted. \"general\": it is a wish that points at no particular dish (\"something spicier\", \"not so many egg dishes\"); a general ingredient or taste word that does not point at one dish is a general wish, not a named dish, and so is a wish to change without saying how (\"换个思路\"); locked dishes stay. \"unclear\": only when the message points at a dish but you cannot tell which one (\"drop the soup\" with two soups); change nothing (empty remove and add) and say in note what to ask the user.",
+          "enum": [
+            "named",
+            "scope",
+            "general",
+            "unclear"
+          ],
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "note"
+      ],
+      "title": "RevisionProposal",
+      "type": "object"
+    }
+  }
+}

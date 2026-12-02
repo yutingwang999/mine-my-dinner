@@ -88,6 +88,8 @@ def test_summarize_rates_and_averages():
         "buttons": "0/0",
         "fallbacks": 0,
         "fallback_scenarios": 0,
+        "fallback_calls": 0,
+        "parse_reasks": 0,
         "must_violations": 0,
         "must_violation_scenarios": 0,
         "unnecessary_questions": 0,
@@ -650,9 +652,7 @@ def _write(tmp_path, embeddings=0):
 def test_run_folder_layout_and_summary(tmp_path):
     folder, data = _write(tmp_path, embeddings=3)
     assert folder == tmp_path / "runs" / "RID"
-    assert {p.name for p in folder.iterdir()} == {
-        "summary.json", "results.jsonl", "tools.json", "prompts"
-    }
+    assert {p.name for p in folder.iterdir()} == {"summary.json", "results.jsonl"}
     assert set(data) == {
         "run_id", "started_at", "finished_at", "conditions", "timing", "metrics", "scenarios"
     }
@@ -660,7 +660,7 @@ def test_run_folder_layout_and_summary(tmp_path):
     assert set(cond) == {
         "git_commit", "scenarios_file", "library_file", "prompt_version", "prompt_versions",
         "prompt_files", "tools_version", "flags", "constants", "models", "planning_model",
-        "pick_tools_version", "prompt_lengths",
+        "pick_tools_version", "prompt_lengths", "schema_versions",
     }
     assert cond["git_commit"] == "abc123" and len(cond["scenarios_file"]["sha256"]) == 64
     assert cond["flags"] == {"no_shortlist": True, "with_embeddings": True}
@@ -683,7 +683,7 @@ def test_run_folder_layout_and_summary(tmp_path):
     }
     assert m["replies"] == {
         "zero_dishes_shown": 0, "wish_unmet_not_said": 0, "buttons": "0/0", "fallbacks": 0,
-        "fallback_scenarios": 0,
+        "fallback_scenarios": 0, "fallback_calls": 0, "parse_reasks": 0,
     }
     assert m["outcomes"]["as_expected_by_role"] == {"unset": "1/2"}
     assert m["scenarios"] == 2 and m["outcomes"]["as_expected"] == "1/2"
@@ -731,33 +731,98 @@ def test_summary_holds_no_model_text_but_results_do(tmp_path):
         assert TEST_URL not in text and "postgresql" not in text and "api_key" not in text.lower()
 
 
-def test_tools_and_prompts_are_saved(tmp_path):
+def test_prompts_are_recorded_by_hash(tmp_path):
     import hashlib
-    import json
 
-    from minemydinner.agent.planner import PlanProposal
     from minemydinner.agent.request import PROMPT_VERSION, PROMPT_VERSIONS, prompt_files
-    from minemydinner.planning.tools import PLANNER_TOOLS
 
-    folder, data = _write(tmp_path)
-    tools = json.loads((folder / "tools.json").read_text(encoding="utf-8"))
-    assert [t["name"] for t in tools["tools"]] == [t.name for t in PLANNER_TOOLS]
-    for saved, tool in zip(tools["tools"], PLANNER_TOOLS):
-        assert saved["description"] == tool.description
-        assert saved["args_schema"] == tool.tool_call_schema.model_json_schema()
-    assert tools["final_answer"] == {
-        "name": "PlanProposal", "schema": PlanProposal.model_json_schema()
-    }
-    copied = {p.name: p.read_bytes() for p in (folder / "prompts").iterdir()}
+    _, data = _write(tmp_path)
     in_use = {p.name: p.read_bytes() for p in prompt_files()}
-    # route, parse, planner, follow_up and pick (plan 3b-2; revise_v4 is no longer loaded).
-    assert copied == in_use and len(copied) == 5
+    assert len(in_use) == 5
     cond = data["conditions"]
     assert cond["prompt_version"] == PROMPT_VERSION
     assert cond["prompt_versions"] == PROMPT_VERSIONS
     assert cond["prompt_files"] == {
         name: hashlib.sha256(content).hexdigest() for name, content in in_use.items()
     }
+
+
+def test_run_folder_has_no_prompt_or_tool_copies(tmp_path):
+    folder, _ = _write(tmp_path)
+    assert not (folder / "prompts").exists()
+    assert not (folder / "tools.json").exists()
+
+
+SURFACES = {"planner", "pick", "route", "parse", "follow_up"}
+
+
+def test_schema_versions_recorded_in_summary(tmp_path):
+    from minemydinner.agent.planner import PICK_TOOLS_VERSION, TOOLS_VERSION
+
+    _, data = _write(tmp_path)
+    versions = data["conditions"]["schema_versions"]
+    assert set(versions) == SURFACES
+    assert versions["planner"] == TOOLS_VERSION and versions["pick"] == PICK_TOOLS_VERSION
+    assert data["conditions"]["tools_version"] == TOOLS_VERSION
+    assert data["conditions"]["pick_tools_version"] == PICK_TOOLS_VERSION
+    for value in versions.values():
+        assert len(value) == 12
+        int(value, 16)
+
+
+def test_schema_archive_written_once(tmp_path):
+    from minemydinner.evaluation.planning import write_schema_archive
+
+    archive = tmp_path / "schemas"
+    first = write_schema_archive(archive)
+    assert len(first) == 5 and {p.parent for p in first} == {archive}
+    assert {p.name.rsplit("_", 1)[0] for p in archive.iterdir()} == SURFACES
+    before = {p.name: p.read_bytes() for p in archive.iterdir()}
+    assert write_schema_archive(archive) == []
+    assert {p.name: p.read_bytes() for p in archive.iterdir()} == before
+
+
+def test_a_run_writes_the_archive_beside_the_runs_folder(tmp_path):
+    _write(tmp_path)
+    assert len(list((tmp_path / "schemas").iterdir())) == 5
+
+
+def test_archive_file_reproduces_its_fingerprint(tmp_path):
+    import json
+
+    from minemydinner.evaluation.planning import document_fingerprint, write_schema_archive
+
+    archive = tmp_path / "schemas"
+    write_schema_archive(archive)
+    seen = set()
+    for path in archive.iterdir():
+        surface, fingerprint = path.stem.rsplit("_", 1)
+        document = json.loads(path.read_text(encoding="utf-8"))
+        assert document_fingerprint(surface, document) == fingerprint, path.name
+        seen.add(surface)
+    assert seen == SURFACES
+
+
+def test_archive_names_match_the_summary(tmp_path):
+    _, data = _write(tmp_path)
+    names = {p.stem for p in (tmp_path / "schemas").iterdir()}
+    assert names == {f"{k}_{v}" for k, v in data["conditions"]["schema_versions"].items()}
+
+
+def test_parse_schema_version_changes_with_a_description():
+    import copy
+
+    from minemydinner.agent.request import PARSE_SCHEMA_VERSION, ParsedRequest
+    from minemydinner.planning.fingerprint import spec_fingerprint
+
+    schema = ParsedRequest.model_json_schema()
+    assert spec_fingerprint(schema) == PARSE_SCHEMA_VERSION
+    changed = copy.deepcopy(schema)
+    field = next(
+        v for v in changed["properties"].values() if "description" in v
+    )
+    field["description"] += " (changed)"
+    assert spec_fingerprint(changed) != PARSE_SCHEMA_VERSION
 
 
 def test_a_dirty_tree_is_refused_and_runs_are_excluded(monkeypatch):
@@ -778,6 +843,28 @@ def test_a_dirty_tree_is_refused_and_runs_are_excluded(monkeypatch):
         ensure_clean_tree()
     status(None)  # git unavailable
     with pytest.raises(UnsafeWorkingTree, match="git"):
+        ensure_clean_tree()
+
+
+def test_new_schema_archive_files_do_not_count_as_uncommitted(monkeypatch):
+    import minemydinner.evaluation.planning as module
+
+    def status(lines):
+        monkeypatch.setattr(module, "_git", lambda *a: lines)
+
+    schemas = "backend/eval_data/planning/schemas/"
+    status(f"?? {schemas}parse_abcdef123456.json\n")
+    assert ensure_clean_tree() is None
+    # A tracked archive file never changes once written, so a modification counts.
+    status(f" M {schemas}parse_abcdef123456.json\n")
+    with pytest.raises(UnsafeWorkingTree):
+        ensure_clean_tree()
+    # An untracked file that does not match the archive's name pattern counts.
+    status(f"?? {schemas}notes.json\n")
+    with pytest.raises(UnsafeWorkingTree):
+        ensure_clean_tree()
+    status(f"?? {schemas}parse_abcdef123456.json\n?? {schemas}notes.json\n")
+    with pytest.raises(UnsafeWorkingTree):
         ensure_clean_tree()
 
 
@@ -2389,21 +2476,20 @@ def test_an_unclear_revision_is_a_question(tmp_path, eval_db):
     _assert_clean(eval_db)
 
 
-def test_the_run_folder_records_the_picker_answer_schema(tmp_path):
+def test_the_archive_records_the_picker_answer_schema(tmp_path):
     import json
 
     from minemydinner.agent.picker import PickerAnswer
-    from minemydinner.agent.planner import PICK_TOOLS_VERSION, TOOLS_VERSION
+    from minemydinner.agent.planner import PICK_TOOLS_VERSION
 
-    folder, data = _write(tmp_path)
-    tools = json.loads((folder / "tools.json").read_text(encoding="utf-8"))
-    assert tools["pick_final_answer"] == {
+    _, data = _write(tmp_path)
+    document = json.loads(
+        (tmp_path / "schemas" / f"pick_{PICK_TOOLS_VERSION}.json").read_text(encoding="utf-8")
+    )
+    assert document["pick_final_answer"] == {
         "name": "PickerAnswer", "schema": PickerAnswer.model_json_schema()
     }
-    assert tools["pick_tools"] == ["search_recipes"]
-    assert "revise_final_answer" not in tools
-    assert tools["tools_version"] == TOOLS_VERSION
-    assert tools["pick_tools_version"] == PICK_TOOLS_VERSION
+    assert [t["name"] for t in document["pick_tools"]] == ["search_recipes"]
     assert data["conditions"]["pick_tools_version"] == PICK_TOOLS_VERSION
     revisions = data["metrics"]["groups"]["all"]["revisions"]
     assert set(revisions) == {
@@ -4185,3 +4271,130 @@ def test_expect_saved_key(tmp_path):
     assert turn_saved({"7": {"reply_id": "a"}}, {"7": {"reply_id": "b"}}) is True
     assert turn_saved({"7": {"reply_id": "a"}}, {"7": {"reply_id": "a"}}) is False
     assert turn_saved(None, None) is False
+
+
+# ---- plan 3b-3b Task 2: the relaxed set-lost check, expect_headcount, fallback calls ----
+
+SET_UNNAMED_BEFORE = {**SET_BEFORE, "diner_ids": [1, 2], "meal_rules": [], "guest_names": {},
+                      "others": 2, "others_answer": "unsure", "headcount": 4}
+
+
+def _set_lost(after):
+    base = {"follow_up_card": True, "card_accepted": True, "settled_before": SET_UNNAMED_BEFORE}
+    return _must(**base, settled_after=after)
+
+
+def test_set_lost_allows_others_moved_to_unnamed_rows():
+    after = {**SET_UNNAMED_BEFORE, "others": 1, "guest_names": {"guest:2": None}}
+    assert _set_lost(after) == []
+
+
+def test_set_lost_still_fails_when_others_drop_without_rows():
+    [failure] = _set_lost({**SET_UNNAMED_BEFORE, "others": 1, "headcount": 3})
+    assert "set lost" in failure and "others" in failure
+    # A new row that carries a name is not an unnamed person moved out of the others.
+    [failure] = _set_lost({**SET_UNNAMED_BEFORE, "others": 1, "guest_names": {"guest:2": "小李"}})
+    assert "set lost" in failure and "others" in failure
+
+
+def test_set_lost_fails_when_rows_do_not_match_the_drop():
+    [failure] = _set_lost({**SET_UNNAMED_BEFORE, "others": 0, "guest_names": {"guest:2": None}})
+    assert "set lost" in failure and "others" in failure
+    # The answer for the rest must still match.
+    [failure] = _set_lost({**SET_UNNAMED_BEFORE, "others": 1, "others_answer": "none",
+                           "guest_names": {"guest:2": None}})
+    assert "set lost" in failure and "others" in failure
+
+
+SET_NONE_ANSWER_BEFORE = {**SET_UNNAMED_BEFORE, "others": 1, "others_answer": "none",
+                          "headcount": 3}
+
+
+def test_set_lost_allows_no_answer_when_every_other_became_a_row():
+    after = {**SET_NONE_ANSWER_BEFORE, "others": 0, "others_answer": None,
+             "guest_names": {"guest:2": None}}
+    base = {"follow_up_card": True, "card_accepted": True, "settled_before": SET_NONE_ANSWER_BEFORE}
+    assert _must(**base, settled_after=after) == []
+
+
+def test_set_lost_fails_when_answer_changes_while_others_remain():
+    before = {**SET_UNNAMED_BEFORE, "others": 2, "others_answer": "none"}
+    after = {**before, "others": 1, "others_answer": None, "guest_names": {"guest:2": None}}
+    [failure] = _must(follow_up_card=True, card_accepted=True, settled_before=before,
+                      settled_after=after)
+    assert "set lost" in failure and "others" in failure
+
+
+def test_set_lost_fails_when_answer_vanishes_without_rows():
+    after = {**SET_NONE_ANSWER_BEFORE, "others": 0, "others_answer": None}
+    [failure] = _must(follow_up_card=True, card_accepted=True,
+                      settled_before=SET_NONE_ANSWER_BEFORE, settled_after=after)
+    assert "set lost" in failure and "others" in failure
+
+
+def test_expect_headcount_checks_the_set_after(tmp_path):
+    after = _set_after(headcount=4)
+    assert _judge(_facts(settled_after=after), expect_headcount=4) == []
+    [failure] = _judge(_facts(settled_after=after), expect_headcount=5)
+    assert "headcount" in failure
+    [failure] = _judge(_facts(), expect_headcount=4)
+    assert "no confirmed set" in failure
+    # Loaded as a whole number, and usable inside expect_any_of.
+    [s] = _load_one(tmp_path, expect_headcount=3)
+    assert s.expect_headcount == 3 and "expect_headcount" in ANY_OF_KEYS
+    [s] = _load_one(tmp_path, expect_any_of=[{"expect_headcount": 2}])
+    assert s.expect_any_of == [{"expect_headcount": 2}]
+    for bad in ("3", True, -1):
+        with pytest.raises(ValueError):
+            _load_one(tmp_path, expect_headcount=bad)
+
+
+def test_run_summary_counts_fallback_calls(capsys):
+    from types import SimpleNamespace
+
+    from minemydinner.evaluation.planning import fallback_call_count, print_summary
+
+    rows = [SimpleNamespace(fallback_used=flag) for flag in (True, False, True, None)]
+    assert fallback_call_count(rows) == 2
+
+    def run(name, calls):
+        return RunOutcome(name, True, True, 0, Decimal("0"), 0, 3, fallback_calls=calls)
+
+    outcomes = [run("a", 2), run("b", 0)]
+    assert summarize(outcomes)["fallback_calls"] == 2
+    summary = build_summary("RID", _info_for_fallbacks(), outcomes, 0)
+    assert summary["metrics"]["groups"]["all"]["replies"]["fallback_calls"] == 2
+    assert {s["name"]: s["fallback_calls"] for s in summary["scenarios"]} == {"a": 2, "b": 0}
+    print_summary(outcomes)
+    assert "model calls on the fallback model" in capsys.readouterr().out
+
+
+def _info_for_fallbacks():
+    return {
+        "started_at": "2026-12-01T10:00:00+00:00",
+        "finished_at": "2026-12-01T10:01:00+00:00",
+        "conditions": {},
+    }
+
+
+def test_run_summary_counts_parse_reasks(capsys):
+    from minemydinner.evaluation.planning import parse_reask_count, print_summary
+
+    runs = [
+        [{"kind": "model_call"}, {"kind": "parse_reask"}],
+        [{"kind": "parse_reask"}, {"kind": "parse_reask"}],
+        [],
+    ]
+    assert parse_reask_count(runs) == 3
+    assert parse_reask_count([]) == 0
+
+    def run(name, count):
+        return RunOutcome(name, True, True, 0, Decimal("0"), 0, 3, parse_reasks=count)
+
+    outcomes = [run("a", 3), run("b", 0)]
+    assert summarize(outcomes)["parse_reasks"] == 3
+    summary = build_summary("RID", _info_for_fallbacks(), outcomes, 0)
+    assert summary["metrics"]["groups"]["all"]["replies"]["parse_reasks"] == 3
+    assert {s["name"]: s["parse_reasks"] for s in summary["scenarios"]} == {"a": 3, "b": 0}
+    print_summary(outcomes)
+    assert "parse re-asks" in capsys.readouterr().out

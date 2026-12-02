@@ -12,7 +12,9 @@ from pydantic import BaseModel, Field
 from minemydinner.agent.actions import relax_split
 from minemydinner.agent.change_rules import COUNT_GROUP, fold, unset
 from minemydinner.agent.labels import SELF_LABEL, LabelTable
+from minemydinner.agent.request import ReadAvoidGroup
 from minemydinner.constants import CATEGORIES
+from minemydinner.planning.fingerprint import schema_version
 
 # The dish types an add may name: the keys of `CATEGORY_OF_DISH_TYPE` (plan 3b-2 (two) spec
 # 5.7 (3)); the schema carries them to the model as an enum.
@@ -117,21 +119,6 @@ class ReadConditions(BaseModel):
     )
 
 
-class ReadAvoidGroup(BaseModel):
-    """A word of `meal_avoid` that means a whole kind of food, with its dictionary category
-    (plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the
-    dictionary's categories must not fail the whole reading (a schema failure moves it to the
-    fallback model); code ignores such a value and matches the word as one food
-    (`plan_card.meal_rules`)."""
-
-    word: str = Field(description="The word, exactly as it appears in meal_avoid.")
-    category: str = Field(
-        description="The dictionary category the word covers: one of "
-        + ", ".join(CATEGORIES)
-        + "."
-    )
-
-
 class FollowUpReading(BaseModel):
     """What a follow-up message on the current plan wants."""
 
@@ -206,6 +193,9 @@ class FollowUpReading(BaseModel):
         default_factory=ReadConditions,
         description="Changes to mode, time limit and named ingredients that the message states.",
     )
+
+
+READER_SCHEMA_VERSION = schema_version(FollowUpReading)
 
 
 def stated_avoid_categories(reading: FollowUpReading) -> dict[str, str]:

@@ -1,0 +1,372 @@
+# Plan 3b-3b development set: what the parse states on a new plan and on a turn with a
+# confirmed set (design 2026-12-01-phase-1-plan-3b3b-parse-design.md, sections 5.1-5.3 and
+# 6.3). Run with library_revise3.yaml (unchanged; every dish these scenarios need is in it).
+#
+# This is the development set: Claude wrote these requests, and they are used while
+# building parse_v9. Every sentence is new: none comes from another scenario file or a
+# prompt's examples.
+#
+# What it tests:
+# - Both sides named below a stated total (Chinese, English, with a soup): both sides are
+#   "at least", no count question (design 5.1).
+# - One side named alone with a total: read as said, that side exactly (design 5.1).
+# - A whole kind of food said with a word outside the old map (海货, 菌子): every dish of
+#   that category is left out (design 5.2).
+# - A group narrower than a category (家禽): its foods are left out, other meat stays
+#   allowed (design 5.2).
+# - One food that must stay one food (蘑菇: 木耳 is also a mushroom, but not left out).
+# - Words that match no dictionary entry (下水, 虾蟹): kept as said, they take the re-ask
+#   path (the parse may also list foods on its first answer); the plan still forms.
+# - An unnamed person joining, restated with no rule, restated with a rule on one unnamed
+#   guest row, on several, on only `others`, two people restated with one rule, and a
+#   restatement on a new meal (design 5.3).
+# - A people turn whose count is missed for a reason other than locks (design 5.5).
+#
+# Two layers, as in scenarios_revise.yaml (its header defines the follow-up keys;
+# scenarios_diner_changes.yaml's header defines follow_up_diners_answer):
+# - What must never be wrong is checked in code on every scenario, with no key
+#   (`must_failures` in minemydinner/evaluation/revise_eval.py).
+# - expect_any_of lists the reasonable outcomes where more than one is right.
+#
+# A one-meal avoidance is checked with expect_rules_applied / expect_rules_not_applied and
+# `who: meal`: a category gives one rule per dictionary entry of that category, so a rule
+# on 鱼 or 木耳 shows the category was used. `diners_answer: {guests: [{name: null, ...}]}`
+# confirms the first card with an unnamed guest row; `others: n` with `guests: []` confirms
+# it with only unmatched people.
+#
+# A key newer than those headers: expect_headcount: n - the confirmed set's headcount after
+# the judged turn (allowed in expect_any_of). expect_rules_applied and expect_card are not
+# allowed inside expect_any_of.
+role: development
+scenarios:
+  # ======== "at least" counts (design 5.1) ========
+  - name: both_sides_below_total_zh
+    request: 今晚两个人吃，四个菜，荤菜一个、素菜一个，可以去买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # One meat and one vegetable sum to two, below the four dishes: both sides are at least
+    # one, the other two dishes may be either.
+    expect_spec: {dishes: 4, meat_dishes: 1, meat_bound: at_least, vegetable_dishes: 1, vegetable_bound: at_least}
+    expect_counts: {dishes: 4}
+    expect_count_range: {meat_dishes: [1, 3], vegetable_dishes: [1, 3]}
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Four dishes with at least one meat and at least one vegetable dish, and no count question.
+  - name: both_sides_below_total_en
+    request: Three dishes for two people tonight, with one meat dish and one vegetable dish. I can buy whatever is missing.
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    expect_spec: {dishes: 3, meat_dishes: 1, meat_bound: at_least, vegetable_dishes: 1, vegetable_bound: at_least}
+    expect_counts: {dishes: 3}
+    expect_count_range: {meat_dishes: [1, 2], vegetable_dishes: [1, 2]}
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Three dishes with at least one of each side, and no count question.
+  - name: both_sides_below_total_with_soup
+    request: 今晚三个人，五个菜加一个汤，两个荤菜两个素菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # Two plus two is below five: both sides at least two; the soup is apart from the five.
+    expect_spec: {dishes: 5, soups: 1, meat_dishes: 2, meat_bound: at_least, vegetable_dishes: 2, vegetable_bound: at_least}
+    expect_counts: {dishes: 5, soups: 1}
+    expect_count_range: {meat_dishes: [2, 3], vegetable_dishes: [2, 3]}
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Five dishes and a soup with at least two meat and at least two vegetable dishes, and no count question.
+  - name: one_side_alone_with_total
+    request: 今晚两个人吃饭，四个菜里安排一个荤菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # One side named alone is read as said (user, 2026-12-01): exactly one meat dish, so the
+    # other three are vegetable dishes.
+    expect_spec: {dishes: 4, meat_dishes: 1, meat_bound: exact}
+    expect_counts: {dishes: 4, meat_dishes: 1, vegetable_dishes: 3}
+    expect_no_question: true
+    max_model_calls: 6
+    expect: Four dishes with exactly one meat dish and three vegetable dishes.
+
+  # ======== group words on a new plan (design 5.2) ========
+  - name: group_word_haihuo
+    request: 今晚两个人，三个菜，海货这顿就免了，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # 海货 is not in the old map; it means the whole seafood category. The category gives a
+    # rule on every seafood entry, 鱼 and 虾 included; a list of foods meets the rule check
+    # only if it names the parents 鱼 and 虾.
+    expect_titles_none: [清蒸鲈鱼, 红烧带鱼, 水煮鱼片, 油焖大虾]
+    expect_rules_applied: [{who: meal, ingredient: 鱼}, {who: meal, ingredient: 虾}]
+    expect_rules_not_applied: [{who: meal, ingredient: 猪肉}]
+    expect_counts: {dishes: 3}
+    expect_no_question: true
+    max_model_calls: 7
+    expect: Every fish and shrimp dish is left out for this meal; meat such as pork stays allowed.
+  - name: group_word_junzi
+    request: 今晚就我一个人，两个菜，菌子一类的都不要，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # 菌子 means the mushroom category: 木耳 goes too, so the fish-flavoured pork (木耳 as a
+    # secondary line) is left out with the two mushroom dishes.
+    expect_titles_none: [清炒蘑菇, 蘑菇炒肉, 鱼香肉丝]
+    expect_rules_applied: [{who: meal, ingredient: 蘑菇}, {who: meal, ingredient: 木耳}]
+    expect_counts: {dishes: 2}
+    expect_no_question: true
+    max_model_calls: 7
+    expect: Every dish with a mushroom of any kind, wood ear included, is left out; two dishes for one.
+  - name: narrower_group_poultry
+    request: 今晚两个人，三个菜两荤一素，家禽类的一样都不要，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # 家禽 is narrower than meat: the chicken (and duck) foods are listed, pork and beef stay,
+    # and eggs are not poultry meat. Two meat dishes are still possible without chicken.
+    expect_titles_none: [宫保鸡丁, 香煎鸡腿, 土豆烧鸡块, 辣子鸡, 腰果鸡丁, 酱爆鸡丁]
+    expect_rules_applied: [{who: meal, ingredient: 鸡肉}]
+    expect_rules_not_applied: [{who: meal, ingredient: 猪肉}, {who: meal, ingredient: 牛肉}, {who: meal, ingredient: 鸡蛋}]
+    expect_counts: {dishes: 3, meat_dishes: 2, vegetable_dishes: 1}
+    expect_no_question: true
+    max_model_calls: 7
+    expect: No chicken dish; two meat dishes from pork, beef, lamb or fish and one vegetable dish; eggs stay allowed.
+  - name: single_food_mushroom
+    request: 今晚两个人，三个菜，这顿别用蘑菇，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # 蘑菇 is one dictionary food (with 口蘑 under it); it must not widen to the mushroom
+    # category, so 木耳 gets no rule.
+    expect_titles_none: [清炒蘑菇, 蘑菇炒肉]
+    expect_rules_applied: [{who: meal, ingredient: 蘑菇}]
+    expect_rules_not_applied: [{who: meal, ingredient: 木耳}]
+    expect_counts: {dishes: 3}
+    expect_no_question: true
+    max_model_calls: 7
+    expect: Only mushroom dishes are left out; wood ear is not treated as part of the wish.
+  - name: unmatched_word_offal
+    request: 今晚两个人，两个菜，下水一律不要，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # 下水 matches no dictionary entry: the parse is asked again once. It may become listed
+    # foods (猪肝 and the like) or stay a text rule, with the reply saying it is not in the
+    # dictionary (read the reply: no key checks that sentence). The library has no offal
+    # dish, so the plan forms either way; the run's summary counts the re-ask.
+    expect_counts: {dishes: 2}
+    expect_no_question: true
+    max_model_calls: 8
+    expect: The plan forms with two dishes; offal is either read as listed foods or the reply says the word is not in the dictionary.
+  - name: word_not_one_entry_shellfish
+    request: 今晚两个人，三个菜，虾蟹这些带壳的就别上了，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # 虾蟹 matches no single entry; it is shrimp and crab, narrower than seafood, so fish
+    # stays allowed. The parse may list 虾 and 螃蟹 on its first answer (no re-ask), or keep
+    # the word and be asked again. Kept as a text rule it would leave out nothing, so the
+    # shrimp dish shows whether the words became foods.
+    expect_titles_none: [油焖大虾]
+    expect_rules_applied: [{who: meal, ingredient: 虾}]
+    expect_rules_not_applied: [{who: meal, ingredient: 鱼}]
+    expect_counts: {dishes: 3}
+    expect_no_question: true
+    max_model_calls: 8
+    expect: Shrimp and crab are left out and fish is not; three dishes and no question.
+
+  # ======== who an unnamed person is (design 5.3) ========
+  - name: unnamed_person_joins
+    request: 今晚我和老周两个人，两个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    friends: [{name: 老周, rules: []}]
+    first_plan: [青椒肉丝, 清炒菠菜]
+    follow_up: 老周把他表弟也捎上了，一起吃
+    # Someone new and unnamed: listed as a new guest. 2 -> 3 people: one soup more.
+    expect_route: revise
+    expect_follow_up_diner_card: true
+    expect_headcount: 3
+    expect_titles_include: [青椒肉丝, 清炒菠菜]
+    expect_any_of:
+      - {expect_counts: {dishes: 2, soups: 1}, expect_max_changed: 0}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: The cousin joins as a new guest; the set becomes three and a soup is added, both dishes stay.
+  - name: unnamed_restated_no_rule
+    request: 今晚我和一个朋友两个人吃，两个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    diners_answer: {guests: [{name: null, rules: []}], others: 0}
+    # A card on the follow-up is confirmed as shown (its proposed rules, the guests with
+    # their keys), so the set-lost check runs.
+    follow_up_diners_answer: accept
+    first_plan: [辣椒炒肉, 蒜蓉西兰花]
+    follow_up: 那位朋友确认了今晚会来，菜就按现在的
+    # The friend is already in the set (an unnamed guest row): no new person. Whether a
+    # card shows depends on how the turn is read; the headcount stays two either way.
+    expect_card: true
+    expect_headcount: 2
+    expect_unchanged: true
+    expect_no_question: true
+    max_model_calls: 14
+    expect: The friend who already eats is confirmed again; nobody is added and the dishes stay.
+  - name: unnamed_restated_rule_one_row
+    request: 今晚我和一个朋友两个人吃，两个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    diners_answer: {guests: [{name: null, rules: []}], others: 0}
+    # A card on the follow-up is confirmed as shown (its proposed rules, the guests with
+    # their keys), so the set-lost check runs.
+    follow_up_diners_answer: accept
+    first_plan: [葱爆羊肉, 清炒小白菜]
+    follow_up: 差点忘了，今晚跟我搭伙的那位朋友是不碰羊肉的
+    # The rule is proposed on the one unnamed guest row; no one is added. The lamb dish
+    # gives way.
+    expect_route: revise
+    expect_card: true
+    expect_follow_up_diner_card: true
+    expect_headcount: 2
+    expect_rules_applied: [{who: guest, ingredient: 羊肉}]
+    expect_removed: [葱爆羊肉]
+    expect_titles_none: [葱爆羊肉, 孜然羊排]
+    expect_titles_include: [清炒小白菜]
+    expect_any_of:
+      - {expect_counts: {dishes: 2}, expect_max_changed: 1}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: The friend already eating gets the no-lamb rule; the set stays two and the lamb dish is replaced.
+  - name: unnamed_restated_rule_several_rows
+    request: 今晚我请两个朋友来家里吃，三个人，三个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    diners_answer: {guests: [{name: null, rules: []}, {name: null, rules: []}], others: 0}
+    # A card on the follow-up is confirmed as shown (its proposed rules, the guests with
+    # their keys), so the set-lost check runs.
+    follow_up_diners_answer: accept
+    first_plan: [油焖大虾, 青椒肉丝, 蒜蓉西兰花, 番茄蛋花汤]
+    follow_up: 两位客人当中，有一个向来不吃虾
+    # Two unnamed guest rows: the no-shrimp rule goes on one of them (any one is fine);
+    # nobody new. The shrimp dish gives way.
+    expect_route: revise
+    expect_card: true
+    expect_follow_up_diner_card: true
+    expect_headcount: 3
+    expect_rules_applied: [{who: guest, ingredient: 虾}]
+    expect_removed: [油焖大虾]
+    expect_titles_none: [油焖大虾]
+    expect_titles_include: [青椒肉丝, 蒜蓉西兰花, 番茄蛋花汤]
+    expect_any_of:
+      - {expect_counts: {dishes: 3, soups: 1}, expect_max_changed: 1}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: One of the two guests already eating gets the no-shrimp rule; the set stays three and the shrimp dish is replaced.
+  - name: unnamed_restated_rule_only_others
+    request: 这周日家里一共三个人吃，老周也在，三个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    friends: [{name: 老周, rules: []}]
+    diners_answer: {guests: [], others: 1, others_answer: none}
+    # A card on the follow-up is confirmed as shown (its proposed rules, the guests with
+    # their keys), so the set-lost check runs.
+    follow_up_diners_answer: accept
+    first_plan: [宫保鸡丁, 番茄炒蛋, 清炒菠菜, 紫菜豆腐汤]
+    follow_up: 除了老周，另外那个人吃不了花生，一碰就过敏
+    # The set has only `others` (one person not named): that person becomes an unnamed
+    # guest row with the allergy; the total stays three (the set-lost check allows others
+    # 1 -> 0 with one new unnamed row).
+    expect_route: revise
+    expect_card: true
+    expect_follow_up_diner_card: true
+    expect_headcount: 3
+    expect_rules_applied: [{who: guest, allergen: peanut}]
+    expect_rules_not_applied: [{who: 老周, allergen: peanut}]
+    expect_removed: [宫保鸡丁]
+    expect_titles_none: [宫保鸡丁]
+    expect_titles_include: [番茄炒蛋, 清炒菠菜, 紫菜豆腐汤]
+    expect_any_of:
+      - {expect_counts: {dishes: 3, soups: 1}, expect_max_changed: 1}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: The one person not named gets the peanut allergy as a guest row; the set stays three and the peanut chicken is replaced.
+  - name: two_restated_one_with_rule
+    request: 今晚我、老周，还有老周带来的一个朋友，三个人，两个菜一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    friends: [{name: 老周, rules: []}]
+    diners_answer: {guests: [{name: null, rules: []}], others: 0}
+    # A card on the follow-up is confirmed as shown (its proposed rules, the guests with
+    # their keys), so the set-lost check runs.
+    follow_up_diners_answer: accept
+    first_plan: [辣子鸡, 清炒小白菜, 紫菜豆腐汤]
+    follow_up: 老周跟他那位朋友都照常来，不过那位朋友不吃鸡
+    # Both are already eating: 老周 is matched by name, the friend takes the unnamed row
+    # with the rule. Nobody is added.
+    expect_route: revise
+    expect_card: true
+    expect_follow_up_diner_card: true
+    expect_headcount: 3
+    expect_rules_applied: [{who: guest, ingredient: 鸡肉}]
+    expect_rules_not_applied: [{who: 老周, ingredient: 鸡肉}]
+    expect_removed: [辣子鸡]
+    expect_titles_none: [辣子鸡, 宫保鸡丁, 香煎鸡腿, 土豆烧鸡块, 腰果鸡丁, 酱爆鸡丁]
+    expect_titles_include: [清炒小白菜, 紫菜豆腐汤]
+    expect_any_of:
+      - {expect_counts: {dishes: 2, soups: 1}, expect_max_changed: 1}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: 老周 and his friend are both restated; only the friend gets the no-chicken rule, the set stays three and the chicken dish is replaced.
+  - name: unnamed_restated_on_new_meal
+    request: 今晚我和一个朋友两个人吃，两个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    diners_answer: {guests: [{name: null, rules: []}], others: 0}
+    # A card on the follow-up is confirmed as shown (its proposed rules, the guests with
+    # their keys), so the set-lost check runs.
+    follow_up_diners_answer: accept
+    first_plan: [青椒肉丝, 红烧茄子]
+    follow_up: 明天中午还是我跟那位朋友，另外配两个菜
+    # A new meal for the same two: the parse sees the who-eats lines and states the friend
+    # as already eating, so no card is needed and the set stays two.
+    expect_card: true
+    expect_follow_up_diner_card: false
+    expect_headcount: 2
+    expect_counts: {dishes: 2}
+    # Routed as a plan, or read as a new_meal on the plan (revise route).
+    expect_any_of:
+      - {expect_route: plan}
+      - {expect_route: revise}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: A new meal for the same two people; the friend is not added again, no card shows, two dishes.
+
+  # ======== a people turn whose count is missed, not because of locks (design 5.5) ========
+  - name: count_missed_no_soup_left
+    request: 今晚我和老周两个人，两个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    friends: [{name: 老周, rules: []}]
+    library_exclude: [番茄蛋花汤, 冬瓜排骨汤, 紫菜豆腐汤, 丝瓜汤]
+    first_plan: [鱼香肉丝, 清炒小白菜]
+    follow_up: 隔壁两口子也要过来，加起来四个人
+    # 2 -> 4 people asks for one soup more, but no soup is in the library: the count is
+    # missed and no dish is locked. The must check needs the reply to say why; read it: it
+    # must not say dishes stayed because they were added or kept by hand.
+    expect_route: revise
+    expect_follow_up_diner_card: true
+    expect_headcount: 4
+    expect_titles_include: [鱼香肉丝, 清炒小白菜]
+    expect_any_of:
+      - {expect_counts: {dishes: 2, soups: 0}, expect_max_changed: 0}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: Two neighbours join; no soup can be added, so the plan keeps its two dishes and the reply says why without blaming hand edits.

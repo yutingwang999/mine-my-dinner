@@ -10,7 +10,7 @@ A model does two things only: it understands the user's words, and it chooses th
 
 | Step | Who | Where | Takes | Gives |
 |---|---|---|---|---|
-| 1. Parse | Model (`parse_v8`) | `parse_request` in `agent/graph.py` | The conversation | The parsed request: what the user said, field by field; unstated fields stay empty |
+| 1. Parse | Model (`parse_v10`) | `parse_request` in `agent/graph.py` | The conversation | The parsed request: what the user said, field by field; unstated fields stay empty |
 | 2. Defaults | Code | `apply_defaults` in `agent/request.py` | The parsed request | The spec: the hard requirements every later step follows |
 | 3. Feasibility check | Code | `planning/feasibility.py` | The spec, the library, the fridge | Go ahead, or stop early with reasons |
 | 4. First message | Code | `agent/graph.py` | The spec and the candidate list | The text the planner reads (candidate list, then request summary) |
@@ -52,9 +52,9 @@ Only the meat and vegetable pair has bounds, because the dish total limits them.
   - a stated total is used as is;
   - with no total and every named side exact, the total is the sum of the named counts: "一荤一素" is 2 dishes, "两个荤菜" is 2;
   - with no total and a side named "at least" or "at most", the total is the headcount default number of dishes, raised to the sum of the lower bounds if that is larger, lowered to the sum of the upper bounds if that is smaller (only when both sides have an upper bound: exact `n` or at most `n`; an unnamed or "at least" side has none), and listed as assumed. "五个人，最多一个荤菜，最多一个素菜" is 2 dishes instead of the default 3, so the user is not asked about a total they never gave. The total is never lowered to 0: with both sides at most 0 it stays at the default, and the empty ranges are a contradiction. No soup is added: a count was stated. "三个人，最多一个素菜" is 2 dishes (assumed), at most 1 vegetable dish, no soup. Both request styles do this; "ask first" does not ask for the total.
-- **Both sides named exactly below the total are minimums.** "三个菜，一荤一素" means 3 dishes with at least 1 meat and at least 1 vegetable dish: both bounds become `at_least`.
+- **Both sides named below the total are minimums, and the parse says so.** "三个菜，一荤一素" means 3 dishes with at least 1 meat and at least 1 vegetable dish: the parse states both bounds as `at_least` (from `parse_v9`). Code no longer rewrites exact sides into minimums on a new plan: two exact sides that sum below a stated total are a contradiction (`split_conflicts_total`) and the user is asked. Code still reads them as minimums (`ranges_for`) on the change path, on a revise turn's parse, and on a reused (plan-again) request.
 - **One side named with a total is exact.** "8个菜，2个荤菜" means exactly 2 meat dishes, so exactly 6 vegetable dishes. The spec stores `meat_dishes 2, meat_bound exact` and leaves `vegetable_dishes` empty; the 6 follows from the ranges (Section 3).
-- **A contradiction is asked about,** never guessed (`request_problem`): `split_conflicts_total` when a side's range comes out empty against the total ("两个菜，三个荤菜", "两个菜，至少三个荤菜", "三个菜，最多一个荤菜，最多一个素菜"), and `too_many` for more than 12 items in total. The existing composition question asks the user to restate the counts, whatever the request style.
+- **A contradiction is asked about,** never guessed (`request_problem`): `split_conflicts_total` when a side's range comes out empty against the total, or, on a new plan, two exact sides sum below a stated total ("两个菜，三个荤菜", "两个菜，至少三个荤菜", "三个菜，最多一个荤菜，最多一个素菜", and a parse that gives "三个菜，一荤一素" with both sides exact), and `too_many` for more than 12 items in total. The existing composition question asks the user to restate the counts, whatever the request style.
 - **A range is taken at its lower end** and listed as assumed: "两三个菜" is 2 dishes.
 
 A spec always carries the bounds: no code reads the old `split_is_minimum` field (the backend, and the frontend's `normalizePlan`, which is gone, no longer do).
@@ -112,12 +112,12 @@ The "plan has" side always reports what the plan contains. Since plan 3b-1b an a
 | 三个菜，不要素菜 | dishes 3, vegetable 0 exact | the same | `[3, 3]`, `[0, 0]` | Split: 3 meat dishes, 0 vegetable dishes |
 | 三个人，最多一个素菜 | headcount 3, vegetable 1 at_most | dishes 2 (assumed), vegetable 1 at_most, no soup | `[1, 2]`, `[0, 1]` | Split: at least 1 meat dish, at most 1 vegetable dish |
 | 五个人，最多一个荤菜，最多一个素菜 | headcount 5, meat 1 at_most, vegetable 1 at_most | dishes 2 (assumed: the default 3 lowered to the upper bounds), no soup | `[1, 1]`, `[1, 1]` | Split: 1 meat dish, 1 vegetable dish |
-| 三个菜，一荤一素 | dishes 3, meat 1, vegetable 1 | dishes 3, both at_least | `[1, 2]`, `[1, 2]` | Split: 1 to 2 meat dishes, 1 to 2 vegetable dishes |
+| 三个菜，一荤一素 | dishes 3, meat 1 at_least, vegetable 1 at_least | the same | `[1, 2]`, `[1, 2]` | Split: 1 to 2 meat dishes, 1 to 2 vegetable dishes |
 | 一荤一素 | meat 1, vegetable 1 | dishes 2, both exact | `[1, 1]`, `[1, 1]` | Split: 1 meat dish, 1 vegetable dish |
 | 三个人吃 (no count) | headcount 3 | dishes 2, soups 1, assumed | `[0, 2]`, `[0, 2]` | Split: none (any mix of meat and vegetable dishes) |
 | 两个菜一个汤 | dishes 2, soups 1 | dishes 2, soups 1, no split | `[0, 2]`, `[0, 2]` | Split: none (any mix of meat and vegetable dishes) |
 | 至少一个汤 | soups 1, range_fields [soups] | soups 1 (assumed) | `[0, 0]`, `[0, 0]` | Split: none (any mix of meat and vegetable dishes) |
-| 两个菜，三个荤菜 / 两个菜，至少三个荤菜 / 三个菜，最多一个荤菜，最多一个素菜 | a side's range is empty | none: the user is asked to restate the counts | — | — |
+| 两个菜，三个荤菜 / 两个菜，至少三个荤菜 / 三个菜，最多一个荤菜，最多一个素菜 | a side's range is empty (also: dishes 3, meat 1 exact, vegetable 1 exact on a new plan) | none: the user is asked to restate the counts | — | — |
 | 两三个菜 | dishes 2 (range) | dishes 2, assumed | `[0, 2]`, `[0, 2]` | Split: none (any mix of meat and vegetable dishes) |
 
 The next-action buttons change the request in code (Section 8): "一荤一素" then "荤素都行" gives dishes 2 with no split (the total is kept); "全做鸡蛋" then "不一定要用指定的食材" moves eggs from `all_use` to `prefer_use`. The parse prompt (`parse_v3` and later) keeps examples for these conversations.

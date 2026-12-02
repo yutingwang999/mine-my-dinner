@@ -1,0 +1,377 @@
+{
+  "$defs": {
+    "ReadAdd": {
+      "description": "Dishes the message adds.",
+      "properties": {
+        "count": {
+          "default": 1,
+          "description": "How many dishes of this type to add.",
+          "title": "Count",
+          "type": "integer"
+        },
+        "dish_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "meat dish",
+                "vegetable dish",
+                "soup",
+                "staple food",
+                "dessert",
+                "snack"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The dish type to add, or null when the user named a dish or stated no type (a meat or vegetable dish, either kind).",
+          "title": "Dish Type"
+        },
+        "for_wish": {
+          "default": false,
+          "description": "True when this add is there only to meet the wish.",
+          "title": "For Wish",
+          "type": "boolean"
+        },
+        "name": {
+          "default": "",
+          "description": "A dish the user named, in the user's words. Empty when none was named.",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "title": "ReadAdd",
+      "type": "object"
+    },
+    "ReadAvoidGroup": {
+      "description": "A word of `meal_avoid` that means a whole kind of food, with its dictionary category\n(plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the\ndictionary's categories must not fail the whole reading (a schema failure moves it to the\nfallback model); code ignores such a value and matches the word as one food\n(`plan_card.meal_rules`).",
+      "properties": {
+        "category": {
+          "description": "The dictionary category the word covers: one of vegetable, fruit, mushroom, meat, seafood, egg and dairy, soy product, staple food, nut, seasoning, other.",
+          "title": "Category",
+          "type": "string"
+        },
+        "word": {
+          "description": "The word, exactly as it appears in meal_avoid.",
+          "title": "Word",
+          "type": "string"
+        }
+      },
+      "required": [
+        "word",
+        "category"
+      ],
+      "title": "ReadAvoidGroup",
+      "type": "object"
+    },
+    "ReadConditions": {
+      "description": "Changes to the conditions that the message states.",
+      "properties": {
+        "any_mix": {
+          "default": false,
+          "description": "True only when the message says meat and vegetable dishes may come in any mix.",
+          "title": "Any Mix",
+          "type": "boolean"
+        },
+        "clear_time_limit": {
+          "default": false,
+          "description": "True when the message removes the time limit.",
+          "title": "Clear Time Limit",
+          "type": "boolean"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "fridge_only",
+                "shopping"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Set only when the message changes it: fridge_only or shopping.",
+          "title": "Mode"
+        },
+        "must_use": {
+          "description": "Ingredients the message says must be used. Empty when it states none.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Use",
+          "type": "array"
+        },
+        "no_longer_must_use": {
+          "description": "Ingredients the conditions require that the message says no longer need to be used. Empty when it takes none back.",
+          "items": {
+            "type": "string"
+          },
+          "title": "No Longer Must Use",
+          "type": "array"
+        },
+        "prefer_use": {
+          "description": "Ingredients the message prefers. Empty when it states none.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Prefer Use",
+          "type": "array"
+        },
+        "time_limit_min": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A new time limit in minutes, only when the message states one.",
+          "title": "Time Limit Min"
+        }
+      },
+      "title": "ReadConditions",
+      "type": "object"
+    },
+    "ReadCounts": {
+      "description": "Only the counts the message itself states, as absolute numbers for the whole plan.",
+      "properties": {
+        "desserts": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Desserts.",
+          "title": "Desserts"
+        },
+        "dishes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Total of meat and vegetable dishes.",
+          "title": "Dishes"
+        },
+        "meat_dishes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Meat dishes.",
+          "title": "Meat Dishes"
+        },
+        "snacks": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Snacks.",
+          "title": "Snacks"
+        },
+        "soups": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Soups.",
+          "title": "Soups"
+        },
+        "staples": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Staple foods.",
+          "title": "Staples"
+        },
+        "vegetable_dishes": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Vegetable dishes.",
+          "title": "Vegetable Dishes"
+        }
+      },
+      "title": "ReadCounts",
+      "type": "object"
+    },
+    "ReadRemoval": {
+      "description": "One dish of the current plan that the message removes.",
+      "properties": {
+        "for_wish": {
+          "default": false,
+          "description": "True when this replacement is there only to meet the wish.",
+          "title": "For Wish",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "The id of the dish in the current plan.",
+          "title": "Id",
+          "type": "integer"
+        },
+        "mode": {
+          "description": "\"drop\": the words ask for fewer dishes, with no other dish wanted in its place; the plan gets smaller. \"replace\": otherwise.",
+          "enum": [
+            "drop",
+            "replace"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "quote": {
+          "description": "The user's own words from the latest message that point at this dish, copied character for character.",
+          "title": "Quote",
+          "type": "string"
+        },
+        "with_name": {
+          "default": "",
+          "description": "Only for \"replace\": the replacement dish the user named, in the user's words. Empty when the user named none.",
+          "title": "With Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "mode",
+        "quote"
+      ],
+      "title": "ReadRemoval",
+      "type": "object"
+    }
+  },
+  "description": "What a follow-up message on the current plan wants.",
+  "properties": {
+    "add": {
+      "description": "Dishes the message adds, each as a dish type and count or a named dish.",
+      "items": {
+        "$ref": "#/$defs/ReadAdd"
+      },
+      "title": "Add",
+      "type": "array"
+    },
+    "also_accepts": {
+      "default": false,
+      "description": "Only for \"change\": true when the message also accepts the plan to cook.",
+      "title": "Also Accepts",
+      "type": "boolean"
+    },
+    "ambiguous": {
+      "default": false,
+      "description": "True when the message can be read in more than one way.",
+      "title": "Ambiguous",
+      "type": "boolean"
+    },
+    "avoid_groups": {
+      "description": "The words of meal_avoid that mean a whole kind of food, each with its dictionary category. A word that means one food is not listed.",
+      "items": {
+        "$ref": "#/$defs/ReadAvoidGroup"
+      },
+      "title": "Avoid Groups",
+      "type": "array"
+    },
+    "conditions": {
+      "$ref": "#/$defs/ReadConditions",
+      "description": "Changes to mode, time limit and named ingredients that the message states."
+    },
+    "counts": {
+      "$ref": "#/$defs/ReadCounts",
+      "description": "Only counts the message itself states, absolute for the whole plan; all null when it states none."
+    },
+    "kind": {
+      "description": "\"change\": it changes the current plan. \"new_meal\": it asks for a different, new meal. \"people\": it changes who eats, or states a rule about what a particular person eats. \"accept\": it clearly accepts the current plan to cook, with no change. \"other\": anything else.",
+      "enum": [
+        "change",
+        "new_meal",
+        "people",
+        "accept",
+        "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "meal_avoid": {
+      "description": "The WHOLE list of things to leave out of this meal, for no one in particular, after this message, so a withdrawn wish is simply missing from it.",
+      "items": {
+        "type": "string"
+      },
+      "title": "Meal Avoid",
+      "type": "array"
+    },
+    "reading": {
+      "default": "",
+      "description": "One short sentence in the reply locale saying how you understood the message; it is shown to the user only when ambiguous is true.",
+      "title": "Reading",
+      "type": "string"
+    },
+    "remove": {
+      "description": "Dishes of the current plan the message removes, each by id.",
+      "items": {
+        "$ref": "#/$defs/ReadRemoval"
+      },
+      "title": "Remove",
+      "type": "array"
+    },
+    "wish": {
+      "default": "",
+      "description": "A taste or style wish the new dishes should meet, in the user's words and language, never translated or corrected. Empty when the message states none.",
+      "title": "Wish",
+      "type": "string"
+    },
+    "wish_targets": {
+      "description": "When the wish is about dishes of the plan rather than a dish this message already removes or adds: the ids of the dishes it touches, most touched first. Empty when it touches none.",
+      "items": {
+        "type": "integer"
+      },
+      "title": "Wish Targets",
+      "type": "array"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "title": "FollowUpReading",
+  "type": "object"
+}

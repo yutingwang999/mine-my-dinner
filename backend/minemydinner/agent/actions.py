@@ -71,7 +71,7 @@ def _fewer_dishes(request: dict, spec: dict | None) -> dict:
         count = changed.get(side)
         if count is not None and count > total:
             changed[side] = total
-    if request_problem(ParsedRequest.model_validate(changed)):
+    if request_problem(ParsedRequest.model_validate(changed), exact_sides_below_total=False):
         # Two named sides above the new total would contradict it: each becomes at most.
         for side, bound in _BOUNDS.items():
             if changed.get(side) is not None:
