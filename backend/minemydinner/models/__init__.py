@@ -1,4 +1,4 @@
-from minemydinner.models.agent import AppPreference, PlanningRun
+from minemydinner.models.agent import AppPreference, Conversation, PlanningRun
 from minemydinner.models.base import Base
 from minemydinner.models.people import (
     AlwaysInStock,
@@ -28,6 +28,7 @@ __all__ = [
     "AlwaysInStock",
     "AppPreference",
     "Base",
+    "Conversation",
     "Cookware",
     "CookwareOwned",
     "DietaryRule",

@@ -1,14 +1,14 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useErrorText } from "@/lib/errors";
 
 type Props = {
   name: string;
   /** What else the delete changes, shown before the user confirms. */
-  notice?: string;
+  notice?: ReactNode;
   onDelete: () => Promise<unknown>;
   /** Wording for actions other than deleting, such as discarding a draft. */
   label?: string;

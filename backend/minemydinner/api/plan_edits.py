@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.conversations import record_activity
 from minemydinner.agent.edits import (
     Add,
     Conflict,
@@ -146,6 +147,8 @@ def _edit(runtime, session: Session, thread_id: str, body: Any, action: Any) -> 
             raise ApiError(409, "needs_confirmation", extra={"conflicts": conflicts})
         # Written as present_plan's output: the thread's next step stays the end.
         runtime.graph.update_state(config, update, as_node="present_plan")
+        record_activity(session, thread_id)
+        session.commit()
     return {"plan": client_card(outcome.plan)}
 
 

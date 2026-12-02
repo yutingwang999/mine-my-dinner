@@ -147,10 +147,18 @@ export function lineDetail(t: Translate, item: ListItem): string {
   return others.length > 0 ? `${head}${t("shopping.text.also")}${others.join(join)}` : head;
 }
 
-function saveDate(t: Translate, savedAt: string, locale: Locale): string {
+/** The save date as the list text writes it ("11月29日" / "Nov 29"). */
+export function saveDate(t: Translate, savedAt: string, locale: Locale): string {
   const date = new Date(savedAt);
   const month = locale === "zh" ? date.getMonth() + 1 : new Intl.DateTimeFormat("en", { month: "short" }).format(date);
   return t("shopping.text.date", { month, day: date.getDate() });
+}
+
+/** The non-empty groups of a list, in shelf order, each with its lines in list order. */
+export function groupedItems(items: ListItem[]): { id: string; items: ListItem[] }[] {
+  return GROUP_ORDER.map((id) => ({ id, items: items.filter((item) => item.group === id) })).filter(
+    (entry) => entry.items.length > 0,
+  );
 }
 
 /** The plain text of a list, as it is copied: a title, then each non-empty group with its lines. */
@@ -162,10 +170,8 @@ export function shoppingText(list: ListView, t: Translate, locale: Locale): stri
     }),
     "",
   ];
-  for (const group of GROUP_ORDER) {
-    const items = list.items.filter((item) => item.group === group);
-    if (items.length === 0) continue;
-    lines.push(t(`shopping.group.${group}`));
+  for (const { id, items } of groupedItems(list.items)) {
+    lines.push(t(`shopping.group.${id}`));
     for (const item of items) {
       const amount = lineAmount(t, item);
       const detail = lineDetail(t, item);

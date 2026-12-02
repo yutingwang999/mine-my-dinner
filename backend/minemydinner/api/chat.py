@@ -19,6 +19,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.conversations import record_activity
 from minemydinner.agent.diners import CardOutOfDate, DinerAnswer
 from minemydinner.agent.edits import EditError, newest_reply_id
 from minemydinner.agent.graph import GraphDeps, build_graph
@@ -84,6 +85,7 @@ def get_chat_runtime(request: Request) -> ChatRuntime:
 
 
 RuntimeDep = Annotated[ChatRuntime, Depends(get_chat_runtime)]
+SessionDep = Annotated[Session, Depends(get_session)]
 
 
 class MessageBody(BaseModel):
@@ -326,14 +328,21 @@ def create_thread(runtime: RuntimeDep) -> dict[str, str]:
 
 
 @router.post("/threads/{thread_id}/messages")
-def post_message(thread_id: str, body: MessageBody, runtime: RuntimeDep) -> StreamingResponse:
+def post_message(
+    thread_id: str, body: MessageBody, runtime: RuntimeDep, session: SessionDep
+) -> StreamingResponse:
     config, _ = _snapshot(runtime, thread_id)
+    # Recorded before the run starts, so a run that is then refused as busy still counts.
+    record_activity(session, thread_id, body.text, body.locale)
+    session.commit()
     graph_input = {"messages": [HumanMessage(body.text)], "locale": body.locale}
     return _response(_stream(runtime, graph_input, config, thread_id))
 
 
 @router.post("/threads/{thread_id}/resume")
-def resume(thread_id: str, body: ResumeBody, runtime: RuntimeDep) -> StreamingResponse:
+def resume(
+    thread_id: str, body: ResumeBody, runtime: RuntimeDep, session: SessionDep
+) -> StreamingResponse:
     config, state = _snapshot(runtime, thread_id)
     pending = _pending(state)
     if not pending:
@@ -350,6 +359,8 @@ def resume(thread_id: str, body: ResumeBody, runtime: RuntimeDep) -> StreamingRe
         value = value.model_dump(mode="json")
     # LangGraph ignores a bare resume of None, so answer by interrupt id (None means skip).
     command = Command(resume={pending[0].id: value}, update={"locale": body.locale})
+    record_activity(session, thread_id)
+    session.commit()
     return _response(_stream(runtime, command, config, thread_id))
 
 

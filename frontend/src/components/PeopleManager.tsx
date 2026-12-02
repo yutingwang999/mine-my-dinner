@@ -7,6 +7,7 @@ import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { PagedList } from "@/components/PagedList";
 import { AddRule, useRuleText } from "@/components/RuleFields";
 import { api, type Diner } from "@/lib/api";
+import { Link } from "@/i18n/navigation";
 import { useErrorText } from "@/lib/errors";
 import { useLoad } from "@/lib/useLoad";
 
@@ -115,7 +116,9 @@ function DinerCard({ diner, onChanged }: { diner: Diner; onChanged: () => void }
           <ConfirmDelete
             className="btn-text btn-danger person-delete"
             name={diner.display_name}
-            notice={t("deleteFriendNotice")}
+            notice={t.rich("deleteFriendNotice", {
+              link: (chunks) => <Link href="/">{chunks}</Link>,
+            })}
             onDelete={async () => {
               await api.deleteDiner(diner.id);
               onChanged();

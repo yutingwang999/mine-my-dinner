@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { renderToString } from "react-dom/server";
@@ -10,6 +10,15 @@ import { type NextAction, THREAD_KEY } from "@/lib/chat";
 import { plan } from "@/test/chatFixtures";
 import { exampleList } from "@/test/shoppingFixtures";
 import { type Call, callsTo, mockFetch, renderWithProviders, reply } from "@/test/helpers";
+
+// The app Link needs the Next router; a plain anchor is enough for these tests.
+vi.mock("@/i18n/navigation", () => ({
+  Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 
 function frame(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -1042,5 +1051,252 @@ describe("ChatPage saving", () => {
     await waitFor(() => expect(callsTo(calls, "GET", THREAD)).toHaveLength(2));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole("button", { name: "Name of 番茄" })).toBeNull();
+  });
+});
+
+describe("ChatPage conversation sidebar", () => {
+  const now = new Date().toISOString();
+  const thread = (text: string) => ({ items: [{ type: "assistant", id: "a1", text, plan: null }], pending: null, saved_plan_id: null, lists: {} });
+
+  it("picking a conversation loads it and stores its id", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t1");
+    setup({
+      "GET /api/conversations": () => [
+        { thread_id: "t1", title: "First", updated_at: now },
+        { thread_id: "t2", title: "Second", updated_at: now },
+      ],
+      "GET /api/chat/threads/t1": () => thread("Reply one."),
+      "GET /api/chat/threads/t2": () => thread("Reply two."),
+    });
+    expect(await screen.findByText("Reply one.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Second" }));
+    expect(await screen.findByText("Reply two.")).toBeInTheDocument();
+    expect(screen.queryByText("Reply one.")).toBeNull();
+    expect(window.localStorage.getItem(THREAD_KEY)).toBe("t2");
+    expect(screen.getByRole("button", { name: "Second" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("deleting the open conversation starts a new one", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t1");
+    let listed = [{ thread_id: "t1", title: "First", updated_at: now }];
+    setup({
+      "GET /api/conversations": () => listed,
+      "GET /api/chat/threads/t1": () => thread("Reply one."),
+      "DELETE /api/conversations/t1": () => {
+        listed = [];
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(await screen.findByText("Reply one.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for First" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText("Reply one.")).toBeNull());
+    expect(window.localStorage.getItem(THREAD_KEY)).toBeNull();
+    expect(screen.queryByRole("button", { name: "First" })).toBeNull();
+    // The next message opens a fresh thread rather than posting to the deleted one.
+    await userEvent.type(screen.getByRole("textbox", { name: "Your message" }), "again");
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  });
+
+  it("a new conversation appears in the list after its first message", async () => {
+    let listed: { thread_id: string; title: string; updated_at: string }[] = [];
+    setup({
+      "GET /api/conversations": () => listed,
+      "POST /api/chat/threads/t1/messages": () => {
+        listed = [{ thread_id: "t1", title: "dinner for me", updated_at: now }];
+        return stream(frame("message", { role: "assistant", text: "Hi." }), DONE);
+      },
+    });
+    await send("dinner for me");
+    expect(await screen.findByRole("button", { name: "dinner for me", hidden: false })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "dinner for me" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("opens the plans area from the sidebar", async () => {
+    setup({ "GET /api/saved-plans": () => [] });
+    await userEvent.click(screen.getByRole("button", { name: "Plans and lists" }));
+    expect(screen.getByTestId("plans-view")).toBeInTheDocument();
+  });
+
+  it("deleting another conversation while the plans view is open updates its cards", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t1");
+    let gone = false;
+    const savedPlan = () => ({
+      plan_id: 7,
+      saved_at: "2026-11-29T10:00:00",
+      headcount: 2,
+      titles: ["番茄炒蛋"],
+      dishes: [{ title: "番茄炒蛋", recipe_id: 11 }],
+      list_state: gone ? "none" : "draft",
+      items: [],
+      item_count: 0,
+      thread_id: "t2",
+      conversation_exists: !gone,
+    });
+    setup({
+      "GET /api/conversations": () => [
+        { thread_id: "t1", title: "First", updated_at: now },
+        ...(gone ? [] : [{ thread_id: "t2", title: "Second", updated_at: now }]),
+      ],
+      "GET /api/chat/threads/t1": () => thread("Reply one."),
+      "GET /api/saved-plans": () => [savedPlan()],
+      "DELETE /api/conversations/t2": () => {
+        gone = true;
+        return new Response(null, { status: 204 });
+      },
+    });
+    await screen.findByText("Reply one.");
+    await userEvent.click(screen.getByRole("button", { name: "Plans and lists" }));
+    expect(await screen.findByRole("button", { name: "Back to the conversation to confirm →" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Second" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    // The draft list went with the conversation: the card shows the dishes and the deleted-list line.
+    expect(await screen.findByText("The list was not confirmed and was deleted with the conversation")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show list" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Back to the conversation/ })).toBeNull();
+  });
+
+  /** A held stream: events enqueue after the test has acted; `close` ends it. */
+  function heldStream() {
+    const encoder = new TextEncoder();
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const response = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            controller = c;
+            c.enqueue(encoder.encode(frame("progress", { step: "search" })));
+          },
+        }),
+      );
+    return {
+      response,
+      push: (text: string) => controller.enqueue(encoder.encode(text)),
+      close: () => controller.close(),
+    };
+  }
+
+  it("the plans view cannot open another conversation while a run streams", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t1");
+    const held = heldStream();
+    setup({
+      "GET /api/conversations": () => [{ thread_id: "t1", title: "First", updated_at: now }],
+      "GET /api/chat/threads/t1": () => thread("Reply one."),
+      "GET /api/chat/threads/t2": () => thread("Reply two."),
+      "GET /api/saved-plans": () => [
+        {
+          plan_id: 7,
+          saved_at: "2026-11-29T10:00:00",
+          headcount: 2,
+          titles: ["番茄炒蛋"],
+          dishes: [{ title: "番茄炒蛋", recipe_id: 11 }],
+          list_state: "draft",
+          items: [],
+          item_count: 0,
+          thread_id: "t2",
+          conversation_exists: true,
+        },
+      ],
+      "POST /api/chat/threads/t1/messages": held.response,
+    });
+    await screen.findByText("Reply one.");
+    await send("again");
+    await screen.findByText("Searching your recipes…");
+    await userEvent.click(screen.getByRole("button", { name: "Plans and lists" }));
+    const back = await screen.findByRole("button", { name: "Back to the conversation to confirm →" });
+    expect(back).toBeDisabled();
+    held.push(frame("message", { role: "assistant", text: "Done." }) + DONE);
+    held.close();
+    // The run ends and the way back opens again.
+    await waitFor(() => expect(back).toBeEnabled());
+    expect(callsTo(calls, "GET", "/api/chat/threads/t2")).toHaveLength(0);
+  });
+
+  it("ignores the events of a run whose conversation is no longer open", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t1");
+    const held = heldStream();
+    setup({
+      "GET /api/conversations": () => [{ thread_id: "t1", title: "First", updated_at: now }],
+      "GET /api/chat/threads/t1": () => thread("Reply one."),
+      "DELETE /api/conversations/t1": () => new Response(null, { status: 204 }),
+      "POST /api/chat/threads/t1/messages": held.response,
+    });
+    await screen.findByText("Reply one.");
+    await send("again");
+    await screen.findByText("Searching your recipes…");
+    // The open conversation is deleted while its run streams: a fresh conversation opens.
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for First" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByText("Reply one.")).toBeNull());
+    held.push(frame("message", { role: "assistant", text: "Late words." }) + DONE);
+    held.close();
+    await waitFor(() => expect(screen.queryByText("Searching your recipes…")).toBeNull());
+    expect(screen.queryByText("Late words.")).toBeNull();
+  });
+
+  /** Thread t2: a saved plan with its list, so a leak from t1 would be visible. */
+  const savedTwo = {
+    items: [{ type: "assistant", id: "r1", text: "Reply two.", plan: plan(), saved: { plan_id: 7, current: true } }],
+    pending: null,
+    editable: true,
+    saved_plan_id: 7,
+    lists: { "7": exampleList() },
+  };
+  /** What a late read of t1 returns: the same card id, nothing saved, other text and a question. */
+  const lateOne = {
+    items: [{ type: "assistant", id: "r1", text: "Late reply one.", plan: plan(), saved: null }],
+    pending: { kind: "request_style" },
+    editable: false,
+    saved_plan_id: null,
+    lists: {},
+  };
+
+  async function lateReadScenario(messageStream: () => Response) {
+    window.localStorage.setItem(THREAD_KEY, "t1");
+    let reads = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setup({
+      "GET /api/conversations": () => [
+        { thread_id: "t1", title: "First", updated_at: now },
+        { thread_id: "t2", title: "Second", updated_at: now },
+      ],
+      "GET /api/chat/threads/t1": async () => {
+        reads += 1;
+        if (reads === 1) return thread("Reply one.");
+        await gate;
+        return lateOne;
+      },
+      "GET /api/chat/threads/t2": () => savedTwo,
+      "POST /api/chat/threads/t1/messages": messageStream,
+    });
+    expect(await screen.findByText("Reply one.")).toBeInTheDocument();
+    await send("again");
+    await waitFor(() => expect(reads).toBe(2));
+    await userEvent.click(await screen.findByRole("button", { name: "Second" }));
+    expect(await screen.findByText("Reply two.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+
+  it("keeps the open conversation when a late saved-state read of the old thread arrives", async () => {
+    await lateReadScenario(() => stream(frame("plan", { ...plan(), reply_id: "r9" }), DONE));
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Name of 番茄" })).toBeInTheDocument();
+  });
+
+  it("keeps the open conversation when a late reload of the old thread arrives", async () => {
+    await lateReadScenario(() => stream(frame("error", { code: "thread_busy" }), DONE));
+    expect(screen.getByText("Reply two.")).toBeInTheDocument();
+    expect(screen.queryByText("Late reply one.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask me first" })).toBeNull();
   });
 });

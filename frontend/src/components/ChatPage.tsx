@@ -5,8 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ChatWelcome } from "@/components/ChatWelcome";
 import { Composer } from "@/components/Composer";
+import { ConversationSidebar } from "@/components/ConversationSidebar";
 import type { DinerDraft } from "@/components/DinerCard";
 import { MessageList } from "@/components/MessageList";
+import { PlansView } from "@/components/PlansView";
 import { RequestStyleSwitch } from "@/components/RequestStyleSwitch";
 import { ApiError } from "@/lib/api";
 import {
@@ -30,6 +32,7 @@ import {
   storeThreadId,
   type ThreadItem,
 } from "@/lib/chat";
+import { type Conversation, listConversations } from "@/lib/history";
 import type { ListView, SaveResult } from "@/lib/shopping";
 
 /** The actions that are buttons sending a fixed message; the others are links. */
@@ -85,6 +88,13 @@ export function ChatPage() {
   // The thread id for rendering (the edit calls); threadRef holds it for the async run code.
   const [threadId, setThreadId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  // The sidebar: the saved conversations, and whether the main area shows the plans-and-lists view.
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [view, setView] = useState<"chat" | "plans">("chat");
+  // Bumped when a conversation is deleted, so the plans view reads its cards again.
+  const [plansReload, setPlansReload] = useState(0);
+  // Counts opens, so a thread read that finishes after a newer open or new conversation is dropped.
+  const openCount = useRef(0);
   // The diner card's edits for the pending value they belong to, so a failed confirm, which
   // brings the same pending value back, shows them again.
   const [dinerDraft, setDinerDraft] = useState<{ pending: Pending; draft: DinerDraft } | null>(null);
@@ -151,6 +161,16 @@ export function ChatPage() {
     };
   }, []);
 
+  const refreshConversations = useCallback(() => {
+    listConversations()
+      .then(setConversations)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    refreshConversations();
+  }, [refreshConversations]);
+
   useEffect(() => {
     let active = true;
     getRequestStyle()
@@ -169,7 +189,9 @@ export function ChatPage() {
     }
   }
 
-  function handle(event: ChatEvent, seen: Seen) {
+  function handle(event: ChatEvent, seen: Seen, runThread: string) {
+    // The run's conversation is no longer the open one: its events belong to a thread that is not shown.
+    if (threadRef.current !== runThread) return;
     switch (event.event) {
       case "progress":
         setStep(event.data.step);
@@ -241,8 +263,11 @@ export function ChatPage() {
         setThreadId(threadRef.current);
         storeThreadId(threadRef.current);
       }
-      const response = await start(threadRef.current);
-      for await (const event of readEvents(response)) handle(event, seen);
+      const runThread = threadRef.current;
+      const response = await start(runThread);
+      // The conversation row exists once its first message is posted.
+      refreshConversations();
+      for await (const event of readEvents(response)) handle(event, seen, runThread);
     } catch (caught) {
       seen.failed = true;
       setError(caught);
@@ -264,6 +289,7 @@ export function ChatPage() {
       setBusy(false);
       setStep(null);
       setStreaming("");
+      refreshConversations();
     }
     return !seen.failed;
   }
@@ -308,6 +334,8 @@ export function ChatPage() {
   }
 
   function newConversation() {
+    openCount.current += 1;
+    setView("chat");
     threadRef.current = null;
     setThreadId(null);
     followRef.current = true;
@@ -320,6 +348,51 @@ export function ChatPage() {
     setSavedPlanId(null);
     setLists({});
     setDraft("");
+  }
+
+  /**
+   * Opens a saved conversation by thread id and remembers it. The plans-and-lists view calls this
+   * to go back to a plan's conversation.
+   */
+  function openConversation(id: string) {
+    // A run, an edit or a load holds the open conversation: its events must not land in another one.
+    if (busy || loading || editing) return;
+    setView("chat");
+    if (id === threadRef.current) return;
+    const mine = ++openCount.current;
+    setLoading(true);
+    setError(null);
+    loadThread(id)
+      .then((state) => {
+        if (mine !== openCount.current) return;
+        threadRef.current = id;
+        setThreadId(id);
+        storeThreadId(id);
+        followRef.current = true;
+        setItems(state.items);
+        setPending(state.pending);
+        setDinerDraft(null);
+        setEditable(state.editable);
+        setSavedPlanId(state.savedPlanId);
+        setLists(state.lists);
+        setDraft("");
+      })
+      .catch((caught) => {
+        if (mine !== openCount.current) return;
+        setError(caught);
+        refreshConversations();
+      })
+      .finally(() => {
+        if (mine === openCount.current) setLoading(false);
+      });
+  }
+
+  /** A conversation was deleted: if it was the open one, the page opens a fresh one. */
+  function conversationDeleted(id: string) {
+    if (id === threadRef.current) newConversation();
+    refreshConversations();
+    // The plans view's cards for that conversation lose their link, draft lists and gain a delete button.
+    setPlansReload((count) => count + 1);
   }
 
   /** A manual edit returned the newest plan card: it replaces that reply's plan in place. */
@@ -384,6 +457,8 @@ export function ChatPage() {
     const started = { ...listRevs.current };
     loadThread(id)
       .then((state) => {
+        // Another conversation was opened since this read began.
+        if (threadRef.current !== id) return;
         setSavedPlanId(state.savedPlanId);
         takeLists(state.lists, started);
         const marks = new Map<string, SavedMark | null>();
@@ -417,6 +492,7 @@ export function ChatPage() {
     const started = { ...listRevs.current };
     loadThread(id)
       .then((state) => {
+        if (threadRef.current !== id) return;
         setItems(state.items);
         setPending(state.pending);
         setEditable(state.editable);
@@ -424,7 +500,9 @@ export function ChatPage() {
         takeLists(state.lists, started);
         if (notice !== null) setError(notice);
       })
-      .catch(() => setEditable(false));
+      .catch(() => {
+        if (threadRef.current === id) setEditable(false);
+      });
   }
 
   function editingChanged(saving: boolean) {
@@ -435,7 +513,28 @@ export function ChatPage() {
   const welcome = ready && items.length === 0 && pending === null && !loading;
 
   return (
-    <div className="chat">
+    <div className="chat-layout">
+      <ConversationSidebar
+        conversations={conversations}
+        openId={threadId}
+        plansOpen={view === "plans"}
+        disabled={busy || loading || editing}
+        onOpen={openConversation}
+        onNew={newConversation}
+        onPlans={() => setView("plans")}
+        onChanged={refreshConversations}
+        onDeleted={conversationDeleted}
+      />
+      {view === "plans" && (
+        <div className="chat-plans" data-testid="plans-view">
+          <PlansView
+            onOpenConversation={openConversation}
+            reloadKey={plansReload}
+            disabled={busy || loading || editing}
+          />
+        </div>
+      )}
+      <div className="chat" hidden={view === "plans"}>
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         {!welcome && <h1 className="sr-only">{t("title")}</h1>}
         {loading && <p className="hint">{t("loading")}</p>}
@@ -479,11 +578,9 @@ export function ChatPage() {
         <Composer busy={busy || loading || editing} onSend={send} value={draft} onChange={setDraft} textareaRef={inputRef} />
         <div className="chat-tools">
           <RequestStyleSwitch value={style} onChange={changeStyle} />
-          <button type="button" className="composer-action" disabled={busy || loading || editing} onClick={newConversation}>
-            {t("newConversation")}
-          </button>
         </div>
         <p className="hint">{t("providerNotice")}</p>
+      </div>
       </div>
     </div>
   );

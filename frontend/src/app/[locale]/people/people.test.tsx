@@ -142,6 +142,16 @@ describe("people", () => {
   });
 });
 
+describe("delete friend notice", () => {
+  it("the delete notice links to the conversation list", async () => {
+    setup();
+    const friend = within(await screen.findByTestId("diner-2"));
+    await userEvent.click(friend.getByRole("button", { name: "Delete" }));
+    const link = friend.getByRole("link", { name: "conversation list" });
+    expect(link).toHaveAttribute("href", "/");
+  });
+});
+
 describe("people paging", () => {
   it("pages the diners but shows all of a diner's rules without a pager", async () => {
     const diners = Array.from({ length: 25 }, (_, index) => ({
