@@ -238,11 +238,11 @@
     "none": "None",
     "g": "g",
     "ml": "ml",
-    "piece": "piece",
-    "stalk": "stalk",
+    "piece": "{count, plural, one {piece} other {pieces}}",
+    "stalk": "{count, plural, one {stalk} other {stalks}}",
     "tablespoon": "tbsp",
     "teaspoon": "tsp",
-    "spoon": "spoon"
+    "spoon": "{count, plural, one {spoon} other {spoons}}"
   },
   "amountType": {
     "exact": "Exact",
@@ -475,10 +475,11 @@
     "add": "Add",
     "cancel": "Cancel",
     "confirm": "Confirm and copy",
-    "draft": "Not confirmed yet",
-    "unconfirmed": "Unconfirmed changes",
-    "copied": "Confirmed and copied",
-    "confirmedOnly": "Confirmed",
+    "statusDraft": "Not confirmed",
+    "statusChanged": "Changed, not confirmed",
+    "statusConfirmed": "✓ Confirmed",
+    "confirmHint": "This list is saved only after you confirm. Confirming also copies it.",
+    "copied": "Copied to the clipboard.",
     "copyFailed": "Could not copy automatically: copy the text below by hand.",
     "textLabel": "Shopping list text",
     "group": {
@@ -699,7 +700,7 @@
       "dinersKept": " ({count, plural, one {# dish} other {# dishes}} kept anyway)"
     },
     "warning": {
-      "S1": "{name}: {parts}, {needed} {unit} needed, {have} {unit} in stock.",
+      "S1": "{name}: {parts}, {needed} {neededUnit} needed, {have} {haveUnit} in stock.",
       "S2": "{title}: {line} goes against a diner's preference.",
       "S3": "Something in your fridge expires on {date} and this plan does not use it.",
       "S4": "{title} was rated low ({score}).",

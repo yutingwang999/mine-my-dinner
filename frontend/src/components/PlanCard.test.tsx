@@ -382,7 +382,7 @@ describe("PlanCard what was asked, reasons, and links", () => {
         })}
       />,
     );
-    expect(screen.getByText("鸡蛋: 番茄炒蛋 2 + 蛋花汤 2, 4 piece needed, 3 piece in stock.")).toBeInTheDocument();
+    expect(screen.getByText("鸡蛋: 番茄炒蛋 2 + 蛋花汤 2, 4 pieces needed, 3 pieces in stock.")).toBeInTheDocument();
   });
 });
 
@@ -1404,6 +1404,14 @@ describe("PlanCard saving", () => {
     expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+  });
+
+  it("reads a card marked current by fingerprint (not the saving reply) as saved", () => {
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: true, list: false }} savedPlanId={7} />);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
   });
 
   it("offers 保存这一版 when the saved card changed", () => {

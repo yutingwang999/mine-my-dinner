@@ -29,7 +29,7 @@ export function RecipeDetail({ recipe, compact = false, missing = [] }: Props) {
     if (line.amount_type === "vague") return t("toTaste");
     if (line.amount === null) return "";
     // A number with no unit is a household measure, such as a bowl or a handful.
-    return `${line.amount} ${line.unit === null ? tAmount("spoon") : tUnit(line.unit)}`;
+    return `${line.amount} ${line.unit === null ? tAmount("spoon") : tUnit(line.unit, { count: line.amount })}`;
   }
 
   function lineText(line: IngredientLine, withOptional: boolean): string {

@@ -280,6 +280,56 @@ def test_draft_put_and_confirm(client, env):
     assert keys_of(again.json()) == [first["key"]]
 
 
+def test_cleared_amount_returns_to_the_generated_one(client, env):
+    """T1.9b spec 6.6 item 4: an emptied amount is not an edit; a typed one is."""
+    tid = with_egg(client, env)
+    view = save(client, tid).json()["list"]
+    plan_id = view["plan_id"]
+    first, second = view["items"]
+    typed = client.put(
+        lists_url(tid, plan_id),
+        json={"items": [{**first, "note": "两个大的", "edited": True}, second], "removed_keys": [], "rev": view["rev"]},
+    ).json()
+    kept = typed["items"][0]
+    assert kept["note"] == "两个大的" and kept["edited"] is True
+    # The client clears the field: no note, sent with its usual edited mark.
+    cleared = client.put(
+        lists_url(tid, plan_id),
+        json={"items": [{**kept, "note": None, "edited": True}, typed["items"][1]], "removed_keys": [], "rev": typed["rev"]},
+    )
+    assert cleared.status_code == 200, cleared.text
+    line = cleared.json()["items"][0]
+    assert line["note"] is None and line["edited"] is False
+    # The generated amount is back: the line's facts are as first built.
+    assert {k: line[k] for k in ("names", "parts", "shortfall")} == {
+        k: first[k] for k in ("names", "parts", "shortfall")
+    }
+    assert client.get(lists_url(tid, plan_id)).json()["items"][0] == line
+    # Clearing the amount while renaming the line in the same write is still an edit.
+    renamed = client.put(
+        lists_url(tid, plan_id),
+        json={
+            "items": [
+                {**line, "names": ["大番茄"], "note": "一盒", "edited": True},
+                cleared.json()["items"][1],
+            ],
+            "removed_keys": [],
+            "rev": cleared.json()["rev"],
+        },
+    ).json()
+    both = client.put(
+        lists_url(tid, plan_id),
+        json={
+            "items": [{**renamed["items"][0], "names": ["小番茄"], "note": None}, renamed["items"][1]],
+            "removed_keys": [],
+            "rev": renamed["rev"],
+        },
+    )
+    assert both.status_code == 200, both.text
+    changed = both.json()["items"][0]
+    assert changed["names"] == ["小番茄"] and changed["note"] is None and changed["edited"] is True
+
+
 def test_ever_confirmed_starts_false(client, env):
     tid = with_egg(client, env)
     view = save(client, tid).json()["list"]

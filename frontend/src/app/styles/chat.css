@@ -1131,6 +1131,35 @@ button.plan-add-open {
   white-space: nowrap;
 }
 
+/* The list's status as a badge: amber while not confirmed, green once confirmed. The text is
+   the notice colour itself, on a faint tint of it with a border, so it reads in both themes. */
+.shopping-head > .shopping-status {
+  padding: 0 var(--sp-2);
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: var(--radius-control);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+/* Light amber needs the fainter tint to keep its text above 4.5:1 (4.76:1 on the white card);
+   dark mode keeps 8% (8.0:1). */
+.shopping-status-pending {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 4%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .shopping-status-pending {
+    background: color-mix(in srgb, var(--warning) 8%, transparent);
+  }
+}
+
+.shopping-status-confirmed {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 8%, transparent);
+}
+
 .shopping-group {
   margin-top: var(--sp-3);
 }
@@ -1293,6 +1322,15 @@ button.plan-add-open {
 
 .shopping-actions > :only-child {
   margin-left: auto;
+}
+
+/* "+ 加一行" starts where the line text does: one padding and one border in from the edge. */
+.shopping-actions > .btn-text:first-child {
+  padding-left: var(--sp-1);
+}
+
+.shopping-list > .shopping-confirm-hint {
+  margin-top: var(--sp-2);
 }
 
 .shopping-add {

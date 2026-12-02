@@ -475,10 +475,11 @@
     "add": "加入",
     "cancel": "取消",
     "confirm": "确认并复制",
-    "draft": "还没有确认",
-    "unconfirmed": "有未确认的修改",
-    "copied": "已确认并复制",
-    "confirmedOnly": "已确认",
+    "statusDraft": "未确认",
+    "statusChanged": "有改动未确认",
+    "statusConfirmed": "✓ 已确认",
+    "confirmHint": "确认后才会保存这份清单，并复制到剪贴板。",
+    "copied": "已复制到剪贴板。",
     "copyFailed": "没能自动复制：请手动复制下面的文字。",
     "textLabel": "购物清单文字",
     "group": {
@@ -699,7 +700,7 @@
       "dinersKept": "（{count} 道菜已确认保留）"
     },
     "warning": {
-      "S1": "{name}：{parts}，共需 {needed} {unit}，库存 {have} {unit}。",
+      "S1": "{name}：{parts}，共需 {needed} {neededUnit}，库存 {have} {haveUnit}。",
       "S2": "{title}：{line} 不符合某位用餐者的偏好。",
       "S3": "冰箱里有食材将在 {date} 过期，这份方案没有用到它。",
       "S4": "{title}的评分较低（{score}）。",

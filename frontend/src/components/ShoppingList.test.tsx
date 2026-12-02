@@ -23,7 +23,7 @@ describe("ShoppingList", () => {
     renderWithProviders(<Harness initial={exampleList()} />);
     const headings = screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
     expect(headings).toEqual(["Vegetables", "Meat", "Eggs and dairy"]);
-    expect(screen.getByText("番茄炒蛋: 3 piece, have 2 piece")).toBeInTheDocument();
+    expect(screen.getByText("番茄炒蛋: 3 pieces, have 2 pieces")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Amount of 鸡蛋" })).toHaveTextContent("1 piece more");
   });
 
@@ -231,6 +231,24 @@ describe("ShoppingList", () => {
     expect(body.items[1]).toMatchObject({ key: "i:2", note: null, edited: false });
   });
 
+  it("a cleared amount shows the generated amount again and is not an edit", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: (body) => ({ ...exampleList(), items: (body as { items: ListView["items"] }).items }),
+    });
+    const list = exampleList();
+    list.items[3] = { ...list.items[3], note: "一盒", edited: true };
+    renderWithProviders(<Harness initial={list} />);
+    expect(screen.getByRole("button", { name: "Amount of 鸡蛋" })).toHaveTextContent("一盒");
+    await user.click(screen.getByRole("button", { name: "Amount of 鸡蛋" }));
+    await user.clear(screen.getByRole("textbox", { name: "Amount of 鸡蛋" }));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(callsTo(calls, "PUT", PATH)).toHaveLength(1));
+    const body = callsTo(calls, "PUT", PATH)[0].body as { items: { key: string; note: string | null; edited: boolean }[] };
+    expect(body.items[3]).toMatchObject({ key: "i:4", note: null, edited: false });
+    expect(await screen.findByRole("button", { name: "Amount of 鸡蛋" })).toHaveTextContent("1 piece more");
+  });
+
   it("adds a line and puts it in the group the dictionary names", async () => {
     const calls = mockFetch({
       "POST /api/chat/threads/t1/shopping-lists/group": () => ({ group: "vegetable" }),
@@ -280,7 +298,8 @@ describe("ShoppingList", () => {
     const body = callsTo(calls, "POST", `${PATH}/confirm`)[0].body as { items: unknown[]; removed_keys: string[] };
     expect(body.items).toHaveLength(4);
     expect(body.removed_keys).toEqual([]);
-    expect(await screen.findByText("Confirmed and copied")).toBeInTheDocument();
+    expect(await screen.findByText("✓ Confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Copied to the clipboard.")).toBeInTheDocument();
   });
 
   it("falls back to a text box when copying is refused", async () => {
@@ -299,13 +318,98 @@ describe("ShoppingList", () => {
       [`PUT ${PATH}`]: (body) => ({
         ...exampleList(),
         confirmed: false,
+        ever_confirmed: true,
         items: (body as { items: ListView["items"] }).items,
       }),
     });
-    renderWithProviders(<Harness initial={exampleList({ confirmed: true, items: [item({})] })} />);
-    expect(screen.queryByText("Unconfirmed changes")).toBeNull();
+    renderWithProviders(
+      <Harness initial={exampleList({ confirmed: true, ever_confirmed: true, items: [item({})] })} />,
+    );
+    expect(screen.queryByText("Changed, not confirmed")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Remove 番茄" }));
-    expect(await screen.findByText("Unconfirmed changes")).toBeInTheDocument();
+    expect(await screen.findByText("Changed, not confirmed")).toBeInTheDocument();
+  });
+
+  it("reads the status from the list: never confirmed, changed after a confirm, confirmed", () => {
+    const status = () => within(screen.getByRole("region", { name: "Shopping list" })).getByRole("status");
+    const { unmount } = renderWithProviders(<Harness initial={exampleList()} />);
+    expect(status()).toHaveTextContent("Not confirmed");
+    expect(status()).toHaveClass("shopping-status-pending");
+    expect(screen.getByText("This list is saved only after you confirm. Confirming also copies it.")).toBeInTheDocument();
+    unmount();
+    // After a reload: the list was confirmed once and edited since.
+    const second = renderWithProviders(<Harness initial={exampleList({ confirmed: false, ever_confirmed: true })} />);
+    expect(status()).toHaveTextContent("Changed, not confirmed");
+    expect(status()).toHaveClass("shopping-status-pending");
+    expect(screen.getByText("This list is saved only after you confirm. Confirming also copies it.")).toBeInTheDocument();
+    second.unmount();
+    renderWithProviders(<Harness initial={exampleList({ confirmed: true, ever_confirmed: true })} />);
+    expect(status()).toHaveTextContent("✓ Confirmed");
+    expect(status()).toHaveClass("shopping-status-confirmed");
+    expect(screen.queryByText(/This list is saved only after you confirm/)).toBeNull();
+  });
+
+  it("drops a confirm queued behind a write refused as stale_list, and says so once", async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fresh = exampleList({ rev: 9 });
+    // The first write is refused; a write built on the list read again would pass.
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: async (body) => {
+        if ((body as { rev: number }).rev !== 9) {
+          await gate;
+          return reply(409, { code: "stale_list" });
+        }
+        return { ...fresh, items: (body as { items: ListView["items"] }).items, rev: 10 };
+      },
+      [`GET ${PATH}`]: () => fresh,
+      [`POST ${PATH}/confirm`]: (body) => ({ ...fresh, confirmed: true, items: (body as { items: ListView["items"] }).items }),
+    });
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    renderWithProviders(<Harness initial={exampleList()} />);
+    // One write in flight, a second queued behind it, then the confirm.
+    fireEvent.click(screen.getByRole("button", { name: "Remove 大葱" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove 羊肉片" }));
+    await waitFor(() => expect(callsTo(calls, "PUT", PATH)).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "Confirm and copy" }));
+    release();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The list changed elsewhere and was refreshed.");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm and copy" })).toBeEnabled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(callsTo(calls, "PUT", PATH)).toHaveLength(1);
+    expect(callsTo(calls, "POST", `${PATH}/confirm`)).toHaveLength(0);
+    expect(write).not.toHaveBeenCalled();
+    expect(callsTo(calls, "GET", PATH)).toHaveLength(1);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    // The user confirms the refreshed list themselves.
+    await user.click(screen.getByRole("button", { name: "Confirm and copy" }));
+    await waitFor(() => expect(callsTo(calls, "POST", `${PATH}/confirm`)).toHaveLength(1));
+    expect((callsTo(calls, "POST", `${PATH}/confirm`)[0].body as { rev: number }).rev).toBe(9);
+  });
+
+  it("drops an edit queued behind a write refused as stale_list", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls = mockFetch({
+      [`PUT ${PATH}`]: async () => {
+        await gate;
+        return reply(409, { code: "stale_list" });
+      },
+      [`GET ${PATH}`]: () => exampleList({ rev: 9 }),
+    });
+    renderWithProviders(<Harness initial={exampleList()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove 大葱" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove 羊肉片" }));
+    release();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The list changed elsewhere and was refreshed.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(callsTo(calls, "PUT", PATH)).toHaveLength(1);
+    expect(callsTo(calls, "GET", PATH)).toHaveLength(1);
   });
 
   it("selects the fallback text so it can be copied at once", async () => {

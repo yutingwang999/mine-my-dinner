@@ -919,6 +919,47 @@ describe("ChatPage saving", () => {
     });
   });
 
+  it("after a save, marks an earlier reply with the same card as saved too, without a second list", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [
+          { type: "assistant", id: "r0", text: "Same plan.", plan: plan(), saved: null },
+          { type: "user", text: "keep it" },
+          { ...unsaved.items[0] },
+        ],
+      }),
+      [`POST ${THREAD}/plan/save`]: () => ({ plan_id: 7, list: exampleList(), plan: null }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getAllByText("Saved")).toHaveLength(2);
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Shopping list" })).toHaveLength(1);
+  });
+
+  it("after a save, an earlier reply with another card no longer carries the plan's mark", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [
+          { type: "assistant", id: "r0", text: "Old plan.", plan: plan({ version: "v0" }), saved: { plan_id: 7, current: true, list: true } },
+          { type: "user", text: "change it" },
+          { ...unsaved.items[0] },
+        ],
+        saved_plan_id: 7,
+        lists: { "7": exampleList() },
+      }),
+      [`POST ${THREAD}/plan/save`]: () => ({ plan_id: 7, list: exampleList(), plan: null }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Save this version" }));
+    await waitFor(() => expect(screen.getAllByText("Saved")).toHaveLength(1));
+    // The older card is not this plan's saved version any more: it carries no saved line at all.
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Shopping list" })).toHaveLength(1);
+  });
+
   it("shows the list of a saved plan when the thread is read", async () => {
     setupThread({
       [`GET ${THREAD}`]: () => ({

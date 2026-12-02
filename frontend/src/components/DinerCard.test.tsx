@@ -310,6 +310,36 @@ describe("DinerCard", () => {
     });
   });
 
+  it("enables Confirm by the total being typed, before it is applied", () => {
+    // Nobody ticked and nobody unmatched: nobody eats, so Confirm is off.
+    setup(card({ rows: [{ ...card().rows[0], selected: false }], guests: [], headcount: 0, others: 0 }));
+    const button = screen.getByRole("button", { name: "Confirm and start planning" });
+    expect(button).toBeDisabled();
+    fireEvent.change(total(), { target: { value: "2" } });
+    expect(button).toBeEnabled();
+    fireEvent.change(total(), { target: { value: "0" } });
+    expect(button).toBeDisabled();
+  });
+
+  it("turns a typed negative total into 0", async () => {
+    const { onConfirm } = setup(soloWithOthers());
+    fireEvent.change(total(), { target: { value: "-3" } });
+    const answer = await confirm(onConfirm);
+    // 0 is kept up to the one person on the card.
+    expect(answer.others).toBe(0);
+    expect(answer.headcount).toBe(1);
+  });
+
+  it("disables Confirm while a typed negative total leaves nobody eating", () => {
+    setup(card({ rows: [{ ...card().rows[0], selected: false }], guests: [], headcount: 2, others: 2 }));
+    const button = screen.getByRole("button", { name: "Confirm and start planning" });
+    expect(button).toBeEnabled();
+    fireEvent.change(total(), { target: { value: "-1" } });
+    expect(button).toBeDisabled();
+    fireEvent.blur(total());
+    expect(total()).toHaveValue(0);
+  });
+
   it("prefills the editable total from the card", () => {
     setup(card());
     expect(total()).toHaveValue(3);

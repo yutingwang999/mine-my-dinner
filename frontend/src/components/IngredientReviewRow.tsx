@@ -357,7 +357,7 @@ export function IngredientReviewRow({
               </option>
               {UNITS.map((value) => (
                 <option key={value} value={value}>
-                  {tUnit(value)}
+                  {tUnit(value, { count: 1 })}
                 </option>
               ))}
             </select>

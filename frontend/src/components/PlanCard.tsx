@@ -149,8 +149,9 @@ function Assumed({ plan }: { plan: ChatPlan }) {
   return <p className="hint">{t("assumed", { list: parts.join(t("listSeparator")) })}</p>;
 }
 
-function unitLabel(tUnit: ReturnType<typeof useTranslations>, unit: string): string {
-  return tUnit.has(unit) ? tUnit(unit) : unit;
+/** The unit's name for a count (English inflects it). */
+function unitLabel(tUnit: ReturnType<typeof useTranslations>, unit: string, count: number): string {
+  return tUnit.has(unit) ? tUnit(unit, { count }) : unit;
 }
 
 function warningText(
@@ -173,8 +174,11 @@ function warningText(
         ? (d.parts as { recipe_id: number; amount: number }[])
         : [{ recipe_id: finding.recipe_id ?? -1, amount: Number(d.needed) }];
       const list = parts.map((part) => `${titles.get(part.recipe_id) ?? ""} ${part.amount}`.trim()).join(" + ");
-      const unit = unitLabel(tUnit, String(d.unit));
-      return [text("S1", { name: String(d.name), parts: list, needed: Number(d.needed), have: Number(d.have), unit })];
+      const needed = Number(d.needed);
+      const have = Number(d.have);
+      const neededUnit = unitLabel(tUnit, String(d.unit), needed);
+      const haveUnit = unitLabel(tUnit, String(d.unit), have);
+      return [text("S1", { name: String(d.name), parts: list, needed, have, neededUnit, haveUnit })];
     }
     case "S2":
       return [text("S2", { line: String(d.line) })];

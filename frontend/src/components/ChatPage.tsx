@@ -417,15 +417,25 @@ export function ChatPage() {
     setSavedPlanId(result.plan_id);
     touchList(result.plan_id);
     setLists((current) => ({ ...current, [String(result.plan_id)]: result.list }));
-    setItems((current) =>
-      current.map((item) => {
+    setItems((current) => {
+      const reply = current.find((item) => item.type === "assistant" && item.id === replyId);
+      const savedPlan = result.plan ?? (reply?.type === "assistant" ? reply.plan : null);
+      return current.map((item) => {
         if (item.type !== "assistant") return item;
         if (item.id === replyId) {
-          return { ...item, plan: result.plan ?? item.plan, saved: { plan_id: result.plan_id, current: true, list: true } };
+          return { ...item, plan: savedPlan, saved: { plan_id: result.plan_id, current: true, list: true } };
         }
-        return item.saved?.plan_id === result.plan_id ? { ...item, saved: null } : item;
-      }),
-    );
+        // As the server marks it (api/chat.py `_saved_replies`): the reply that saved another plan
+        // keeps its mark; another reply whose card is the saved one (the same version token, a
+        // hash of the fingerprint) is current without the list; other marks of this plan, and the
+        // fingerprint marks of the plan saved before, go.
+        if (item.saved?.list && item.saved.plan_id !== result.plan_id) return item;
+        if (item.plan !== null && savedPlan !== null && item.plan.version === savedPlan.version) {
+          return { ...item, saved: { plan_id: result.plan_id, current: true, list: false } };
+        }
+        return item.saved ? { ...item, saved: null } : item;
+      });
+    });
   }
 
   function listWriting(planId: number, writing: boolean) {

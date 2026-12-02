@@ -250,10 +250,10 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
     setRaised(false);
   }
 
-  /** The whole number typed in the total box, or null when nothing usable is typed. */
+  /** The whole number typed in the total box (a negative one reads as 0), or null when nothing usable is typed. */
   function typedTotal(): number | null {
-    if (totalText === null || !/^\d+$/.test(totalText.trim())) return null;
-    return Number(totalText.trim());
+    if (totalText === null || !/^-?\d+$/.test(totalText.trim())) return null;
+    return Math.max(0, Number(totalText.trim()));
   }
 
   function commitTotal() {
@@ -262,9 +262,14 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
     setTotalText(null);
   }
 
-  function confirmCard() {
+  /** The total Confirm sends: the one being typed, kept in range, else the applied one. */
+  function confirmTotal(): number {
     const typed = typedTotal();
-    const confirmed = typed === null ? headcount : clampTotal(typed, eating);
+    return typed === null ? headcount : clampTotal(typed, eating);
+  }
+
+  function confirmCard() {
+    const confirmed = confirmTotal();
     commitTotal();
     onConfirm(answer(confirmed));
   }
@@ -610,8 +615,8 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
         <button
           type="button"
           className="btn-primary"
-          // The backend refuses an answer where nobody eats.
-          disabled={busy || (eating === 0 && others === 0)}
+          // The backend refuses an answer where nobody eats; the total being typed counts.
+          disabled={busy || confirmTotal() === 0}
           onClick={confirmCard}
         >
           {t("confirm")}
