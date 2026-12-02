@@ -1,9 +1,9 @@
 """The conversation list's rows: a title from the first message, and the last activity."""
 
-from sqlalchemy import func
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from minemydinner.models import Conversation
+from minemydinner.models import Conversation, MealPlan, ShoppingList
 
 TITLE_LENGTH = 20
 EMPTY_TITLES = {"zh": "新对话"}
@@ -33,3 +33,18 @@ def record_activity(
     elif first_message is not None:
         session.add(Conversation(thread_id=thread_id, title=conversation_title(first_message, locale)))
     session.flush()
+
+
+def delete_conversation(session: Session, checkpointer, thread_id: str) -> None:
+    """Delete a conversation: its unconfirmed shopping lists, then its checkpoints, then its
+    row. Saved plans, confirmed lists and the run records stay. The checkpoints go before the
+    row, so a failure leaves the row to retry; the session commits last."""
+    plan_ids = select(MealPlan.id).where(MealPlan.thread_id == thread_id)
+    session.execute(
+        delete(ShoppingList).where(
+            ShoppingList.plan_id.in_(plan_ids), ShoppingList.confirmed.is_(False)
+        )
+    )
+    checkpointer.delete_thread(thread_id)
+    session.execute(delete(Conversation).where(Conversation.thread_id == thread_id))
+    session.commit()

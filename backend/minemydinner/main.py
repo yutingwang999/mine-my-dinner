@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from minemydinner.agent.checkpoint import open_checkpointer
 from minemydinner.api import (
     chat,
+    conversations,
     diners,
     dictionary,
     imports,
@@ -59,6 +60,7 @@ app.include_router(preferences.router)
 app.include_router(chat.router)
 app.include_router(plan_edits.router)
 app.include_router(saved_plans.router)
+app.include_router(conversations.router)
 
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
