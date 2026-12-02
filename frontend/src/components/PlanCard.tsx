@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { AllergenNotice } from "@/components/AllergenNotice";
 import { ResolveUnknownName } from "@/components/AllergenResolvePanels";
-import { AddDish, ConfirmConflicts, type PlanEdit, useConflictText, usePlanEdit } from "@/components/PlanEditor";
+import { Notice } from "@/components/Notice";
+import {
+  AddDish,
+  ConfirmButtons,
+  ConflictQuestion,
+  type PlanEdit,
+  useConflictText,
+  usePlanEdit,
+} from "@/components/PlanEditor";
 import { RecipeToggles } from "@/components/RecipeToggles";
 import { ApiError } from "@/lib/api";
 import {
@@ -342,26 +350,40 @@ function DishConflicts({
 }) {
   const t = useTranslations("chat.edit");
   const text = useConflictText();
+  const questionId = useId();
+  // Keeping asks under the reasons; "Keep it" turns into cancel and keep anyway in place.
+  const asking = controls && edit.asking?.action === "keep" && edit.asking.recipeId === recipeId ? edit.asking : null;
   return (
     <div className="plan-dish-reasons">
-      {conflicts.map((conflict, index) => (
-        <p key={index}>{text.reason(conflict)}</p>
-      ))}
-      {controls && (
-        <div className="actions">
-          <button type="button" disabled={disabled} onClick={() => void edit.keep(recipeId, conflicts)}>
-            {t("keep")}
-          </button>
-        </div>
-      )}
-      {controls && edit.asking?.action === "keep" && edit.asking.recipeId === recipeId && (
-        <ConfirmConflicts
-          asking={edit.asking}
-          disabled={disabled}
-          onConfirm={() => void edit.confirm()}
-          onCancel={edit.cancel}
+      <Notice kind="warning" inline>
+        {conflicts.map((conflict, index) => (
+          <p key={index}>{text.reason(conflict)}</p>
+        ))}
+      </Notice>
+      {asking !== null && (
+        <ConflictQuestion
+          asking={asking}
+          shown={conflicts}
+          questionId={questionId}
           onRecheck={() => void edit.keep(recipeId, [])}
         />
+      )}
+      {controls && (
+        <div className="actions">
+          {asking !== null ? (
+            <ConfirmButtons
+              asking={asking}
+              questionId={questionId}
+              disabled={disabled}
+              onConfirm={() => void edit.confirm()}
+              onCancel={edit.cancel}
+            />
+          ) : (
+            <button type="button" disabled={disabled} onClick={() => void edit.keep(recipeId, conflicts)}>
+              {t("keep")}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -476,11 +498,7 @@ export function PlanCard({
         planIds={plan.recipes.map((recipe) => recipe.id)}
         buttonRef={addRef}
       />
-      {edit.error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(edit.error)}
-        </p>
-      )}
+      {edit.error !== null && <Notice kind="error">{errorText(edit.error)}</Notice>}
     </>
   ) : null;
   const hasDishes = plan.recipes.length > 0;
@@ -531,11 +549,7 @@ export function PlanCard({
           </div>
         )}
         {canSave && saveBlocked && <p className="hint">{tShopping("blocked")}</p>}
-        {saveError !== null && (
-          <p role="alert" className="notice notice-warning">
-            {errorText(saveError)}
-          </p>
-        )}
+        {saveError !== null && <Notice kind="error">{errorText(saveError)}</Notice>}
       </div>
     ) : null;
 
@@ -570,7 +584,7 @@ export function PlanCard({
                     controls ? (
                       <button
                         type="button"
-                        className="plan-remove"
+                        className="btn-remove btn-small plan-remove"
                         aria-label={tEdit("removeDish", { title: recipe.title })}
                         disabled={editDisabled}
                         onClick={() => void removeFromRow(recipe.id)}
@@ -613,11 +627,11 @@ export function PlanCard({
       )}
       {hasDishes && addRow}
       {showNoDishes && <p className="hint">{t("noDishes")}</p>}
-      {conflicts.length > 0 && <p className="notice notice-warning">{tEdit("unresolved")}</p>}
+      {conflicts.length > 0 && <Notice kind="warning">{tEdit("unresolved")}</Notice>}
       {saveRow}
       <EditNotes plan={plan} />
       {reasonTexts.length > 0 && (
-        <div className="notice notice-warning">
+        <Notice kind="warning">
           <h3>{t("reasons")}</h3>
           <ul>
             {reasonTexts.map((text) => (
@@ -625,10 +639,10 @@ export function PlanCard({
             ))}
           </ul>
           {lastRed === "reasons" && actionsRow}
-        </div>
+        </Notice>
       )}
       {plan.unmet.length > 0 && (
-        <div className="notice notice-warning">
+        <Notice kind="warning">
           <h3>{t("unmet")}</h3>
           <ul>
             {plan.unmet.map((item, index) => (
@@ -636,7 +650,7 @@ export function PlanCard({
             ))}
           </ul>
           {lastRed === "unmet" && actionsRow}
-        </div>
+        </Notice>
       )}
       {lastRed === undefined && actionsRow}
       {!hasDishes && addRow}

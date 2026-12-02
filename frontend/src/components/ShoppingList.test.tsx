@@ -38,6 +38,9 @@ describe("ShoppingList", () => {
       expect(row.children[0].querySelector(".shopping-main")).not.toBeNull();
       expect(row.children[1].tagName).toBe("BUTTON");
       expect(row.children[1]).toHaveAccessibleName(/^Remove /);
+      // A remove-at-once button: muted until hover or focus (spec 6.2, "Remove buttons").
+      expect(row.children[1]).toHaveClass("btn-remove");
+      expect(row.children[1]).not.toHaveClass("btn-danger-text");
     }
     // The status sits in the header line.
     const status = within(screen.getByRole("region", { name: "Shopping list" })).getByRole("status");

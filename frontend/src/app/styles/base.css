@@ -142,6 +142,13 @@ label {
   color: inherit;
 }
 
+/* Typed text in the text colour, set at element specificity so an area rule can change it. */
+input,
+select,
+textarea {
+  color: var(--foreground);
+}
+
 /* Inputs, selects and text areas: one height, padding, border and radius (as ui-input). */
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 select,
@@ -150,7 +157,6 @@ textarea {
   border: 1px solid var(--control-border);
   border-radius: var(--radius-control);
   background: var(--control);
-  color: var(--foreground);
 }
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),

@@ -3,9 +3,11 @@
 /* ===== Buttons: five kinds, two sizes (spec 6.2). =====
    Every button element is the secondary kind. A class picks another kind: btn-primary,
    btn-text, btn-danger (solid, for the final "yes, delete") or btn-danger-text (the first
-   click of delete and remove); btn-small picks the small size. The btn class gives a link the
-   same look and lays out an icon beside the text. Area files and one-off button classes add
-   only layout (position, width, margin), never their own look. */
+   click of a delete that opens a confirmation); btn-remove is the text kind for a button that
+   removes an item from a list at once (muted, red on hover and focus); btn-small picks the
+   small size. The btn class gives a link the same look and lays out an icon beside the text.
+   Area files and one-off button classes add only layout (position, width, margin), never
+   their own look. */
 button,
 .btn {
   min-height: var(--control-height);
@@ -95,6 +97,20 @@ button:disabled,
 :is(button, .btn).btn-danger-text:hover:not(:disabled) {
   border-color: transparent;
   background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+/* Remove at once (× on a dish, a shopping line, a guest, a rule): muted until hover or focus. */
+:is(button, .btn).btn-remove {
+  padding-inline: var(--sp-2);
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+:is(button, .btn).btn-remove:is(:hover, :focus-visible):not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
 }
 
 /* ===== Older shared rules, now on the tokens. ===== */
@@ -391,6 +407,12 @@ textarea.ui-input {
   margin-inline-end: var(--sp-2);
   color: var(--notice-color);
   font-weight: 600;
+}
+
+/* A notice whose text starts with a paragraph or a heading keeps the leading word on the
+   same line as it; the parts after it stay blocks. */
+.notice-lead + .sr-only + :is(p, h3, h4) {
+  display: inline;
 }
 
 /* The style overview page (development only). */

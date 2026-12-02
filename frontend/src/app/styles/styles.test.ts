@@ -26,7 +26,6 @@ const STYLE_FILES = [
  * Each batch that moves an area onto the tokens removes its entries; the list ends empty.
  */
 const ALLOWED_LITERALS: Record<string, string[]> = {
-  "app/styles/chat.css": ["#dc2626", "#dc2626", "#dc262614", "#fff", "rgb(0 0 0 / 0.4)", "rgb(0 0 0 / 0.4)"],
   "app/styles/dictionary.css": ["#8883"],
   "app/styles/import-review.css": ["#8884", "#8886", "#d97706", "#d9770614"],
   "app/styles/library.css": ["#d64545"],
@@ -34,7 +33,7 @@ const ALLOWED_LITERALS: Record<string, string[]> = {
 };
 
 /** Style files already moved onto the tokens: no raw font size, padding, margin or gap. */
-const MOVED_FILES = ["base", "components"];
+const MOVED_FILES = ["base", "components", "chat"];
 
 function read(file: string): string {
   return fs.readFileSync(file, "utf8");

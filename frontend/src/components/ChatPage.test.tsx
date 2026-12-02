@@ -238,8 +238,7 @@ describe("ChatPage", () => {
     });
     await send("dinner");
     await userEvent.click(await screen.findByRole("button", { name: "Confirm allergens" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Confirm it contains none" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save allergens" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Save as containing none" }));
     await userEvent.click(await screen.findByRole("button", { name: "Plan again" }));
     expect(await screen.findByText("Planned again.")).toBeInTheDocument();
     expect(callsTo(calls, "POST", "/api/chat/threads/t1/messages")[1].body).toEqual({

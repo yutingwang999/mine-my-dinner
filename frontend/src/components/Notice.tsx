@@ -5,10 +5,10 @@ export type NoticeKind = "info" | "warning" | "error" | "success";
 
 type Props = {
   kind: NoticeKind;
-  /** A line tied to one field or one person: icon, colour and leading word, no box. */
+  /** A line tied to one field, person or row: icon and colour, no box, no visible word. */
   inline?: boolean;
   /** An error is an alert unless another role is given; other kinds have a role only when given. */
-  role?: "alert" | "status";
+  role?: "alert" | "status" | "note";
   /** For layout only (position, width), never for look. */
   className?: string;
   children: ReactNode;
@@ -48,8 +48,10 @@ function NoticeIcon({ kind }: { kind: NoticeKind }) {
 }
 
 /**
- * A notice of one of four kinds. Error and warning start with a coloured word, so the
- * kind never depends on colour alone; info and success show only the icon and the text.
+ * A notice of one of four kinds. A boxed error or warning starts with a coloured word, so the
+ * kind never depends on colour alone; info and success show only the icon and the text. An
+ * inline line (tied to one field, person or row) shows the icon and colour only, and keeps
+ * the word for screen readers.
  */
 export function Notice({ kind, inline = false, role, className, children }: Props) {
   const t = useTranslations("notice");
@@ -62,7 +64,9 @@ export function Notice({ kind, inline = false, role, className, children }: Prop
     <div className={classes} role={role ?? (kind === "error" ? "alert" : undefined)}>
       <NoticeIcon kind={kind} />
       <div className="notice-body">
-        {lead !== null && (
+        {/* An inline line shows only the icon and colour; its word is for screen readers. */}
+        {lead !== null && inline && <span className="sr-only">{`${lead}${t("leadSeparator")}`}</span>}
+        {lead !== null && !inline && (
           <>
             <strong className="notice-lead">{lead}</strong>
             <span className="sr-only">{t("leadSeparator")}</span>

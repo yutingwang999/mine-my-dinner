@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
+import { Notice } from "@/components/Notice";
 import { ApiError } from "@/lib/api";
 import type { Locale } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
@@ -77,7 +78,7 @@ function CommitField({
       <button
         ref={button}
         type="button"
-        className={`shopping-field ${className}`}
+        className={`btn-text btn-small shopping-field ${className}`}
         aria-label={label}
         onClick={() => {
           cancelled.current = false;
@@ -430,7 +431,7 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
                   </div>
                   <button
                     type="button"
-                    className="plan-remove"
+                    className="btn-remove btn-small plan-remove"
                     aria-label={t("removeLine", { name: label })}
                     onClick={() => remove(item)}
                   >
@@ -485,10 +486,10 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
               </option>
             ))}
           </select>
-          <button type="submit" disabled={busy || name.trim() === ""}>
+          <button type="submit" className="btn-small" disabled={busy || name.trim() === ""}>
             {t("add")}
           </button>
-          <button type="button" className="btn-text" disabled={busy} onClick={() => setAdding(false)}>
+          <button type="button" className="btn-text btn-small" disabled={busy} onClick={() => setAdding(false)}>
             {t("cancel")}
           </button>
         </form>
@@ -503,11 +504,7 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
           {t("confirm")}
         </button>
       </div>
-      {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(error)}
-        </p>
-      )}
+      {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
       {fallback !== null && (
         <>
           <p className="hint">{t("copyFailed")}</p>

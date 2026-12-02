@@ -27,16 +27,25 @@ type Confirmed = "list" | "none" | null;
 type Props = {
   name: string;
   /** Null until the user confirms, which means the allergens stay unknown. */
-  onChange: (allergens: Allergen[] | null) => void;
+  onChange?: (allergens: Allergen[] | null) => void;
   /** Called once when the model answers, so a form can prefill what else it suggests. */
   onSuggestion?: (suggestion: EntrySuggestion) => void;
+  /**
+   * "confirm" (the default): the two buttons confirm a value, which a form saves later.
+   * "save": the two buttons save at once through `onSave` (the plan card's resolve panel).
+   */
+  mode?: "confirm" | "save";
+  /** In "save" mode: saves the ticked allergens, or an empty list for "contains none". */
+  onSave?: (allergens: Allergen[]) => void;
+  /** In "save" mode: disables both buttons while a save runs. */
+  busy?: boolean;
 };
 
 /**
  * Shows a model's allergen suggestion, preselected but without effect until the
  * user confirms it. An empty suggestion is never treated as "contains none".
  */
-export function AllergenPicker({ name, onChange, onSuggestion }: Props) {
+export function AllergenPicker({ name, onChange, onSuggestion, mode = "confirm", onSave, busy = false }: Props) {
   const t = useTranslations("allergens");
   const tAllergen = useTranslations("allergen");
   const [status, setStatus] = useState<Status>("loading");
@@ -74,7 +83,7 @@ export function AllergenPicker({ name, onChange, onSuggestion }: Props) {
 
   function confirm(value: Confirmed, allergens: Allergen[]) {
     setConfirmed(value);
-    onChange(value === "list" ? allergens : value === "none" ? [] : null);
+    onChange?.(value === "list" ? allergens : value === "none" ? [] : null);
   }
 
   function toggle(allergen: Allergen) {
@@ -105,31 +114,56 @@ export function AllergenPicker({ name, onChange, onSuggestion }: Props) {
           {tAllergen(allergen)}
         </label>
       ))}
-      <div>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={selected.length === 0}
-          onClick={() => confirm("list", selected)}
-        >
-          {t("confirm")}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setSelected([]);
-            confirm("none", []);
-          }}
-        >
-          {t("containsNone")}
-        </button>
-      </div>
-      <p role="status">
-        {confirmed === "list" &&
-          t("confirmedList", { list: selected.map((item) => tAllergen(item)).join(", ") })}
-        {confirmed === "none" && t("confirmedNone")}
-        {confirmed === null && t("unconfirmed")}
-      </p>
+      {mode === "save" ? (
+        <div className="actions">
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={selected.length === 0 || busy}
+            onClick={() => onSave?.(selected)}
+          >
+            {t("saveSelected")}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setSelected([]);
+              onSave?.([]);
+            }}
+          >
+            {t("saveNone")}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="actions">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={selected.length === 0}
+              onClick={() => confirm("list", selected)}
+            >
+              {t("confirm")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelected([]);
+                confirm("none", []);
+              }}
+            >
+              {t("containsNone")}
+            </button>
+          </div>
+          <p role="status">
+            {confirmed === "list" &&
+              t("confirmedList", { list: selected.map((item) => tAllergen(item)).join(", ") })}
+            {confirmed === "none" && t("confirmedNone")}
+            {confirmed === null && t("unconfirmed")}
+          </p>
+        </>
+      )}
     </fieldset>
   );
 }

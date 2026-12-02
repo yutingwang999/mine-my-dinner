@@ -322,7 +322,7 @@ describe("PlanCard what was asked, reasons, and links", () => {
     expect(conditions).toContainElement(screen.getByText(/Assumed:/));
     expect(list).not.toContainElement(screen.getByText(/As you asked/));
     const notice = within(card).getByText(/check the actual ingredients for allergens/);
-    expect(notice).toHaveAttribute("role", "note");
+    expect(notice.closest(".notice")).toHaveAttribute("role", "note");
   });
 
   it("joins the asked and assumed lines with a Chinese comma in Chinese", () => {
@@ -612,14 +612,55 @@ describe("PlanCard diners and left-out dishes", () => {
     renderWithProviders(<PlanCard plan={plan(leftOut)} onReplan={onReplan} />);
     const row = within(screen.getByTestId("left-out-花椒油"));
     await userEvent.click(row.getByRole("button", { name: "Confirm allergens" }));
-    await userEvent.click(await row.findByRole("button", { name: "Confirm it contains none" }));
-    await userEvent.click(row.getByRole("button", { name: "Save allergens" }));
+    await userEvent.click(await row.findByRole("button", { name: "Save as containing none" }));
     await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
     expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({ ingredient_id: 9, allergens: [] });
     expect(callsTo(calls, "POST", "/api/ingredients/match")[0].body).toEqual({ names: ["花椒油"] });
     expect(await row.findByText("Confirmed")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Plan again" }));
     expect(onReplan).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves the ticked allergens from the panel with one click, with no separate save button", async () => {
+    const calls = mockFetch({
+      "POST /api/ingredients/match": () => ({ matches: [{ name: "花椒油", entry: ENTRY }] }),
+      "POST /api/allergen-suggestions": () => ({ suggested: [], category: null, stock_mode: null }),
+      "POST /api/allergens/resolve": () => ENTRY,
+    });
+    zhCard(plan(leftOut));
+    const row = within(screen.getByTestId("left-out-花椒油"));
+    await userEvent.click(row.getByRole("button", { name: "确认过敏原" }));
+    const save = await row.findByRole("button", { name: "保存所选过敏原" });
+    // Nothing ticked yet: only "contains none" can be saved.
+    expect(save).toBeDisabled();
+    expect(save).toHaveClass("btn-primary");
+    expect(row.getByRole("button", { name: "保存为不含过敏原" })).toBeEnabled();
+    expect(row.queryByRole("button", { name: "保存过敏原" })).toBeNull();
+    expect(row.getByRole("button", { name: "取消" })).toBeInTheDocument();
+    await userEvent.click(row.getByRole("checkbox", { name: "花生" }));
+    await userEvent.click(row.getByRole("checkbox", { name: "大豆" }));
+    await userEvent.click(save);
+    await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
+    expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({
+      ingredient_id: 9,
+      allergens: ["peanut", "soy"],
+    });
+    expect(await row.findByText("已确认")).toBeInTheDocument();
+  });
+
+  it("saves an empty allergen list from the panel with 保存为不含过敏原, even with boxes ticked", async () => {
+    const calls = mockFetch({
+      "POST /api/ingredients/match": () => ({ matches: [{ name: "花椒油", entry: ENTRY }] }),
+      "POST /api/allergen-suggestions": () => ({ suggested: ["sesame"], category: null, stock_mode: null }),
+      "POST /api/allergens/resolve": () => ENTRY,
+    });
+    zhCard(plan(leftOut));
+    const row = within(screen.getByTestId("left-out-花椒油"));
+    await userEvent.click(row.getByRole("button", { name: "确认过敏原" }));
+    expect(await row.findByRole("checkbox", { name: "芝麻" })).toBeChecked();
+    await userEvent.click(row.getByRole("button", { name: "保存为不含过敏原" }));
+    await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
+    expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({ ingredient_id: 9, allergens: [] });
   });
 
   it("opens the link panel for a name not in the dictionary, and can create an entry instead", async () => {
@@ -633,8 +674,7 @@ describe("PlanCard diners and left-out dishes", () => {
     await userEvent.click(row.getByRole("button", { name: "Confirm allergens" }));
     expect(await row.findByRole("checkbox", { name: "Remember this link" })).toBeChecked();
     await userEvent.click(row.getByRole("button", { name: "Not listed? Create a new entry" }));
-    await userEvent.click(await row.findByRole("button", { name: "Confirm selected allergens" }));
-    await userEvent.click(row.getByRole("button", { name: "Save allergens" }));
+    await userEvent.click(await row.findByRole("button", { name: "Save the selected allergens" }));
     await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
     expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toMatchObject({
       name: "秘制酱",
@@ -687,10 +727,10 @@ describe("PlanCard diners and left-out dishes", () => {
     const row = within(screen.getByTestId("left-out-秘制酱"));
     await userEvent.click(row.getByRole("button", { name: "Confirm allergens" }));
     await linkTo(row);
-    await userEvent.click(await row.findByRole("button", { name: "Confirm it contains none" }));
+    const none = await row.findByRole("button", { name: "Save as containing none" });
     expect(row.queryByText("Confirmed")).toBeNull();
     expect(screen.queryByRole("button", { name: "Plan again" })).toBeNull();
-    await userEvent.click(row.getByRole("button", { name: "Save allergens" }));
+    await userEvent.click(none);
     await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
     expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({ ingredient_id: 20, allergens: [] });
     expect(await screen.findByRole("button", { name: "Plan again" })).toBeInTheDocument();
@@ -1023,9 +1063,23 @@ describe("PlanCard manual edits", () => {
     });
     renderWithProviders(<Editable initial={withConflict([meatWish])} />);
     await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    expect(within(dialog).getByText("Not this meal: 肉")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/a guest|Diner/)).toBeNull();
+    // "Keep it" turns into Cancel and Keep anyway in place, under one question line.
+    const question = "Keep it anyway, with the conflict above?";
+    const group = await screen.findByRole("group", { name: question });
+    expect(screen.queryByRole("button", { name: "Keep it" })).toBeNull();
+    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cancel", "Keep anyway"]);
+    expect(within(group).getByRole("button", { name: "Keep anyway" })).toHaveClass("btn-primary", "btn-small");
+    // The question names no conflict itself: the reason line right above it does.
+    const line = screen.getByText(question);
+    expect(line).toHaveClass("plan-confirm-question");
+    const reason = screen.getByText(/^Not this meal: 肉; this dish contains/);
+    expect(reason.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("list", { name: /conflict/i })).toBeNull();
+    expect(screen.queryByText(/a guest|Diner/)).toBeNull();
+    // Cancel puts "Keep it" back.
+    await userEvent.click(within(group).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText(question)).toBeNull();
+    expect(screen.getByRole("button", { name: "Keep it" })).toBeEnabled();
   });
 
   it("offers restore only on an edited card, and restores", async () => {
@@ -1226,9 +1280,15 @@ describe("PlanCard manual edits", () => {
     });
     renderWithProviders(<Editable initial={withConflict([beef])} />);
     await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    expect(within(dialog).getByText("小李 avoids 牛肉")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Keep anyway" }));
+    // 小李's conflict is not among the reasons shown above: it gets its own warning line before
+    // the question; the reason already shown is not repeated.
+    const question = "Keep it anyway, with the conflicts above?";
+    const group = await screen.findByRole("group", { name: question });
+    const missing = screen.getByText("小李 avoids 牛肉");
+    expect(missing.closest(".notice")).toHaveClass("notice-warning", "notice-inline");
+    expect(missing.compareDocumentPosition(screen.getByText(question)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("小王 avoids 牛肉")).toBeNull();
+    await userEvent.click(within(group).getByRole("button", { name: "Keep anyway" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/keep`)).toHaveLength(2));
     expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({
       recipe_id: 2,
@@ -1260,13 +1320,12 @@ describe("PlanCard manual edits", () => {
     });
     renderWithProviders(<Editable initial={withConflict([{ ...unknownOil, recipe_id: 2 }])} />);
     await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm allergens" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Confirm it contains none" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save allergens" }));
+    await screen.findByRole("group", { name: /^Keep it anyway/ });
+    await userEvent.click(screen.getByRole("button", { name: "Confirm allergens" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Save as containing none" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/keep`)).toHaveLength(2));
     expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({ recipe_id: 2, confirm: [], reply_id: "r1", card_version: "v1", locale: "en" });
-    await waitFor(() => expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: /^Keep it anyway/ })).toBeNull());
   });
 });
 

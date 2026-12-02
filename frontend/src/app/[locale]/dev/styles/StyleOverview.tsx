@@ -24,6 +24,8 @@ const COLOURS = [
   "--warning-text",
   "--danger-legacy",
   "--bubble-user",
+  "--backdrop",
+  "--switch-knob",
 ];
 const BUTTONS = [
   { label: "secondary", className: "btn" },
@@ -31,6 +33,7 @@ const BUTTONS = [
   { label: "text", className: "btn btn-text" },
   { label: "danger", className: "btn btn-danger" },
   { label: "dangerText", className: "btn btn-danger-text" },
+  { label: "remove", className: "btn btn-remove" },
 ] as const;
 const KINDS: NoticeKind[] = ["info", "warning", "error", "success"];
 const NOTICE_TEXT = {

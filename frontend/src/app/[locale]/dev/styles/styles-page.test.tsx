@@ -63,8 +63,8 @@ describe("style overview page", () => {
   it("shows every button kind in both sizes, enabled and disabled", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const { container } = await renderPage();
-    for (const kind of ["", "btn-primary", "btn-text", "btn-danger", "btn-danger-text"]) {
-      const base = `button.btn${kind ? `.${kind}` : ":not(.btn-primary):not(.btn-text):not(.btn-danger):not(.btn-danger-text)"}`;
+    for (const kind of ["", "btn-primary", "btn-text", "btn-danger", "btn-danger-text", "btn-remove"]) {
+      const base = `button.btn${kind ? `.${kind}` : ":not(.btn-primary):not(.btn-text):not(.btn-danger):not(.btn-danger-text):not(.btn-remove)"}`;
       for (const size of [":not(.btn-small)", ".btn-small"]) {
         expect(container.querySelector(`${base}${size}:enabled`), `${base}${size}`).not.toBeNull();
         expect(container.querySelector(`${base}${size}:disabled`), `${base}${size} disabled`).not.toBeNull();

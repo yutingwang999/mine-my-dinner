@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { KeepingNote } from "@/components/KeepingNote";
+import { Notice } from "@/components/Notice";
 import { ApiError } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
 import {
@@ -161,7 +162,7 @@ export function ConversationSidebar({
                         </button>
                         <button
                           type="button"
-                          className="sidebar-more"
+                          className="btn-text btn-small sidebar-more"
                           aria-label={t("actions", { title: item.title })}
                           aria-haspopup="menu"
                           aria-expanded={menuFor === item.thread_id}
@@ -174,6 +175,7 @@ export function ConversationSidebar({
                             <button
                               type="button"
                               role="menuitem"
+                              className="btn-text"
                               onClick={() => {
                                 setMenuFor(null);
                                 setNotice(null);
@@ -204,8 +206,8 @@ export function ConversationSidebar({
             </section>
           ))}
         </div>
-        {notice !== null && <p role="alert">{errorText(notice)}</p>}
-        <button type="button" className="btn-text sidebar-keeping" onClick={() => setNote(true)}>
+        {notice !== null && <Notice kind="error">{errorText(notice)}</Notice>}
+        <button type="button" className="btn-text btn-small sidebar-keeping" onClick={() => setNote(true)}>
           <span aria-hidden="true">ⓘ </span>
           {t("keeping")}
         </button>

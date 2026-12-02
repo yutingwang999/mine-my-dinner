@@ -49,6 +49,10 @@
   --danger-legacy: color-mix(in srgb, #d64545 75%, var(--foreground));
   /* Chat bubbles: soft green for the user; assistant text has no bubble. */
   --bubble-user: color-mix(in srgb, var(--accent) 15%, var(--background));
+  /* The dimmed page behind a dialog or the opened phone sidebar. */
+  --backdrop: rgb(0 0 0 / 0.4);
+  /* The knob of an on/off switch: white on both the off (border) and on (accent) track. */
+  --switch-knob: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {

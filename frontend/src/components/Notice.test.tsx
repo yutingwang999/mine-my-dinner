@@ -68,7 +68,7 @@ describe("Notice", () => {
     expect(leads).toEqual(["出错", "警告"]);
   });
 
-  it("renders an inline line with the same icon and leading word", () => {
+  it("renders an inline line with the same icon, and the leading word for screen readers only", () => {
     const { container } = renderIn(
       "en",
       <Notice kind="warning" inline>
@@ -78,7 +78,22 @@ describe("Notice", () => {
     const line = container.firstElementChild as HTMLElement;
     expect(line).toHaveClass("notice", "notice-warning", "notice-inline");
     expect(line.querySelector("svg.notice-icon")).not.toBeNull();
-    expect(line.querySelector(".notice-lead")).toHaveTextContent("Warning");
+    // No visible word: icon and colour only.
+    expect(line.querySelector(".notice-lead")).toBeNull();
+    const hidden = [...line.querySelectorAll(".sr-only")].map((el) => el.textContent).join("");
+    expect(hidden).toBe("Warning: ");
+    expect(line).toHaveTextContent("Warning: Looks like a food.");
+  });
+
+  it("keeps an inline error announced as an error, in Chinese too", () => {
+    const { container } = renderIn(
+      "zh",
+      <Notice kind="error" inline>
+        名字不能为空。
+      </Notice>,
+    );
+    expect(container.querySelector(".notice-lead")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("出错：名字不能为空。");
   });
 
   it("makes an error an alert by default; other kinds have no role unless given", () => {

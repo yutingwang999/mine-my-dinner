@@ -6,6 +6,7 @@ import { type ReactNode, useState } from "react";
 import { AllergenPicker } from "@/components/AllergenPicker";
 import { DictionarySearch } from "@/components/DictionarySearch";
 import { EntryTypeFields, useEntryType } from "@/components/EntryTypeFields";
+import { Notice } from "@/components/Notice";
 import { type Allergen, api, entryName, type IngredientEntry } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
 
@@ -18,13 +19,17 @@ export type LinkNotice = { name: string; entry: string };
 /** What linking a name returned: the entry, and how many unlinked lines it now covers. */
 export type LinkResult = IngredientEntry & { linked_lines: number; remembered: boolean };
 
-/** Saving needs a confirmed value: a list, or an explicit "contains none". */
+/**
+ * Saving needs a confirmed value: a list, or an explicit "contains none". With `direct` (the
+ * plan card), the picker's two buttons save at once and there is no separate save button.
+ */
 export function ConfirmPanel({
   name,
   target,
   onCancel,
   onResolved,
   switchTo,
+  direct = false,
 }: {
   name: string;
   target: Target;
@@ -32,6 +37,8 @@ export function ConfirmPanel({
   onResolved: () => void;
   /** A link at the left of the action row to the other way of resolving the name. */
   switchTo?: ReactNode;
+  /** Save straight from the picker's buttons (the plan card's panel). */
+  direct?: boolean;
 }) {
   const t = useTranslations("dictionary");
   const tCommon = useTranslations("common");
@@ -43,14 +50,14 @@ export function ConfirmPanel({
   // Only a name that has no entry yet becomes a new entry, so only it has a category.
   const isNewEntry = "name" in target;
 
-  async function save() {
-    if (allergens === null) return;
+  async function save(chosen: Allergen[] | null = allergens) {
+    if (chosen === null) return;
     setBusy(true);
     setError(null);
     try {
       await api.resolveAllergens(
         target,
-        allergens,
+        chosen,
         isNewEntry ? { category: type.category, stock_mode: type.stockMode } : undefined,
       );
       onResolved();
@@ -64,20 +71,28 @@ export function ConfirmPanel({
   return (
     <div className="dish-panel form-panel">
       {isNewEntry && <EntryTypeFields type={type} fieldClass="panel-row" />}
-      <AllergenPicker name={name} onChange={setAllergens} onSuggestion={type.applySuggestion} />
-      {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(error)}
-        </p>
+      {direct ? (
+        <AllergenPicker
+          name={name}
+          mode="save"
+          busy={busy}
+          onSave={(chosen) => void save(chosen)}
+          onSuggestion={type.applySuggestion}
+        />
+      ) : (
+        <AllergenPicker name={name} onChange={setAllergens} onSuggestion={type.applySuggestion} />
       )}
+      {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
       <div className="panel-actions">
         {switchTo && <span className="panel-switch">{switchTo}</span>}
         <button type="button" disabled={busy} onClick={onCancel}>
           {tCommon("cancel")}
         </button>
-        <button type="button" className="btn-primary" disabled={allergens === null || busy} onClick={save}>
-          {t("saveAllergens")}
-        </button>
+        {!direct && (
+          <button type="button" className="btn-primary" disabled={allergens === null || busy} onClick={() => void save()}>
+            {t("saveAllergens")}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -133,11 +148,7 @@ export function LinkPanel({
         <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
         {tReview("rememberLink")}
       </label>
-      {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(error)}
-        </p>
-      )}
+      {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
       <div className="panel-actions">
         {switchTo && <span className="panel-switch">{switchTo}</span>}
         <button type="button" disabled={busy} onClick={onCancel}>
@@ -225,11 +236,7 @@ export function ResolveUnknownName({ name, onResolved }: { name: string; onResol
       )}
       <div className="left-out-panel">
         {state.kind === "checking" && <p className="hint">{t("leftOutChecking")}</p>}
-        {error !== null && (
-          <p role="alert" className="notice notice-warning">
-            {errorText(error)}
-          </p>
-        )}
+        {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
         {state.kind === "link" && (
           <LinkPanel
             name={name}
@@ -248,6 +255,7 @@ export function ResolveUnknownName({ name, onResolved }: { name: string; onResol
             target={{ name }}
             onCancel={idle}
             onResolved={done}
+            direct
             switchTo={
               <button type="button" className="btn-text" onClick={() => setState({ kind: "link" })}>
                 {t("leftOutLinkInstead")}
@@ -256,7 +264,7 @@ export function ResolveUnknownName({ name, onResolved }: { name: string; onResol
           />
         )}
         {state.kind === "entry" && (
-          <ConfirmPanel name={name} target={{ ingredient_id: state.id }} onCancel={idle} onResolved={done} />
+          <ConfirmPanel name={name} target={{ ingredient_id: state.id }} onCancel={idle} onResolved={done} direct />
         )}
         {state.kind === "known" && (
           <>
@@ -267,7 +275,7 @@ export function ResolveUnknownName({ name, onResolved }: { name: string; onResol
         {state.kind === "unchanged" && <p role="status">{t("leftOutNothingLinked")}</p>}
         {state.kind === "done" && <p role="status">{t("leftOutConfirmed")}</p>}
         {linkNotice !== null && (state.kind === "done" || state.kind === "entry") && (
-          <p className="notice notice-info">{tDictionary("linkNotRemembered", linkNotice)}</p>
+          <Notice kind="info">{tDictionary("linkNotRemembered", linkNotice)}</Notice>
         )}
       </div>
     </>

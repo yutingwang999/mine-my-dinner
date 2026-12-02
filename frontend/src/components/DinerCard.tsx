@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
+import { Notice } from "@/components/Notice";
 import { AddRule, RuleText, type ShownRule } from "@/components/RuleFields";
 import { api, ApiError, entryName, type IngredientEntry, type Rule, type RuleWrite } from "@/lib/api";
 import type { DinerAnswer, DinersPending, ProposedRule, RuleChoice } from "@/lib/chat";
@@ -67,14 +68,14 @@ function DietHint({ words }: { words: string[] }) {
   const t = useTranslations("chat.diners");
   if (words.length === 0) return null;
   return (
-    <p className="notice notice-info diner-diet">
+    <Notice kind="info" inline className="diner-diet">
       {words.map((word) => (
         <span key={word} className="badge">
           {word}
         </span>
       ))}
       {t("dietHint")}
-    </p>
+    </Notice>
   );
 }
 
@@ -381,6 +382,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
           <span className="stepper">
             <button
               type="button"
+              className="btn-text"
               aria-label={t("totalFewer")}
               disabled={busy || headcount <= eating}
               onClick={() => changeTotal(headcount - 1)}
@@ -406,6 +408,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
             />
             <button
               type="button"
+              className="btn-text"
               aria-label={t("totalMore")}
               disabled={busy || others >= MAX_OTHERS}
               onClick={() => changeTotal(headcount + 1)}
@@ -418,9 +421,9 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
       </div>
       {raised && <p className="hint">{t("headcountChanged", { count: headcount })}</p>}
       {pending.stated_total != null && headcount > pending.stated_total && (
-        <p className="notice notice-info">{t("statedBelow", { said: pending.stated_total, ticked: eating })}</p>
+        <Notice kind="info">{t("statedBelow", { said: pending.stated_total, ticked: eating })}</Notice>
       )}
-      {pending.nudge && <p className="notice notice-warning">{t("nudge")}</p>}
+      {pending.nudge && <Notice kind="warning">{t("nudge")}</Notice>}
       <ul className="diner-list">
         {pending.rows.map((row) => {
           const name = row.is_self ? t("me") : (row.name ?? "");
@@ -453,7 +456,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                           {isEditing && (
                             <button
                               type="button"
-                              className="btn-danger-text btn-small"
+                              className="btn-remove btn-small"
                               disabled={busy}
                               onClick={() => removeRule(row.diner_id, rule.id)}
                             >
@@ -477,14 +480,19 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                   />
                   <DietHint words={row.diet_words} />
                 </div>
-                <button type="button" className="btn-text" disabled={busy} onClick={() => toggleEditing(editKey)}>
+                <button
+                  type="button"
+                  className="btn-text btn-small"
+                  disabled={busy}
+                  onClick={() => toggleEditing(editKey)}
+                >
                   {isEditing ? t("done") : t("edit")}
                 </button>
               </div>
               {isEditing && (
                 <div className="diner-edit">
                   <p className="hint">{t("profileNote")}</p>
-                  <AddRule onAdd={(write) => addProfileRule(row.diner_id, write)} />
+                  <AddRule primary={false} onAdd={(write) => addProfileRule(row.diner_id, write)} />
                 </div>
               )}
             </li>
@@ -539,12 +547,17 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                     </label>
                   </div>
                   <div className="diner-ends">
-                    <button type="button" className="btn-text" disabled={busy} onClick={() => toggleEditing(editKey)}>
+                    <button
+                      type="button"
+                      className="btn-text btn-small"
+                      disabled={busy}
+                      onClick={() => toggleEditing(editKey)}
+                    >
                       {editing.has(editKey) ? t("done") : t("edit")}
                     </button>
                     <button
                       type="button"
-                      className="btn-danger-text"
+                      className="btn-remove btn-small"
                       disabled={busy}
                       onClick={() => removeGuest(guest.key)}
                     >
@@ -554,7 +567,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                 </div>
                 {editing.has(editKey) && (
                   <div className="diner-edit">
-                    <AddRule onAdd={(write, entry) => addGuestRule(guest.key, write, entry)} />
+                    <AddRule primary={false} onAdd={(write, entry) => addGuestRule(guest.key, write, entry)} />
                   </div>
                 )}
               </li>
@@ -588,11 +601,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
           </div>
         </div>
       )}
-      {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(error)}
-        </p>
-      )}
+      {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
       <div className="diner-footer">
         <button type="button" className="btn-text" disabled={busy || roomForGuests < 1} onClick={() => addGuests(1)}>
           <span aria-hidden="true">+ </span>

@@ -27,10 +27,12 @@ function targetsFor(ruleType: RuleType): Target[] {
 type AddRuleProps = {
   /** Saves the rule; a thrown error is shown under the form. `entry` is the chosen ingredient. */
   onAdd: (rule: RuleWrite, entry: IngredientEntry | null) => Promise<void>;
+  /** False where the area already has its one primary button (the diner card's confirm). */
+  primary?: boolean;
 };
 
 /** The form that adds one dietary rule (people page and diner card). */
-export function AddRule({ onAdd }: AddRuleProps) {
+export function AddRule({ onAdd, primary = true }: AddRuleProps) {
   const t = useTranslations("people");
   const tRule = useTranslations("ruleType");
   const tAllergen = useTranslations("allergen");
@@ -126,7 +128,7 @@ export function AddRule({ onAdd }: AddRuleProps) {
           <input value={text} onChange={(event) => setText(event.target.value)} />
         </label>
       )}
-      <button type="button" className="btn-primary" onClick={add}>
+      <button type="button" className={primary ? "btn-primary" : undefined} onClick={add}>
         {t("addRule")}
       </button>
       {error !== null && (
