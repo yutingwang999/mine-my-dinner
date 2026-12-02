@@ -13,10 +13,16 @@
   flex-direction: column;
 }
 
+/* Every person (the user, friends, guests) is one row of the same columns: checkbox, name,
+   rules, actions on the right, so every rule starts at the same line. The editing area opens
+   on the next row, from the name column to the end. */
 .diner {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
+  --diner-line-height: 2rem;
+  display: grid;
+  grid-template-columns: 1rem 8rem minmax(0, 1fr) auto;
+  column-gap: var(--sp-3);
+  row-gap: var(--sp-1);
+  align-items: start;
   padding: var(--sp-1) var(--sp-2);
   border-radius: var(--radius-control);
 }
@@ -25,37 +31,73 @@
   background: color-mix(in srgb, var(--border) 35%, transparent);
 }
 
+/* The line and the name label only group the cells for the markup; the cells are the grid's. */
+.diner-line,
+.diner-who {
+  display: contents;
+}
+
 /* The diner card is as wide as the chat column, like the plan card. */
 .chat-assistant.chat-wide {
   width: 100%;
   max-width: 100%;
 }
 
-/* Every part of a person's first line (name, rules, actions) is centred in one line height,
-   so an input (a guest's name), plain text and text buttons sit on the same line. */
-.diner-line {
-  --diner-line-height: 1.9rem;
+/* The checkbox, or a guest's empty stand-in, centred on the first line (1rem in 2rem). */
+.diner-who > input[type="checkbox"],
+.diner-spacer {
+  grid-column: 1;
+  width: 1rem;
+  height: 1rem;
+  margin: var(--sp-2) 0 0;
+}
+
+.diner-spacer {
+  display: inline-block;
+}
+
+/* Every first-line cell is centred in one line height, so the name, the rules and the text
+   buttons sit on the same line. */
+.diner-who > strong {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--diner-line-height);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+/* A guest's name is a visibly bordered input filling the name column. `:not(...)` repeats
+   the base input rule's selectors so this rule outranks it. */
+.diner-who > input.diner-guest-name:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  grid-column: 2;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height-small);
+  min-height: 0;
+  margin: var(--sp-1) 0 0;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  box-sizing: border-box;
+}
+
+.diner-who > input.diner-guest-name::placeholder {
+  color: var(--muted);
+}
+
+/* The rules column wraps; its first-line items carry the line height themselves; the list is
+   `display: contents`, so its items count. The diet-word hint is a full-width line. */
+.diner-info {
+  grid-column: 3;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--sp-1) var(--sp-3);
-}
-
-.diner-line > .diner-who,
-.diner-line > .btn-text {
-  min-height: var(--diner-line-height);
-}
-
-.diner-line > .diner-ends {
-  min-height: var(--diner-line-height);
   align-items: center;
+  gap: var(--sp-1) var(--sp-4);
 }
 
-/* The rules column wraps (rules, then "save to friend profiles"), so its first-line items
-   carry the line height themselves; the list is `display: contents`, so its items count.
-   The diet-word hint is a full-width notice, not a first-line item. */
-.diner-line > .diner-info > :not(.diner-save):not(ul):not(.diner-diet),
-.diner-line > .diner-info > ul > li {
+.diner-info > :not(ul):not(.diner-diet),
+.diner-info > ul > li {
   min-height: var(--diner-line-height);
   display: inline-flex;
   align-items: center;
@@ -65,84 +107,6 @@
 .diner-info > .hint {
   margin: 0;
   font-size: inherit;
-}
-
-.diner-who {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 7rem;
-  cursor: pointer;
-}
-
-/* The guest row's stand-in for the friend rows' checkbox, so the columns line up. */
-.diner-who input[type="checkbox"],
-.diner-spacer {
-  flex: none;
-  width: 1rem;
-  height: 1rem;
-  margin: 0;
-}
-
-.diner-spacer {
-  display: inline-block;
-}
-
-/* A guest's name column is exactly the friend rows' minimum, so the rules line up; the
-   input's default width (about 20 characters) would otherwise stretch it. */
-.diner-who:has(> input.diner-guest-name) {
-  width: 7rem;
-}
-
-/* A guest's name reads like the bold name text; a border appears on hover and focus.
-   `:not(...)` repeats the base input rule's selectors so this rule outranks it. */
-.diner-who input.diner-guest-name:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
-  flex: 1;
-  min-width: 0;
-  width: 0;
-  height: auto;
-  min-height: 0;
-  /* No side padding or border width, so the text starts where the friends' names start;
-     the hover and focus frame is drawn outside the box. */
-  padding: 0;
-  font: inherit;
-  font-weight: 700;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-control);
-  cursor: text;
-}
-
-.diner-who input.diner-guest-name::placeholder {
-  font-weight: 400;
-  color: var(--muted);
-}
-
-.diner-who input.diner-guest-name:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover,
-.diner-who input.diner-guest-name:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--card), 0 0 0 4px var(--control-border);
-}
-
-/* "Save to friend profiles" is a small grey hint on its own line under the rules. */
-.diner-info .diner-save {
-  flex-basis: 100%;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
-
-/* The rules sit after the name on the same line and wrap under the rules column. */
-.diner-info {
-  flex: 1 1 10rem;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-4);
 }
 
 .diner-info ul {
@@ -162,27 +126,38 @@
   font-size: var(--fs-md);
 }
 
+/* The actions, on the right of the first line. */
+.diner-line > .btn-text,
 .diner-ends {
-  margin-left: auto;
+  grid-column: 4;
+  justify-self: end;
+  min-height: var(--diner-line-height);
+}
+
+.diner-ends {
   display: flex;
+  align-items: center;
   gap: var(--sp-1);
 }
 
-.diner-line > .btn-text {
-  margin-left: auto;
-}
-
-/* The rule editor opens under the rules column (its width leaves the checkbox, the name
-   column and the gaps beside it), with smaller text and muted labels; its "add" button is
-   secondary, as the card's one primary button is confirm. */
-.diner-edit {
-  align-self: flex-end;
-  width: calc(100% - (1rem + var(--sp-2) + 7rem + var(--sp-3)));
+/* The editing area opens under its row: a thin accent bar from the name column to the end
+   ties it to the person. Top to bottom: the hint (or a guest's "save to friend profiles"),
+   the rule fields row, the editor's inline notice. Smaller text and muted labels; its "add"
+   button is secondary, as the card's one primary button is confirm. */
+.diner > .diner-edit {
+  grid-column: 2 / -1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  padding: var(--sp-1) 0;
+  margin: 0 0 var(--sp-2);
+  padding: var(--sp-2) 0 var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--accent);
   font-size: var(--fs-sm);
+}
+
+.diner-edit > .hint {
+  margin: 0;
 }
 
 .diner-edit .mini-field {
@@ -196,9 +171,30 @@
   color: var(--foreground);
 }
 
+/* A guest's "save to friend profiles" and, while no name is typed, why it is off. */
+.diner-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  color: var(--muted);
+}
+
+.diner-save > label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.diner-save > .hint {
+  margin: 0;
+}
+
+/* On a phone the name column narrows; the rows keep their columns. */
 @media (max-width: 40rem) {
-  .diner-edit {
-    width: 100%;
+  .diner {
+    grid-template-columns: 1rem minmax(0, 6rem) minmax(0, 1fr) auto;
+    column-gap: var(--sp-2);
   }
 }
 

@@ -113,19 +113,10 @@ button.rule-chip-remove:hover:not(:disabled) {
   grid-column: 2 / -1;
 }
 
-/* A person's notes (food-like nickname, a refused rule) are one small warning line under
-   the rules, not a boxed notice that outweighs the row. */
-.person .notice.person-note {
+/* A person's notes (food-like nickname, a refused rule) are inline <Notice> lines under the
+   rules, not boxed notices that outweigh the row. */
+.person .person-note {
   margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 0.85rem;
-  color: var(--warning-text);
-}
-
-.person .notice.person-note::before {
-  content: "⚠ ";
 }
 
 .person-edit.diner-edit {
@@ -177,16 +168,50 @@ button.rule-chip-remove:hover:not(:disabled) {
   }
 }
 
-/* The rule editor's dictionary search: a labelled field of fixed width, so the type, target,
-   search and "add" controls fit on one row of the diner card and the People page. */
-.rule-ingredient {
+/* The rule editor (diner card and People page): the fields row, then the editor's inline
+   notice under it. */
+.rule-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+/* The fields have fixed widths, the third (allergen, ingredient search or text) the same for
+   every target kind, so "Add rule" at the end of the row never moves when the kind changes.
+   On a narrow screen the row wraps as a whole; no field is wider than the screen. */
+.rule-type {
+  width: 9rem;
+  max-width: 100%;
+}
+
+.rule-target {
+  width: 13rem;
+  max-width: 100%;
+}
+
+.rule-value {
   width: 12rem;
   max-width: 100%;
 }
 
+.rule-type select,
+.rule-target select,
+.rule-value select,
+.rule-value input:not([type="checkbox"]),
 .rule-ingredient .search-bar input {
   width: 100%;
   box-sizing: border-box;
+}
+
+/* A chosen ingredient fills the third field's place: its name and a × to choose again. */
+.rule-chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--control-height);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Its results open as a dropdown under the box instead of growing the field, so the other

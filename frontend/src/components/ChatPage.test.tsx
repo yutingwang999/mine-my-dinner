@@ -9,7 +9,15 @@ import { ChatPage } from "@/components/ChatPage";
 import { type NextAction, THREAD_KEY } from "@/lib/chat";
 import { plan } from "@/test/chatFixtures";
 import { exampleList } from "@/test/shoppingFixtures";
-import { type Call, callsTo, mockFetch, renderWithProviders, reply } from "@/test/helpers";
+import {
+  backendCrash,
+  type Call,
+  callsTo,
+  mockFetch,
+  proxyFailure,
+  renderWithProviders,
+  reply,
+} from "@/test/helpers";
 
 // The app Link needs the Next router; a plain anchor is enough for these tests.
 vi.mock("@/i18n/navigation", () => ({
@@ -817,7 +825,126 @@ describe("ChatPage", () => {
     expect(await screen.findByText("Third plan.")).toBeInTheDocument();
     expect(reads).toBe(2);
     expect(callsTo(calls, "POST", "/api/chat/threads/t5/plan/remove")[0].body).toMatchObject({ reply_id: "a2" });
-    expect(await screen.findByText(en.errors.stale_card)).toBeInTheDocument();
+    // Told once, in the card that was edited, not also on the page.
+    const notice = await screen.findByText(en.errors.stale_card);
+    expect(screen.getAllByText(en.errors.stale_card)).toHaveLength(1);
+    expect(notice.closest("li")).toHaveTextContent("Second plan.");
+    expect(notice.closest(".plan-card")).not.toBeNull();
+  });
+
+  it("a search refused as a stale card is told once, in the card, after a newer card arrives", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t5");
+    let reads = 0;
+    const newer = [
+      ...twoPlans.items,
+      { type: "user", text: "again" },
+      { type: "assistant", id: "a3", text: "Third plan.", plan: plan() },
+    ];
+    setup({
+      "GET /api/chat/threads/t5": () => {
+        reads += 1;
+        return { ...twoPlans, items: reads === 1 ? twoPlans.items : newer, editable: true };
+      },
+      "POST /api/chat/threads/t5/plan/search": () => reply(409, { code: "stale_card", suggest_paste: false }),
+    });
+    await screen.findByText("Second plan.");
+    await userEvent.click(screen.getByRole("button", { name: "+ Add a dish" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search by dish name or ingredient" }), "蛋");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Third plan.")).toBeInTheDocument();
+    const notice = await screen.findByText(en.errors.stale_card);
+    expect(screen.getAllByText(en.errors.stale_card)).toHaveLength(1);
+    expect(notice.closest("li")).toHaveTextContent("Second plan.");
+  });
+
+  it("a stream that closes without its done event says the connection was interrupted, once", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(frame("progress", { step: "parse" }), frame("message", { role: "assistant", text: "Half a reply." })),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.stream_interrupted)).toBeInTheDocument();
+    expect(screen.getAllByText(en.errors.stream_interrupted)).toHaveLength(1);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByText("Half a reply.")).toBeInTheDocument();
+    // The run ended as failed: its progress line is gone.
+    await waitFor(() => expect(screen.queryByText(en.chat.progress.parse)).toBeNull());
+    // As a failed run, and the thread is read again for what the backend kept.
+    await waitFor(() => expect(callsTo(calls, "GET", "/api/chat/threads/t1")).toHaveLength(1));
+  });
+
+  it("a stream whose body breaks off while it is read says the connection was interrupted", async () => {
+    const encoder = new TextEncoder();
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode(frame("progress", { step: "parse" })));
+              controller.error(new TypeError("network error"));
+            },
+          }),
+        ),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.stream_interrupted)).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("a stream the proxy ends with its error text after the 200 says the connection was interrupted", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(frame("progress", { step: "parse" }), "Internal Server Error"),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.stream_interrupted)).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("a stream cut after an error event shows only that error", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () => stream(frame("error", { code: "models_unavailable" })),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.models_unavailable)).toBeInTheDocument();
+    expect(screen.queryByText(en.errors.stream_interrupted)).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("a stream that ends with done shows no error", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(frame("message", { role: "assistant", text: "All done." }), DONE),
+    });
+    await send("dinner");
+    expect(await screen.findByText("All done.")).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(calls, "GET", "/api/conversations").length).toBeGreaterThan(2));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a resumed stream that closes without done says the connection was interrupted", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () => stream(frame("interrupt", { kind: "request_style" }), DONE),
+      "POST /api/chat/threads/t1/resume": () => stream(frame("progress", { step: "parse" })),
+    });
+    await send("dinner");
+    await userEvent.click(await screen.findByRole("button", { name: "Ask me first" }));
+    expect(await screen.findByText(en.errors.stream_interrupted)).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("a message the proxy could not pass on says the connection failed", async () => {
+    setup({ "POST /api/chat/threads/t1/messages": () => proxyFailure() });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.network)).toBeInTheDocument();
+    expect(screen.queryByText(en.errors.unknown)).toBeNull();
+  });
+
+  it("a message the backend failed on keeps the generic error", async () => {
+    setup({ "POST /api/chat/threads/t1/messages": () => backendCrash() });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.unknown)).toBeInTheDocument();
+    expect(screen.queryByText(en.errors.network)).toBeNull();
   });
 
   it("a busy stream error is shown", async () => {
@@ -988,6 +1115,27 @@ describe("ChatPage saving", () => {
     expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { name: "Shopping list" })).toHaveLength(1);
   });
+
+  it.each(["thread_busy", "stale_card"] as const)(
+    "a save refused as %s is told once, in the card",
+    async (code) => {
+      let reads = 0;
+      setupThread({
+        [`GET ${THREAD}`]: () => {
+          reads += 1;
+          return unsaved;
+        },
+        [`POST ${THREAD}/plan/save`]: () => reply(409, { code, suggest_paste: false }),
+      });
+      await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
+      const notice = await screen.findByText(en.errors[code]);
+      // The thread is read again after the refusal; the notice stays in the card.
+      await waitFor(() => expect(reads).toBe(2));
+      expect(screen.getAllByText(en.errors[code])).toHaveLength(1);
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(notice.closest(".plan-card")).not.toBeNull();
+    },
+  );
 
   it("replaces the card with the marked one when a conflict blocks the save", async () => {
     const marked = plan({

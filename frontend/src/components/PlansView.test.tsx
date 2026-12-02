@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import en from "../../messages/en.json";
 import { PlansView } from "@/components/PlansView";
 import type { SavedPlan } from "@/lib/history";
 import { shoppingText } from "@/lib/shopping";
 import { exampleList, translator } from "@/test/shoppingFixtures";
-import { type Call, callsTo, mockFetch, renderWithProviders } from "@/test/helpers";
+import { type Call, callsTo, mockFetch, renderWithProviders, reply } from "@/test/helpers";
 
 // The app Link adds the locale prefix itself; here it renders a plain anchor with the same props.
 vi.mock("@/i18n/navigation", () => ({
@@ -161,6 +162,40 @@ describe("PlansView", () => {
     expect(callsTo(calls, "DELETE", "/api/saved-plans/7")).toHaveLength(1);
     await screen.findByText("Saved plans and lists will show here.");
     expect(screen.queryByText(DISHES_LINE, { selector: "p" })).not.toBeInTheDocument();
+  });
+
+  it("a delete refused because the conversation exists again says so and reads the plans again", async () => {
+    let reads = 0;
+    setup([], {
+      "GET /api/saved-plans": () => {
+        reads += 1;
+        return [plan({ conversation_exists: reads === 1 ? false : true })];
+      },
+      "DELETE /api/saved-plans/7": () => reply(409, { code: "conversation_exists", suggest_paste: false }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Delete plan" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent(en.errors.conversation_exists);
+    expect(notice).not.toHaveTextContent(en.errors.unknown);
+    expect(await screen.findByRole("button", { name: "Back to the conversation →" })).toBeInTheDocument();
+    expect(reads).toBe(2);
+  });
+
+  it("a delete of a plan that is already gone reads the plans again without a notice", async () => {
+    let reads = 0;
+    setup([], {
+      "GET /api/saved-plans": () => {
+        reads += 1;
+        return reads === 1 ? [plan({ conversation_exists: false })] : [];
+      },
+      "DELETE /api/saved-plans/7": () => reply(404, { code: "not_found", suggest_paste: false }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Delete plan" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Saved plans and lists will show here.")).toBeInTheDocument();
+    expect(reads).toBe(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("cancelling the delete keeps the card", async () => {

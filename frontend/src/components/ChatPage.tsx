@@ -49,6 +49,8 @@ type Seen = {
   failed: boolean;
   /** The stream was turned away as `thread_busy`: the thread is unchanged. */
   busy: boolean;
+  /** The stream's closing `done` event arrived (it also follows an error event). */
+  done: boolean;
   /** The assistant item this run appended last; a `plan` event attaches to it. */
   assistant: ThreadItem | null;
 };
@@ -249,7 +251,19 @@ export function ChatPage() {
     start: (threadId: string) => Promise<Response>,
     answered: ThreadItem | null = null,
   ): Promise<boolean> {
-    const seen: Seen = { plan: false, saved: false, pending: false, failed: false, busy: false, assistant: null };
+    const seen: Seen = {
+      plan: false,
+      saved: false,
+      pending: false,
+      failed: false,
+      busy: false,
+      done: false,
+      assistant: null,
+    };
+    // True once the response arrived and its events are being read.
+    let reading = false;
+    // The stream broke off before its `done` event.
+    let interrupted = false;
     const previous = { pending };
     runCount.current += 1;
     setBusy(true);
@@ -267,10 +281,24 @@ export function ChatPage() {
       const response = await start(runThread);
       // The conversation row exists once its first message is posted.
       refreshConversations();
-      for await (const event of readEvents(response)) handle(event, seen, runThread);
+      reading = true;
+      for await (const event of readEvents(response)) {
+        if (event.event === "done") seen.done = true;
+        handle(event, seen, runThread);
+      }
+      // The backend always ends a stream with `done`, also after an error event. A stream that
+      // stops without it was cut on the way (the proxy may close it after the 200, adding its
+      // "Internal Server Error" text): the run failed, told once, on the conversation it ran in.
+      if (!seen.done && !seen.failed) {
+        seen.failed = true;
+        interrupted = true;
+        if (threadRef.current === runThread) setError(new ApiError(0, "stream_interrupted"));
+      }
     } catch (caught) {
       seen.failed = true;
-      setError(caught);
+      // A body that breaks off while it is read is the same interruption.
+      interrupted = reading && !(caught instanceof ApiError);
+      setError(interrupted ? new ApiError(0, "stream_interrupted") : caught);
     } finally {
       // A failed run keeps what was on screen, so the next answer still resumes.
       if (seen.failed) {
@@ -280,9 +308,10 @@ export function ChatPage() {
         }
       }
       // A failed run leaves the thread mid-way, so the backend refuses edits until the next message.
-      // A message turned away as busy changed nothing: the thread is read again instead.
+      // A message turned away as busy changed nothing, and a cut stream left the screen short of
+      // what the backend kept: the thread is read again instead.
       setEditable(!seen.failed);
-      if (seen.busy) reloadThread();
+      if (seen.busy || interrupted) reloadThread();
       // A new plan may have started a new meal, which clears the saved plan of the meal; a typed
       // save saved the newest card, whose list then shows under it.
       else if (seen.plan || seen.saved) refreshSaved();
@@ -487,16 +516,16 @@ export function ChatPage() {
   }
 
   /**
-   * An edit was refused as busy or as a stale card: read the whole thread again, so the card
-   * shows whether it takes edits and a newer card replaces the one that was edited.
+   * An edit or a save was refused as busy or as a stale card: read the whole thread again, so
+   * the card shows whether it takes edits and a newer card replaces the one that was edited.
+   * The refusal itself is told once, in the card it belongs to, not on the page.
    */
-  function editRefused(code: string) {
-    // The card the error showed on is gone or no longer takes edits: say so on the page.
-    reloadThread(code === "stale_card" ? new ApiError(409, "stale_card") : null);
+  function editRefused() {
+    reloadThread();
   }
 
   /** Reads the thread again: its items, pending question and whether the newest card takes edits. */
-  function reloadThread(notice: ApiError | null = null) {
+  function reloadThread() {
     const id = threadRef.current;
     if (id === null) return;
     const started = { ...listRevs.current };
@@ -508,7 +537,6 @@ export function ChatPage() {
         setEditable(state.editable);
         setSavedPlanId(state.savedPlanId);
         takeLists(state.lists, started);
-        if (notice !== null) setError(notice);
       })
       .catch(() => {
         if (threadRef.current === id) setEditable(false);

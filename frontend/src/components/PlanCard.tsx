@@ -425,6 +425,11 @@ export function PlanCard({
     onRefused: onEditRefused,
     onEditing,
   });
+  // Once a newer card took over, "busy, try again" on this one can never be acted on or
+  // cleared by a next try: it goes. A stale-card refusal stays, saying why the card changed.
+  const busyRefusal = (error: unknown) => error instanceof ApiError && error.code === "thread_busy";
+  if (!actionable && busyRefusal(edit.error)) edit.clearError();
+  if (!actionable && busyRefusal(saveError)) setSaveError(null);
   // Edit controls show on the newest card of a thread that takes edits; busy disables them.
   const controls = editable && threadId !== null && replyId !== null && onEdited !== undefined;
   // A dish edit and a save of the card never overlap: each waits for the other.
@@ -492,19 +497,24 @@ export function PlanCard({
   const showNoDishes = plan.recipes.length === 0 && redBoxes.length === 0;
   // "+ Add a dish" is the last row of the dish list; with no dishes it follows the reasons,
   // so a reply without a plan explains first, then offers building one.
-  const addRow = controls ? (
-    <>
-      <AddDish
-        threadId={threadId as string}
-        replyId={replyId as string}
-        edit={edit}
-        disabled={busy || savingPlan}
-        planIds={plan.recipes.map((recipe) => recipe.id)}
-        buttonRef={addRef}
-      />
-      {edit.error !== null && <Notice kind="error">{errorText(edit.error)}</Notice>}
-    </>
-  ) : null;
+  // A refused edit stays told on its card after the thread is read again, also when the card
+  // no longer takes edits (a newer card arrived).
+  const addRow =
+    controls || edit.error !== null ? (
+      <>
+        {controls && (
+          <AddDish
+            threadId={threadId as string}
+            replyId={replyId as string}
+            edit={edit}
+            disabled={busy || savingPlan}
+            planIds={plan.recipes.map((recipe) => recipe.id)}
+            buttonRef={addRef}
+          />
+        )}
+        {edit.error !== null && <Notice kind="error">{errorText(edit.error)}</Notice>}
+      </>
+    ) : null;
   const hasDishes = plan.recipes.length > 0;
 
   // Saving: only the newest card with dishes offers it; the saved state shows on any card.
@@ -523,20 +533,21 @@ export function PlanCard({
         // The save found a new conflict: the card comes back with the dish marked red.
         onEdited?.(caught.body.plan as ChatPlan);
       } else if (caught instanceof ApiError && (caught.code === "thread_busy" || caught.code === "stale_card")) {
+        // The page reads the thread again; the refusal is told here, in this card only.
         onEditRefused?.(caught.code);
       }
-      // These two refusals are already told on the page; no second message here.
-      const told =
-        caught instanceof ApiError &&
-        (caught.code === "stale_card" || (caught.code === "unresolved_conflicts" && Boolean(caught.body.plan)));
+      // A conflict that came back with the card shows on its dish; no second message here.
+      const told = caught instanceof ApiError && caught.code === "unresolved_conflicts" && Boolean(caught.body.plan);
       if (!told) setSaveError(caught);
     } finally {
       setSavingPlan(false);
       onEditing?.(false);
     }
   }
+  // A refused save stays told on its card after the thread is read again, even once a newer
+  // card took over saving.
   const saveRow =
-    saved !== null || canSave ? (
+    saved !== null || canSave || saveError !== null ? (
       <div className="plan-save">
         {savedCurrent && <p className="hint">{tShopping("saved")}</p>}
         {!savedCurrent && savedEarlier && <p className="hint">{tShopping("savedEarlier")}</p>}

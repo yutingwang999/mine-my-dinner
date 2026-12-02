@@ -68,7 +68,7 @@
     "invalid_parent": "The parent entry is not valid.",
     "unknown_ingredient": "An ingredient link is not valid. Link it again.",
     "unknown_cookware": "A cookware link is not valid. Link it again.",
-    "network": "The server could not be reached.",
+    "network": "The connection failed. Please try again.",
     "unknown": "Something went wrong.",
     "in_inventory": "This ingredient is in your inventory. Remove it from inventory first, then change how it is recorded.",
     "has_children": "Other entries list this one as their parent, so it cannot be deleted.",
@@ -94,7 +94,9 @@
     "no_plan": "There is no plan to edit in this conversation yet.",
     "not_edited": "The plan has not been edited, so there is nothing to restore.",
     "already_in_plan": "This dish is already in the plan.",
-    "not_in_plan": "This dish is no longer in the plan."
+    "not_in_plan": "This dish is no longer in the plan.",
+    "conversation_exists": "This conversation has new messages again, so the plan can't be deleted.",
+    "stream_interrupted": "The connection was interrupted. Please try again."
   },
   "review": {
     "amountVague": "Unspecified amount",
@@ -607,6 +609,8 @@
       "guests": "Other people in the conversation",
       "guestName": "Name",
       "saveFriend": "Save to friend profiles (ask them first)",
+      "saveFriendNeedsName": "Enter a name first",
+      "guestNamePlaceholder": "Name (optional)",
       "addGuest": "Add a person",
       "unmatched": "{count, plural, one {# person is} other {# people are}} not matched yet",
       "noLimits": "No dietary limits",

@@ -225,12 +225,18 @@ describe("DinerCard", () => {
     const { onConfirm } = setup(card({ guests: [] }));
     await userEvent.click(screen.getByRole("button", { name: "Add a person" }));
     const guest = screen.getByTestId("guest-row-0");
+    // Saving to the friend profiles is part of the guest's editing area.
+    expect(within(guest).queryByRole("checkbox", { name: /Save to friend profiles/ })).toBeNull();
+    await userEvent.click(within(guest).getByRole("button", { name: "Edit" }));
     const save = within(guest).getByRole("checkbox", { name: /Save to friend profiles/ });
+    expect(save.closest(".diner-edit")).not.toBeNull();
     expect(save).toBeDisabled();
+    expect(within(guest).getByText("Enter a name first")).toBeInTheDocument();
     const name = within(guest).getByRole("textbox", { name: "Name" });
-    expect(name).toHaveAttribute("placeholder", "Name");
+    expect(name).toHaveAttribute("placeholder", "Name (optional)");
     await userEvent.type(name, "Mia");
     expect(save).toBeEnabled();
+    expect(within(guest).queryByText("Enter a name first")).toBeNull();
     await userEvent.click(save);
     const answer = await confirm(onConfirm);
     expect(answer.guests).toEqual([{ name: "Mia", rules: [], save: true }]);
@@ -262,7 +268,11 @@ describe("DinerCard", () => {
     const { calls } = setup(card());
     const row = screen.getByTestId("diner-row-3");
     await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
-    await userEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    const remove = within(row).getByRole("button", { name: "Remove Dietary restriction: beef" });
+    // A muted × that turns red on hover and focus (spec 6.2).
+    expect(remove).toHaveClass("btn-remove");
+    expect(remove).toHaveTextContent("×");
+    await userEvent.click(remove);
     expect(callsTo(calls, "DELETE", "/api/rules/30")).toHaveLength(1);
     expect(await within(row).findByText("No rules.")).toBeInTheDocument();
   });
@@ -597,6 +607,83 @@ describe("DinerCard", () => {
       guests: [{ key: "guest:1", name: "小李", proposed: [], diet_words: [] }],
       others_answer: null,
     });
+
+  it("a guest's refused diet word shows as a warning notice in the rule editor", async () => {
+    setup(settledCard());
+    const row = within(screen.getByTestId("guest-row-0"));
+    await userEvent.click(row.getByRole("button", { name: "Edit" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rule type" }), "dietary restriction");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Applies to" }), "text");
+    await userEvent.type(screen.getByRole("textbox", { name: "Description" }), "吃素");
+    await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent(/Rules by food category are not supported yet/);
+    // An inline warning line, as the People page tells the same refusal: no box, no visible word.
+    expect(notice).toHaveClass("notice", "notice-warning", "notice-inline");
+    expect(notice.querySelector(".notice-icon")).not.toBeNull();
+    expect(notice.querySelector(".notice-lead")).toBeNull();
+    expect(notice.closest(".diner-edit")).not.toBeNull();
+    // On the line right under the fields row, which ends with the "Add rule" button.
+    const fields = screen.getByRole("button", { name: "Add rule" }).parentElement as HTMLElement;
+    expect(fields).toHaveClass("line-fields");
+    expect(fields.nextElementSibling).toBe(notice);
+    // Changing a field clears it.
+    await userEvent.type(screen.getByRole("textbox", { name: "Description" }), "x");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("clears a rule refusal when the rule type or target kind changes", async () => {
+    setup(settledCard());
+    const row = within(screen.getByTestId("guest-row-0"));
+    await userEvent.click(row.getByRole("button", { name: "Edit" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rule type" }), "dietary restriction");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Applies to" }), "text");
+    await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Applies to" }), "ingredient");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rule type" }), "dislike");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("ends the fields row with Add rule, after a third field of one width, for every target kind", async () => {
+    setup(settledCard());
+    const row = within(screen.getByTestId("guest-row-0"));
+    await userEvent.click(row.getByRole("button", { name: "Edit" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rule type" }), "dietary restriction");
+    // The width classes (fixed widths in people.css) are the same whichever field is shown.
+    const WIDTHS = ["rule-type", "rule-target", "rule-value"];
+    const placement = () => {
+      const button = screen.getByRole("button", { name: "Add rule" });
+      const fields = screen.getByRole("combobox", { name: "Rule type" }).closest(".line-fields") as HTMLElement;
+      const parts = Array.from(fields.children);
+      return {
+        last: fields.lastElementChild === button,
+        count: parts.length,
+        widths: parts.slice(0, 3).map((part) => WIDTHS.find((name) => part.classList.contains(name))),
+      };
+    };
+    const expected = { last: true, count: 4, widths: WIDTHS };
+    for (const kind of ["allergen", "ingredient", "text"]) {
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Applies to" }), kind);
+      expect(placement()).toEqual(expected);
+    }
+  });
+
+  it("opens a person's editing area under the row: the hint, then the fields row ending with Add rule", async () => {
+    setup(card());
+    const row = screen.getByTestId("diner-row-3");
+    await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    const area = row.querySelector(":scope > .diner-edit") as HTMLElement;
+    expect(area).not.toBeNull();
+    const [hint, editor] = Array.from(area.children);
+    expect(hint).toHaveTextContent("Changes here update the profile right away.");
+    expect(editor.querySelector(".line-fields")?.lastElementChild).toBe(
+      within(area).getByRole("button", { name: "Add rule" }),
+    );
+  });
 
   it("a removed settled guest is not sent", async () => {
     const { onConfirm } = setup(settledCard());

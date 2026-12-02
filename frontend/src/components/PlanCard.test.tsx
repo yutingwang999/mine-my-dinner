@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import en from "../../messages/en.json";
 import zh from "../../messages/zh.json";
 
 import { PlanCard } from "@/components/PlanCard";
@@ -933,7 +934,7 @@ describe("PlanCard manual edits", () => {
     await waitFor(() => expect(onEditing).toHaveBeenLastCalledWith(false));
   });
 
-  it("drops an edit error once the card no longer has controls", async () => {
+  it("keeps an edit error once the card no longer has controls (the page does not repeat it)", async () => {
     mockFetch({ [`POST ${BASE}/remove`]: () => reply(409, { code: "thread_busy", suggest_paste: false }) });
     // The same card instance loses its controls (a newer reply, or the thread is no longer editable).
     function Lockable() {
@@ -951,7 +952,32 @@ describe("PlanCard manual edits", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove 牛肉汤" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "lock" }));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove 牛肉汤" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(/This conversation is busy/);
+  });
+
+  it.each([
+    ["thread_busy", false],
+    ["stale_card", true],
+  ] as const)("once a newer card arrives, a %s edit notice is kept: %s", async (code, kept) => {
+    mockFetch({ [`POST ${BASE}/remove`]: () => reply(409, { code, suggest_paste: false }) });
+    function Superseded() {
+      const [newest, setNewest] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setNewest(false)}>
+            newer card
+          </button>
+          <PlanCard plan={TWO} actionable={newest} editable={newest} threadId="t1" replyId="r1" onEdited={vi.fn()} />
+        </>
+      );
+    }
+    renderWithProviders(<Superseded />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove 牛肉汤" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "newer card" }));
+    if (kept) expect(screen.getByRole("alert")).toBeInTheDocument();
+    else expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("marks a dish with a new conflict in red with the reason, and keeps it or removes it with ×", async () => {
@@ -1461,13 +1487,55 @@ describe("PlanCard saving", () => {
     await waitFor(() => expect(onEdited).toHaveBeenCalledWith(marked));
   });
 
-  it("does not repeat a refusal the page already shows", async () => {
+  it("tells a stale card's refused save in the card and tells the page to read the thread again", async () => {
     const onRefused = vi.fn();
     mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "stale_card" }) });
     renderWithProviders(<PlanCard plan={plan()} {...props} onEditRefused={onRefused} />);
     await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
     await waitFor(() => expect(onRefused).toHaveBeenCalledWith("stale_card"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(en.errors.stale_card);
+  });
+
+  it("drops a busy save's notice once a newer card arrives", async () => {
+    mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "thread_busy" }) });
+    function Harness() {
+      const [newest, setNewest] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setNewest(false)}>
+            newer card
+          </button>
+          <PlanCard plan={plan()} {...props} actionable={newest} editable={newest} />
+        </>
+      );
+    }
+    renderWithProviders(<Harness />);
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(en.errors.thread_busy);
+    await userEvent.click(screen.getByRole("button", { name: "newer card" }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps a refused save's notice when the card no longer offers saving", async () => {
+    mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "stale_card" }) });
+    function Harness() {
+      const [newest, setNewest] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setNewest(false)}>
+            newer card
+          </button>
+          <PlanCard plan={plan()} {...props} actionable={newest} editable={newest} />
+        </>
+      );
+    }
+    renderWithProviders(<Harness />);
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    await screen.findByRole("alert");
+    // A newer card arrived: this one is no longer actionable.
+    await userEvent.click(screen.getByRole("button", { name: "newer card" }));
+    expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(en.errors.stale_card);
   });
 
   it("shows its own error when the refusal carries no card", async () => {

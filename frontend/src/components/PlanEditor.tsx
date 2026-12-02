@@ -142,8 +142,13 @@ export function usePlanEdit({
     saving,
     error,
     asking,
-    /** Tells the page the thread refused an edit as busy. */
-    refused: (code: string) => onRefused?.(code),
+    /**
+     * A search refused as busy or as a stale card: told as the card's edit error (which outlives
+     * the search row) and passed on to the page, which reads the thread again.
+     */
+    refused: (caught: ApiError) => fail(caught),
+    /** Drops the edit error (a busy refusal on a card that no longer takes edits). */
+    clearError: () => setError(null),
     remove: (recipeId: number) => run(() => removeDish(threadId, card, recipeId, locale)),
     add,
     keep,
@@ -331,9 +336,11 @@ export function AddDish({
       setResult({ ...(await searchPlan(threadId, replyId, q, locale)), query: q });
       setShowAll(false);
     } catch (caught) {
-      setError(caught);
       if (caught instanceof ApiError && (caught.code === "thread_busy" || caught.code === "stale_card")) {
-        edit.refused(caught.code);
+        // Told once, by the card, which keeps it after the thread is read again.
+        edit.refused(caught);
+      } else {
+        setError(caught);
       }
     } finally {
       setSearching(false);

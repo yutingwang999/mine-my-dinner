@@ -1,7 +1,7 @@
 import {
   type Allergen,
-  ApiError,
   type DishType,
+  fetchOrFail,
   type Rule,
   type RuleType,
   type RuleWrite,
@@ -302,18 +302,9 @@ export async function* readEvents(response: Response): AsyncGenerator<ChatEvent>
   }
 }
 
-async function call(path: string, init: RequestInit): Promise<Response> {
-  let response: Response;
-  try {
-    response = await fetch(path, init);
-  } catch {
-    throw new ApiError(0, "network");
-  }
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    throw new ApiError(response.status, typeof body.code === "string" ? body.code : "unknown", false, body);
-  }
-  return response;
+/** A failed response becomes an `ApiError` the same way as in `lib/api.ts`. */
+function call(path: string, init: RequestInit): Promise<Response> {
+  return fetchOrFail(path, init);
 }
 
 export function get(path: string): Promise<Response> {

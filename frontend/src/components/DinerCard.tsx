@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import { Notice } from "@/components/Notice";
-import { AddRule, RuleText, type ShownRule } from "@/components/RuleFields";
+import { AddRule, RuleText, type ShownRule, useRuleText } from "@/components/RuleFields";
 import { api, ApiError, entryName, type IngredientEntry, type Rule, type RuleWrite } from "@/lib/api";
 import type { DinerAnswer, DinersPending, ProposedRule, RuleChoice } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
@@ -139,6 +139,7 @@ function Choices({
 export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
   const t = useTranslations("chat.diners");
   const tCommon = useTranslations("common");
+  const ruleText = useRuleText(true);
   const errorText = useErrorText();
   const locale = useLocale();
   const [selected, setSelected] = useState<Set<number>>(
@@ -453,23 +454,27 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                     <p className="hint">{t("noRules")}</p>
                   ) : (
                     <ul className="diner-items">
-                      {saved.map((rule) => (
-                        <li key={rule.id}>
-                          <span>
-                            <RuleText rule={rule} wide />
-                          </span>
-                          {isEditing && (
-                            <button
-                              type="button"
-                              className="btn-remove btn-small"
-                              disabled={busy}
-                              onClick={() => removeRule(row.diner_id, rule.id)}
-                            >
-                              {tCommon("remove")}
-                            </button>
-                          )}
-                        </li>
-                      ))}
+                      {saved.map((rule) => {
+                        const text = ruleText(rule);
+                        return (
+                          <li key={rule.id}>
+                            <span>{text}</span>
+                            {isEditing && (
+                              // Removes at once: a muted ×, red on hover and focus (spec 6.2).
+                              <button
+                                type="button"
+                                className="btn-remove btn-small"
+                                aria-label={`${tCommon("remove")} ${text}`}
+                                title={`${tCommon("remove")} ${text}`}
+                                disabled={busy}
+                                onClick={() => removeRule(row.diner_id, rule.id)}
+                              >
+                                <span aria-hidden="true">×</span>
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                   <Choices
@@ -519,7 +524,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                       className="diner-guest-name"
                       aria-label={t("guestName")}
                       value={guest.name}
-                      placeholder={t("guestName")}
+                      placeholder={t("guestNamePlaceholder")}
                       maxLength={40}
                       disabled={busy}
                       onChange={(event) => updateGuest(guest.key, (old) => ({ ...old, name: event.target.value }))}
@@ -541,15 +546,6 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                       <span className="hint">{t("noRules")}</span>
                     )}
                     <DietHint words={guest.dietWords} />
-                    <label className="diner-save">
-                      <input
-                        type="checkbox"
-                        checked={guest.save && named}
-                        disabled={busy || !named}
-                        onChange={() => updateGuest(guest.key, (old) => ({ ...old, save: !old.save }))}
-                      />
-                      {t("saveFriend")}
-                    </label>
                   </div>
                   <div className="diner-ends">
                     <button
@@ -572,6 +568,19 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
                 </div>
                 {editing.has(editKey) && (
                   <div className="diner-edit">
+                    {/* Saving the guest as a friend needs a name; the line says so while none is typed. */}
+                    <div className="diner-save">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={guest.save && named}
+                          disabled={busy || !named}
+                          onChange={() => updateGuest(guest.key, (old) => ({ ...old, save: !old.save }))}
+                        />
+                        {t("saveFriend")}
+                      </label>
+                      {!named && <span className="hint">{t("saveFriendNeedsName")}</span>}
+                    </div>
                     <AddRule primary={false} onAdd={(write, entry) => addGuestRule(guest.key, write, entry)} />
                   </div>
                 )}

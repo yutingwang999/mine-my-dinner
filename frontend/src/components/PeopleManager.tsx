@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { ConfirmDelete } from "@/components/ConfirmDelete";
+import { Notice } from "@/components/Notice";
 import { PagedList } from "@/components/PagedList";
 import { AddRule, useRuleText } from "@/components/RuleFields";
 import { api, type Diner } from "@/lib/api";
@@ -127,22 +128,27 @@ function DinerCard({ diner, onChanged }: { diner: Diner; onChanged: () => void }
         )}
       </div>
       {diner.nickname_warning && !diner.is_self && (
-        <p className="notice notice-info person-note">{t("nicknameWarning")}</p>
+        <Notice kind="warning" inline role="status" className="person-note">
+          {t("nicknameWarning")}
+        </Notice>
       )}
       {adding && (
         <div className="diner-edit person-edit">
+          {/* A refused rule (a diet word, say) is told in the line under the person, with the
+              person's other rule notices, not in the editor's own box. */}
           <AddRule
             onAdd={async (rule) => {
               await api.createRule(diner.id, rule);
               rules.reload();
             }}
+            onError={setError}
           />
         </div>
       )}
       {error !== null && (
-        <p role="alert" className="notice notice-warning person-note">
+        <Notice kind="warning" inline role="alert" className="person-note">
           {errorText(error)}
-        </p>
+        </Notice>
       )}
     </li>
   );
@@ -188,11 +194,7 @@ export function PeopleManager() {
             {t("addFriend")}
           </button>
         </div>
-        {error !== null && (
-          <p role="alert" className="notice notice-warning">
-            {errorText(error)}
-          </p>
-        )}
+        {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
       </section>
     </div>
   );

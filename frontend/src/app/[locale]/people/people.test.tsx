@@ -277,6 +277,67 @@ describe("people warnings", () => {
     await waitFor(() => expect(callsTo(calls, "POST", "/api/diners/2/rules")).toHaveLength(1));
     expect(await friend.findAllByText(DIET_HINT)).toHaveLength(1);
     expect(within(screen.getByTestId("diner-1")).queryByText(DIET_HINT)).toBeNull();
+    // In the small warning line under the person, not in the rule editor's own box.
+    const line = friend.getByRole("alert");
+    expect(line).toHaveTextContent(DIET_HINT);
+    expect(line).toHaveClass("notice", "notice-warning", "notice-inline", "person-note");
+    expect(line.closest(".person-edit")).toBeNull();
+    // Changing a rule field clears the refusal.
+    await userEvent.type(friend.getByRole("textbox", { name: "Description" }), "x");
+    expect(friend.queryByRole("alert")).toBeNull();
+    // The editor's fields row ends with "Add rule", as on the diner card.
+    const fields = friend.getByRole("button", { name: "Add rule" }).parentElement as HTMLElement;
+    expect(fields).toHaveClass("line-fields");
+    expect(fields.lastElementChild).toBe(friend.getByRole("button", { name: "Add rule" }));
+  });
+
+  it("keeps a refused rule delete when the rule editor's fields change", async () => {
+    mockFetch({
+      "GET /api/diners": () => [me, { id: 2, display_name: "小李", is_self: false, nickname_warning: false }],
+      "GET /api/diners/1/rules": () => [],
+      "GET /api/diners/2/rules": () => [
+        { id: 5, diner_id: 2, rule_type: "allergy", allergen: "egg", ingredient_id: null, ingredient_name_zh: null, ingredient_name_en: null, text: null },
+      ],
+      "DELETE /api/rules/5": () => reply(404, { code: "not_found", suggest_paste: false }),
+    });
+    renderWithProviders(<PeopleManager />);
+    const friend = within(await screen.findByTestId("diner-2"));
+    await userEvent.click(await friend.findByRole("button", { name: "Remove Allergy: Egg" }));
+    expect(await friend.findByRole("alert")).toBeInTheDocument();
+    await userEvent.click(friend.getByRole("button", { name: "New rule" }));
+    await userEvent.selectOptions(friend.getByRole("combobox", { name: "Rule type" }), "dislike");
+    // Only the editor's own refusal clears on a field change.
+    expect(friend.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("shows a refused rule delete in the same line under the person", async () => {
+    mockFetch({
+      "GET /api/diners": () => [me, { id: 2, display_name: "小李", is_self: false, nickname_warning: false }],
+      "GET /api/diners/1/rules": () => [],
+      "GET /api/diners/2/rules": () => [
+        { id: 5, diner_id: 2, rule_type: "allergy", allergen: "egg", ingredient_id: null, ingredient_name_zh: null, ingredient_name_en: null, text: null },
+      ],
+      "DELETE /api/rules/5": () => reply(404, { code: "not_found", suggest_paste: false }),
+    });
+    renderWithProviders(<PeopleManager />);
+    const friend = within(await screen.findByTestId("diner-2"));
+    await userEvent.click(await friend.findByRole("button", { name: "Remove Allergy: Egg" }));
+    const line = await friend.findByRole("alert");
+    expect(line).toHaveTextContent("It no longer exists. Reload the page.");
+    expect(line).toHaveClass("notice-inline", "person-note");
+  });
+
+  it("shows the nickname warning as an inline status line", async () => {
+    mockFetch({
+      "GET /api/diners": () => [me, { id: 2, display_name: "鱼", is_self: false, nickname_warning: true }],
+      "GET /api/diners/1/rules": () => [],
+      "GET /api/diners/2/rules": () => [],
+    });
+    renderWithProviders(<PeopleManager />);
+    const friend = within(await screen.findByTestId("diner-2"));
+    const line = friend.getByRole("status");
+    expect(line).toHaveTextContent(NICKNAME_WARNING);
+    expect(line).toHaveClass("notice", "notice-inline", "person-note");
   });
 });
 

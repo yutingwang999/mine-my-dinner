@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { DictionarySearch } from "@/components/DictionarySearch";
+import { Notice } from "@/components/Notice";
 import {
   type Allergen,
   ALLERGENS,
@@ -27,12 +28,17 @@ function targetsFor(ruleType: RuleType): Target[] {
 type AddRuleProps = {
   /** Saves the rule; a thrown error is shown under the form. `entry` is the chosen ingredient. */
   onAdd: (rule: RuleWrite, entry: IngredientEntry | null) => Promise<void>;
+  /**
+   * Tells a refused rule somewhere else instead of under the form (the People page's line
+   * under the person); called with null when a new attempt starts.
+   */
+  onError?: (error: unknown) => void;
   /** False where the area already has its one primary button (the diner card's confirm). */
   primary?: boolean;
 };
 
 /** The form that adds one dietary rule (people page and diner card). */
-export function AddRule({ onAdd, primary = true }: AddRuleProps) {
+export function AddRule({ onAdd, onError, primary = true }: AddRuleProps) {
   const t = useTranslations("people");
   const tRule = useTranslations("ruleType");
   const tAllergen = useTranslations("allergen");
@@ -53,8 +59,22 @@ export function AddRule({ onAdd, primary = true }: AddRuleProps) {
     text: t("targetText"),
   };
 
+  // The form's own notice, unless the caller tells refusals elsewhere.
+  const report = onError ?? setError;
+  // Whether a refusal from this form is showing, so a field change clears only that one
+  // (the People page's line also tells the person's other refusals).
+  const [refused, setRefused] = useState(false);
+
+  /** A field changed: the refusal was about the rule as it was, so it goes. */
+  function edited() {
+    if (!refused) return;
+    setRefused(false);
+    report(null);
+  }
+
   async function add() {
-    setError(null);
+    setRefused(false);
+    report(null);
     try {
       await onAdd(
         {
@@ -68,73 +88,118 @@ export function AddRule({ onAdd, primary = true }: AddRuleProps) {
       setIngredient(null);
       setText("");
     } catch (caught) {
-      setError(caught);
+      setRefused(true);
+      report(caught);
     }
   }
 
   return (
-    <div className="line-fields">
-      <label className="mini-field">
-        {t("ruleType")}
-        <select value={ruleType} onChange={(event) => setRuleType(event.target.value as RuleType)}>
-          {RULE_TYPES.map((value) => (
-            <option key={value} value={value}>
-              {tRule(value)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="mini-field">
-        {t("target")}
-        <select value={current} onChange={(event) => setTarget(event.target.value as Target)}>
-          {targets.map((value) => (
-            <option key={value} value={value}>
-              {targetLabels[value]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {current === "allergen" && (
-        <label className="mini-field">
-          {t("allergen")}
-          <select value={allergen} onChange={(event) => setAllergen(event.target.value as Allergen)}>
-            {ALLERGENS.map((value) => (
+    <div className="rule-editor">
+      <div className="line-fields">
+        <label className="mini-field rule-type">
+          {t("ruleType")}
+          <select
+            value={ruleType}
+            onChange={(event) => {
+              setRuleType(event.target.value as RuleType);
+              edited();
+            }}
+          >
+            {RULE_TYPES.map((value) => (
               <option key={value} value={value}>
-                {tAllergen(value)}
+                {tRule(value)}
               </option>
             ))}
           </select>
         </label>
-      )}
-      {current === "ingredient" &&
-        (ingredient ? (
-          <span>
-            {entryName(ingredient, locale)}{" "}
-            <button type="button" onClick={() => setIngredient(null)}>
-              ×
-            </button>
-          </span>
-        ) : (
-          // Labelled like the other fields so the row's controls line up; no cancel button,
-          // since there is nothing chosen yet to cancel.
-          <div className="mini-field rule-ingredient">
-            {t("ingredientField")}
-            <DictionarySearch search={api.searchIngredients} onChoose={setIngredient} />
-          </div>
-        ))}
-      {current === "text" && (
-        <label className="mini-field">
-          {t("text")}
-          <input value={text} onChange={(event) => setText(event.target.value)} />
+        <label className="mini-field rule-target">
+          {t("target")}
+          <select
+            value={current}
+            onChange={(event) => {
+              setTarget(event.target.value as Target);
+              edited();
+            }}
+          >
+            {targets.map((value) => (
+              <option key={value} value={value}>
+                {targetLabels[value]}
+              </option>
+            ))}
+          </select>
         </label>
-      )}
-      <button type="button" className={primary ? "btn-primary" : undefined} onClick={add}>
-        {t("addRule")}
-      </button>
+        {current === "allergen" && (
+          <label className="mini-field rule-value">
+            {t("allergen")}
+            <select
+              value={allergen}
+              onChange={(event) => {
+                setAllergen(event.target.value as Allergen);
+                edited();
+              }}
+            >
+              {ALLERGENS.map((value) => (
+                <option key={value} value={value}>
+                  {tAllergen(value)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {current === "ingredient" &&
+          (ingredient ? (
+            <div className="mini-field rule-value">
+              {t("ingredientField")}
+              <span className="rule-chosen">
+                {entryName(ingredient, locale)}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIngredient(null);
+                    edited();
+                  }}
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          ) : (
+            // Labelled like the other fields so the row's controls line up; no cancel button,
+            // since there is nothing chosen yet to cancel.
+            <div className="mini-field rule-value rule-ingredient">
+              {t("ingredientField")}
+              <DictionarySearch
+                search={api.searchIngredients}
+                onChoose={(entry) => {
+                  setIngredient(entry);
+                  edited();
+                }}
+              />
+            </div>
+          ))}
+        {current === "text" && (
+          <label className="mini-field rule-value">
+            {t("text")}
+            <input
+              value={text}
+              onChange={(event) => {
+                setText(event.target.value);
+                edited();
+              }}
+            />
+          </label>
+        )}
+        {/* At the end of the row, after fields of fixed widths (the third one the same width
+            for every target kind), so it never moves when the target kind changes. */}
+        <button type="button" className={primary ? "btn-primary" : undefined} onClick={add}>
+          {t("addRule")}
+        </button>
+      </div>
       {error !== null && (
-        <p role="alert" className="notice notice-warning">
+        // An inline warning line, as the People page tells the same refusal under the person.
+        <Notice kind="warning" inline role="alert">
           {errorText(error)}
-        </p>
+        </Notice>
       )}
     </div>
   );

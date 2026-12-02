@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 
 import { Notice } from "@/components/Notice";
 import { Link } from "@/i18n/navigation";
+import { ApiError } from "@/lib/api";
 import type { Locale } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
 import { deleteSavedPlan, listSavedPlans, type SavedPlan, savedPlanList } from "@/lib/history";
@@ -289,8 +290,10 @@ export function PlansView({ onOpenConversation, reloadKey = 0, disabled = false 
       await deleteSavedPlan(target.plan_id);
       setPlans((current) => (current ?? []).filter((plan) => plan.plan_id !== target.plan_id));
     } catch (caught) {
-      setError(caught);
-      // The plan may have changed on the server (its conversation exists after all): read it again.
+      // Already gone (deleted in another tab): reading the plans again is all there is to say.
+      // Otherwise the plan may have changed on the server (its conversation exists after all,
+      // `conversation_exists`): say why and read it again.
+      if (!(caught instanceof ApiError && caught.status === 404)) setError(caught);
       load();
     } finally {
       setDeleting(null);

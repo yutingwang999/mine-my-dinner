@@ -68,7 +68,7 @@
     "invalid_parent": "上级词条无效。",
     "unknown_ingredient": "有食材的关联无效，请重新关联。",
     "unknown_cookware": "有厨具的关联无效，请重新关联。",
-    "network": "无法连接服务器。",
+    "network": "网络连接出了问题，请重试。",
     "unknown": "出错了。",
     "in_inventory": "这个食材在你的库存里。请先从库存移除，再修改记录方式。",
     "has_children": "有其他词条以它为上级，不能删除。",
@@ -94,7 +94,9 @@
     "no_plan": "这段对话里还没有可以修改的方案。",
     "not_edited": "方案没有被手动修改，不需要恢复。",
     "already_in_plan": "这道菜已在方案中。",
-    "not_in_plan": "这道菜已不在方案中。"
+    "not_in_plan": "这道菜已不在方案中。",
+    "conversation_exists": "这个对话又有了新内容，方案不能删除。",
+    "stream_interrupted": "连接中断了，请重试。"
   },
   "review": {
     "amountVague": "适量",
@@ -607,6 +609,8 @@
       "guests": "对话里提到的其他人",
       "guestName": "称呼",
       "saveFriend": "存到朋友档案（请先征得本人同意）",
+      "saveFriendNeedsName": "先填称呼",
+      "guestNamePlaceholder": "称呼（可不填）",
       "addGuest": "添加一位",
       "unmatched": "还有 {count} 位没对上",
       "noLimits": "没有忌口",
