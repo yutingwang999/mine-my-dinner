@@ -1,0 +1,1368 @@
+/* The chat page: sidebar, messages, composer, plan card, diner card, plans view, shopping list. */
+
+.card-list {
+  list-style: none;
+}
+
+/* The diner list: one line per person, no divider lines. */
+.diner-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.diner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.3rem 0.4rem;
+  border-radius: 6px;
+}
+
+.diner:hover {
+  background: color-mix(in srgb, var(--border) 35%, transparent);
+}
+
+/* The diner card is as wide as the chat column, like the plan card. */
+.chat-assistant.chat-wide {
+  width: 100%;
+  max-width: 100%;
+}
+
+/* Every part of a person's first line (name, rules, actions) is centred in one line height,
+   so an input (a guest's name), plain text and text buttons sit on the same line. */
+.diner-line {
+  --diner-line-height: 1.9rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.25rem 0.75rem;
+}
+
+.diner-line > .diner-who,
+.diner-line > .btn-text {
+  min-height: var(--diner-line-height);
+}
+
+.diner-line > .diner-ends {
+  min-height: var(--diner-line-height);
+  align-items: center;
+}
+
+/* The rules column wraps (rules, then "save to friend profiles"), so its first-line items
+   carry the line height themselves; the list is `display: contents`, so its items count.
+   The diet-word hint is a full-width notice, not a first-line item. */
+.diner-line > .diner-info > :not(.diner-save):not(ul):not(.diner-diet),
+.diner-line > .diner-info > ul > li {
+  min-height: var(--diner-line-height);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* "No rules." reads at the size of a rule, only muted, with no paragraph margin. */
+.diner-info > .hint {
+  margin: 0;
+  font-size: inherit;
+}
+
+.diner-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 7rem;
+  cursor: pointer;
+}
+
+/* The guest row's stand-in for the friend rows' checkbox, so the columns line up. */
+.diner-who input[type="checkbox"],
+.diner-spacer {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}
+
+.diner-spacer {
+  display: inline-block;
+}
+
+/* A guest's name column is exactly the friend rows' minimum, so the rules line up; the
+   input's default width (about 20 characters) would otherwise stretch it. */
+.diner-who:has(> input.diner-guest-name) {
+  width: 7rem;
+}
+
+/* A guest's name reads like the bold name text; a border appears on hover and focus.
+   `:not(...)` repeats the base input rule's selectors so this rule outranks it. */
+.diner-who input.diner-guest-name:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  height: auto;
+  min-height: 0;
+  /* No side padding or border width, so the text starts where the friends' names start;
+     the hover and focus frame is drawn outside the box. */
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  cursor: text;
+}
+
+.diner-who input.diner-guest-name::placeholder {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.diner-who input.diner-guest-name:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover,
+.diner-who input.diner-guest-name:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 4px var(--control-border);
+}
+
+/* "Save to friend profiles" is a small grey hint on its own line under the rules. */
+.diner-info .diner-save {
+  flex-basis: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* The rules sit after the name on the same line and wrap under the rules column. */
+.diner-info {
+  flex: 1 1 10rem;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 1rem;
+}
+
+.diner-info ul {
+  display: contents;
+  list-style: none;
+}
+
+.diner-items > li {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+}
+
+/* Ticked rules read at the same size as the saved rules on the friend rows. */
+.diner-info .mini-field.inline {
+  font-size: 1rem;
+}
+
+.diner-ends {
+  margin-left: auto;
+  display: flex;
+  gap: 0.25rem;
+}
+
+.diner-line > .btn-text {
+  margin-left: auto;
+}
+
+button.btn-text {
+  min-height: 0;
+  padding: 0.1rem 0.4rem;
+  border: none;
+  background: none;
+  color: var(--accent);
+}
+
+button.btn-small {
+  min-height: 0;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+/* The rule editor opens under the rules column, with compact controls (14 px text, 32 px
+   high, muted labels) and a secondary "add" button: the card's one primary button is confirm. */
+.diner-edit {
+  --control-height: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.25rem 0 0.25rem calc(1rem + 0.4rem + 7rem + 0.75rem);
+  font-size: 0.875rem;
+}
+
+.diner-edit .mini-field {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.diner-edit .mini-field input:not([type="checkbox"]),
+.diner-edit .mini-field select,
+.diner-edit button {
+  font-size: 0.875rem;
+  color: var(--foreground);
+}
+
+.diner-edit button.btn-primary {
+  background: var(--control);
+  border-color: var(--control-border);
+  color: var(--foreground);
+}
+
+.diner-edit button.btn-primary:hover:not(:disabled) {
+  background: var(--control);
+  border-color: var(--accent);
+}
+
+@media (max-width: 40rem) {
+  .diner-edit {
+    padding-left: 0;
+  }
+}
+
+/* "Who is eating?  [−] [N] [+] people in all": the editable total (spec 5.2). */
+.diner-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
+.diner-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* The total is one compact stepper: a single border around −, the number and +, all one
+   height. The `:not(...)` chain repeats the base input rule's selectors so this outranks it. */
+.stepper {
+  display: inline-flex;
+  align-items: stretch;
+  height: 1.9rem;
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  background: var(--control);
+  overflow: hidden;
+}
+
+.stepper button {
+  min-height: 0;
+  width: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.stepper button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--border) 45%, transparent);
+  color: var(--foreground);
+}
+
+.stepper input.stepper-value:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  width: 2.6rem;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-inline: 1px solid var(--control-border);
+  border-radius: 0;
+  background: transparent;
+  text-align: center;
+  font-weight: 600;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.stepper input.stepper-value::-webkit-outer-spin-button,
+.stepper input.stepper-value::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.stepper:focus-within {
+  border-color: var(--accent);
+}
+
+/* `overflow: hidden` clips an outer focus ring, so the focused part draws one inside. */
+.stepper button:focus-visible,
+.stepper input.stepper-value:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.diner-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+
+.diner-diet {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.875rem;
+}
+
+.diner-section {
+  font-size: 0.875rem;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+
+.diner-others {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+
+.diner-others button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Chat page: messages scroll, the composer stays at the bottom of the viewport. */
+/* The chat page never scrolls the document; .chat-scroll is its only scroller. */
+html:has(.chat),
+body:has(.chat) {
+  overflow: hidden;
+}
+
+body:has(.chat) {
+  height: 100dvh;
+}
+
+/* The page area is full width, so the scrollbar sits at the window edge. */
+.site-main:has(.chat) {
+  max-width: none;
+  padding-inline: 0;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0.75rem;
+}
+
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+/* The chat page: the conversation sidebar beside the main area (the chat or the plans view). */
+.chat-layout {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  width: 100%;
+}
+
+.chat-layout > .chat,
+.chat-layout > .chat-plans {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat[hidden] {
+  display: none;
+}
+
+.chat-plans {
+  overflow-y: auto;
+  padding: 1rem 1.5rem;
+}
+
+.plans-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.plan-saved-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.plan-saved-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.plan-saved-status > button.plan-remove {
+  min-height: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.plan-saved-status > button.plan-remove:hover:not(:disabled) {
+  color: var(--danger-legacy);
+}
+
+/* The card's first action starts at the text's left edge. */
+.plan-saved .actions > button.btn-text:first-child {
+  padding-left: 0;
+}
+
+.sidebar {
+  flex: none;
+  width: 16rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.sidebar-entry {
+  text-align: left;
+  border: none;
+  background: none;
+  width: 100%;
+}
+
+/* Every row of the sidebar starts at the same left edge. */
+.sidebar-entry,
+.sidebar-title,
+button.sidebar-keeping {
+  padding-inline: 0.5rem;
+}
+
+.sidebar-list > .hint {
+  margin: 0.5rem 0.5rem 0;
+}
+
+.sidebar-entry[aria-current="page"] {
+  background: color-mix(in srgb, var(--accent) 15%, var(--background));
+}
+
+.sidebar-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sidebar-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sidebar-group {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0.75rem 0.5rem 0.25rem;
+}
+
+.sidebar-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.sidebar-row input {
+  width: 100%;
+}
+
+.sidebar-title {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: none;
+  background: none;
+}
+
+.sidebar-title[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent) 15%, var(--background));
+  font-weight: 600;
+}
+
+.sidebar-more {
+  flex: none;
+  border: none;
+  background: none;
+  padding: 0 0.5rem;
+}
+
+.sidebar-menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.sidebar-keeping {
+  align-self: flex-start;
+}
+
+.sidebar-toggle,
+.sidebar-scrim {
+  display: none;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 0.4);
+}
+
+.modal {
+  width: 100%;
+  max-width: 32rem;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.modal ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+/* A text link in a dialog sits at the left edge of the text above it. */
+.modal > button.btn-text {
+  align-self: flex-start;
+  padding-inline: 0;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* Phone width: the sidebar folds into a button and opens over the page. */
+@media (max-width: 48rem) {
+  .chat-layout {
+    flex-direction: column;
+  }
+
+  .sidebar-toggle {
+    display: block;
+    align-self: flex-start;
+    margin: 0 0.5rem 0.25rem;
+  }
+
+  .sidebar {
+    display: none;
+  }
+
+  .sidebar.sidebar-open {
+    display: flex;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    width: min(18rem, 85vw);
+    background: var(--card);
+  }
+
+  .sidebar-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+    background: rgb(0 0 0 / 0.4);
+  }
+}
+
+/* Full-width scroll container; the conversation is centred inside its usable width.
+   The scrollbar gutter is reserved on both edges so the column stays centred. */
+.chat-scroll {
+  position: relative;
+  scrollbar-gutter: stable both-edges;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Same column as the composer area below: 48rem of content plus the side gutter. */
+.chat-thread,
+.chat-scroll > .hint {
+  width: 100%;
+  max-width: 51rem;
+  margin-inline: auto;
+  padding-inline: 1.5rem;
+}
+
+.chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.chat-log {
+  list-style: none;
+  display: contents;
+}
+
+.chat-message {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.5rem 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-message p {
+  white-space: pre-wrap;
+}
+
+.chat-user {
+  align-self: flex-end;
+  max-width: 80%;
+  background: var(--bubble-user);
+  border-color: transparent;
+}
+
+/* Assistant items are left bubbles as wide as the user's; notices keep their own look. */
+.chat-assistant {
+  align-self: flex-start;
+  max-width: 80%;
+  min-width: 0;
+}
+
+/* Assistant text sits on the page background; only the user's items are bubbles. */
+.chat-assistant:not(.notice) {
+  background: none;
+  border-color: transparent;
+  padding-inline: 0;
+}
+
+/* A speaker change leaves a wider gap (0.5rem flex gap + 1rem); the same speaker keeps 0.5rem.
+   The progress line, streaming text and error notice sit after the list, so the
+   second selector reaches them from a list that ends with a user item. */
+.chat-user + .chat-assistant,
+.chat-assistant + .chat-user,
+.chat-log:has(> .chat-user:last-child) ~ .chat-assistant {
+  margin-top: 1rem;
+}
+
+/* A plan card sits inside the bubble and follows its width. */
+.chat-assistant .card {
+  margin-bottom: 0;
+  max-width: 100%;
+}
+
+.chat-assistant p + .card {
+  margin-top: 0.5rem;
+}
+
+.chat-welcome {
+  margin: auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.5rem;
+}
+
+.chat-welcome h1 {
+  margin-bottom: 0;
+}
+
+.chat-examples {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+/* Two columns shared by the composer row and the tools row, so the buttons line up. */
+.chat-bottom {
+  width: 100%;
+  max-width: 51rem;
+  margin-inline: auto;
+  padding-inline: 1.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+  row-gap: 0.4rem;
+  padding-top: 0.25rem;
+}
+
+.chat-bottom > .hint {
+  grid-column: 1 / -1;
+}
+
+.composer,
+.chat-tools {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.composer {
+  align-items: end;
+}
+
+.composer-action {
+  min-width: 5.5rem;
+  height: 2.5rem;
+  white-space: nowrap;
+}
+
+/* The new-conversation button is the light one; Send keeps the filled submit style. */
+.composer-action[type="button"] {
+  background: transparent;
+}
+
+.composer textarea {
+  min-height: 2.5rem;
+  resize: none;
+  max-height: 8rem;
+  overflow-y: auto;
+  font: inherit;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: inherit;
+}
+
+.chat-tools {
+  align-items: center;
+}
+
+.style-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.switch {
+  min-height: 0;
+  position: relative;
+  width: 2.5rem;
+  height: 1.4rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--border);
+  cursor: pointer;
+}
+
+.switch[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch-knob {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: #fff;
+  transform: translateY(-50%);
+  transition: left 0.15s;
+}
+
+.switch[aria-checked="true"] .switch-knob {
+  left: calc(100% - 1.05rem - 2px);
+}
+
+.plan-dish {
+  padding: 0.25rem 0;
+}
+
+/* Manual edits (plan 3a): the heading row with "edited" and restore, the remove button. */
+.plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+}
+
+.plan-head > h2 {
+  margin: 0;
+}
+
+.plan-head > .btn-text {
+  margin-left: auto;
+}
+
+.dish-toggles button.plan-remove {
+  color: var(--danger-legacy);
+  font-size: 1rem;
+}
+
+/* A dish that gained a conflict since planning: red edge, the reason, keep or remove. */
+.plan-dish.plan-dish-conflict {
+  padding-left: 0.6rem;
+  border-left: 3px solid #dc2626;
+}
+
+.plan-dish-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+  color: var(--danger-legacy);
+  overflow-wrap: anywhere;
+}
+
+.plan-dish-reasons > .actions,
+.plan-dish-reasons > .plan-confirm {
+  color: var(--foreground);
+}
+
+.plan-edit-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+/* The search inside the card; every row wraps, so it fits a phone with no sideways scroll. */
+/* The last row of the dish list, in a dashed frame; opened, the same frame holds the search. */
+.plan-add {
+  border: 1px dashed var(--control-border);
+  border-radius: 8px;
+}
+
+.plan-add:has(> .plan-search) {
+  border-style: solid;
+  border-color: var(--border);
+}
+
+button.plan-add-open {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+}
+
+button.plan-add-open:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.plan-search {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+}
+
+button.plan-search-close {
+  padding: 0 0.6rem;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 1.1rem;
+}
+
+/* Warnings, servings notes and the left-out dishes: one light block, parts divided by a rule. */
+.plan-notes {
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--foreground) 4%, var(--card));
+}
+
+.plan-notes:empty {
+  display: none;
+}
+
+.plan-notes > * + * {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+.plan-notes > .left-out-box {
+  border-width: 1px 0 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.plan-notes > .left-out-box:first-child {
+  border-top: 0;
+}
+
+.plan-notes > * + .left-out-box {
+  padding-top: 0.6rem;
+}
+
+.plan-info > h3 {
+  margin-top: 0;
+}
+
+.plan-info > ul {
+  margin: 0.25rem 0 0 1.25rem;
+}
+
+.plan-search-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.plan-search-form > input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.plan-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-search-hit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.plan-search-hit:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.plan-search-main {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plan-search-conflict {
+  font-size: 0.875rem;
+  color: var(--danger-legacy);
+}
+
+.plan-search-add,
+.plan-search-in {
+  margin-left: auto;
+}
+
+/* The confirmation for a conflicting dish takes the row's full width. */
+.plan-confirm {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #dc2626;
+  border-radius: 6px;
+  background: #dc262614;
+  overflow-wrap: anywhere;
+}
+
+.plan-confirm > h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.plan-confirm > ul:not(.left-out-list) {
+  margin: 0 0 0 1.25rem;
+}
+
+/* Plan card footer: what was asked and assumed, then the allergen notice, under one line. */
+.plan-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.4rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+.plan-conditions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.plan-conditions:empty {
+  display: none;
+}
+
+/* Plan card text sizes (style C, user 2026-12-01): two sizes with one rule. Dish names and the
+   card's headings are 1rem bold; every other text on the card is 0.875rem. Weight and colour
+   (muted, danger) set the other levels apart. The icon-only buttons keep their own size. */
+.plan-card,
+.plan-card p,
+.plan-card li,
+.plan-card .hint,
+.plan-card button:not(.plan-search-close),
+.plan-card input,
+.plan-card select {
+  font-size: 0.875rem;
+}
+
+.plan-card h2,
+.plan-card h3,
+.plan-card .plan-dish strong,
+.plan-card .plan-search-hit strong {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* Plan card: dishes left out for unknown allergens, a neutral box with one row per name. */
+.left-out-box {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+
+.left-out-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.left-out-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+/* The text grows, so the button sits at the right edge, or drops under it when narrow. */
+.left-out-list li > span:first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.left-out-list li > .actions {
+  margin-left: auto;
+}
+
+.left-out-list .left-out-panel {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.left-out-list .left-out-panel:empty {
+  display: none;
+}
+
+.left-out-box > .actions,
+.plan-card .notice > .actions {
+  margin-top: 0.5rem;
+}
+
+.plan-card .allergen-notice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* Saving the plan and its shopping list (plan 3c). */
+.plan-save {
+  margin-top: 0.5rem;
+}
+
+/* Style B: one two-line row per line. All text here is one size; weight and colour set the levels apart. */
+.shopping-list,
+.shopping-list .hint,
+.shopping-list h3,
+.shopping-list h4,
+.shopping-list button,
+.shopping-list input,
+.shopping-list select {
+  font-size: 1rem;
+}
+
+.shopping-list {
+  margin-top: 0.75rem;
+}
+
+.shopping-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.shopping-head > h3 {
+  margin: 0;
+  font-weight: 600;
+}
+
+.shopping-head > [role="status"] {
+  white-space: nowrap;
+}
+
+.shopping-group {
+  margin-top: 0.75rem;
+}
+
+.shopping-group > h4 {
+  margin: 0 0 0.125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.shopping-group > ul,
+.shopping-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shopping-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.shopping-body {
+  min-width: 0;
+}
+
+.shopping-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+
+.shopping-name {
+  font-weight: 500;
+}
+
+.shopping-amount {
+  color: var(--accent);
+}
+
+.shopping-line .shopping-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 1.5rem;
+  margin: 0;
+  padding-left: 0;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The read button, the open input and the group select share one box, so opening or closing never moves the row.
+   The input rule repeats the global input selector's :not() terms to out-rank its height and padding. */
+.shopping-list .shopping-line .shopping-field,
+.shopping-list .shopping-line input.shopping-field:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.shopping-list .shopping-line .shopping-detail > button.btn-text,
+.shopping-list .shopping-line .shopping-detail > select {
+  box-sizing: border-box;
+  height: 1.5rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: calc(1.5rem - 2px);
+  text-align: left;
+}
+
+/* The text of a name starts where the group heading starts, in read mode and while editing. */
+.shopping-list .shopping-line .shopping-name.shopping-field {
+  margin-left: calc(-0.25rem - 1px);
+}
+
+.shopping-list .shopping-line .shopping-amount.shopping-field {
+  margin-left: -2px;
+}
+
+.shopping-list .shopping-line .shopping-field {
+  min-width: 3rem;
+}
+
+.shopping-list .shopping-line input.shopping-field:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  field-sizing: content;
+  border-color: var(--control-border);
+  background: var(--control);
+}
+
+.shopping-list .shopping-line .shopping-amount.shopping-field {
+  color: var(--accent);
+}
+
+.shopping-list .shopping-line button.shopping-field {
+  cursor: text;
+}
+
+/* A quiet hover instead of the global accent border. */
+.shopping-list .shopping-line button.shopping-field:hover:not(:disabled),
+.shopping-list .shopping-line .shopping-detail > button.btn-text:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.shopping-add-hint {
+  opacity: 0;
+  color: var(--muted);
+}
+
+.shopping-line:hover .shopping-add-hint,
+.shopping-field:focus-visible .shopping-add-hint {
+  opacity: 0.8;
+}
+
+@media (hover: none) {
+  .shopping-add-hint {
+    opacity: 0.55;
+  }
+}
+
+.shopping-list .shopping-line .shopping-detail > button.btn-text {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  text-decoration: none;
+  line-height: 1.5rem;
+}
+
+.shopping-list .shopping-line .shopping-detail > button.btn-text:hover:not(:disabled) {
+  background: none;
+  color: var(--foreground);
+}
+
+/* The flex row drops the space after the dot, so the gap is explicit: equal on both sides of it. */
+.shopping-list .shopping-line .shopping-detail > button.btn-text,
+.shopping-list .shopping-line .shopping-detail > select {
+  margin-left: 0.35em;
+}
+
+.shopping-list .shopping-line .shopping-detail > select {
+  margin-left: 0.35em;
+  border-color: var(--control-border);
+  background: var(--control);
+}
+
+/* The remove x: a small borderless icon, always visible, level with the first line. */
+.shopping-line > button.plan-remove {
+  min-height: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.shopping-line > button.plan-remove:hover:not(:disabled) {
+  color: var(--danger-legacy);
+}
+
+.shopping-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+}
+
+.shopping-actions > :only-child {
+  margin-left: auto;
+}
+
+.shopping-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.shopping-add > input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.shopping-list > textarea {
+  width: 100%;
+}
+
+.shopping-notes {
+  margin-top: 0.6rem;
+}

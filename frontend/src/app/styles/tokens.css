@@ -1,0 +1,73 @@
+/* Design tokens: colours (light and dark), type scale, spacing, radius and control heights.
+   The only file that may hold colour literals. */
+
+:root {
+  /* Type scale: counts and badges; hints and secondary text; body; card titles; page titles. */
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.5rem;
+
+  /* Spacing for padding, gaps and margins. */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.5rem;
+
+  --radius-control: 6px;
+  --radius-notice: 8px;
+  --radius-card: 10px;
+
+  /* One height for inputs, selects, and buttons; compact toggles are 1.75rem. */
+  --control-height: 2.25rem;
+  --control-height-small: 1.75rem;
+
+  --background: #f7f7f5;
+  --foreground: #1f1f1f;
+  --card: #ffffff;
+  --border: #d9d9d4;
+  /* Borders of inputs and buttons; stronger than --border in dark mode. */
+  --control-border: var(--border);
+  --muted: #6b6b66;
+  --accent: #2f6f4f;
+  --accent-text: #ffffff;
+  --control: #ffffff;
+
+  /* Notice colours: the left bar, the icon and the leading word. */
+  --info: #2563eb;
+  --warning: #b45309;
+  --danger: #b42323;
+  --success: #2f6f4f;
+  /* Text on a solid danger button. */
+  --danger-text: #ffffff;
+
+  /* Text for an unmatched or cautionary state. */
+  --warning-text: #b45309;
+  /* The red of the rules not yet moved onto the tokens; each area switches to --danger. */
+  --danger-legacy: color-mix(in srgb, #d64545 75%, var(--foreground));
+  /* Chat bubbles: soft green for the user; assistant text has no bubble. */
+  --bubble-user: color-mix(in srgb, var(--accent) 15%, var(--background));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #121212;
+    --foreground: #ececec;
+    --card: #1c1c1c;
+    --border: #3a3a3a;
+    --control-border: #5f5f5f;
+    --muted: #a3a3a3;
+    --accent: #5fae86;
+    --accent-text: #0f1a14;
+    --control: #242424;
+    --info: #7aa7f7;
+    --warning: #f5b547;
+    --danger: #f17b7b;
+    --success: #6cc497;
+    --danger-text: #121212;
+    --warning-text: #f59e0b;
+    --bubble-user: color-mix(in srgb, var(--accent) 25%, var(--background));
+  }
+}

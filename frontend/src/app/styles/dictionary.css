@@ -1,0 +1,87 @@
+/* The dictionary browser, list filters and the form inside resolve panels. */
+
+/* Dictionary browser: one entry per row, details in a muted line below the name. */
+.dictionary-browser h2 {
+  margin-top: 1.5rem;
+}
+
+.browse-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+.browse-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.browse-list li {
+  padding: 0.375rem 0;
+  border-bottom: 1px solid #8883;
+}
+
+.browse-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.browse-filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* A form inside the dish panel frame: fields stacked, label left and input right, actions at the bottom right. */
+.form-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.row-list > li > .form-panel {
+  flex-basis: 100%;
+}
+
+.panel-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.panel-row input,
+.panel-row select {
+  width: 100%;
+  min-width: 0;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.form-panel > .hint,
+.form-panel > p {
+  margin: 0;
+}
+
+.form-panel .hint {
+  font-size: 0.85rem;
+}
+
+@media (max-width: 30rem) {
+  .panel-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+}

@@ -1,0 +1,212 @@
+/* The people page and the rule editor shared with the diner card. */
+
+/* The people page: one line per person in three columns, name | rules | actions. The rows
+   share the list's columns (subgrid), so the action slots line up on every row. */
+.people-list {
+  list-style: none;
+  display: grid;
+  grid-template-columns: fit-content(12rem) minmax(0, 1fr) repeat(3, max-content);
+}
+
+.person {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: start;
+  column-gap: 0.75rem;
+  row-gap: 0.4rem;
+  padding: 0.45rem 0.4rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.person:last-child {
+  border-bottom: none;
+}
+
+.person:hover {
+  background: color-mix(in srgb, var(--border) 35%, transparent);
+}
+
+/* The name column is as wide as the diner card's, at least. */
+.person-name {
+  grid-column: 1;
+  min-width: 7rem;
+  overflow-wrap: anywhere;
+  line-height: 1.75rem;
+}
+
+.person-name input {
+  width: 100%;
+  --control-height: 1.75rem;
+}
+
+/* Wrapped rules start under the first rule, never under the name or the actions. */
+.person-rules {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.4rem;
+  min-height: 1.75rem;
+}
+
+.person-rules > .hint {
+  line-height: 1.75rem;
+}
+
+.rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0 0.15rem 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  line-height: 1.6rem;
+}
+
+button.rule-chip-remove {
+  min-height: 0;
+  height: 1.3rem;
+  width: 1.3rem;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+}
+
+button.rule-chip-remove:hover:not(:disabled) {
+  color: var(--danger-legacy);
+  background: color-mix(in srgb, var(--danger-legacy) 12%, transparent);
+}
+
+/* The action slots are grid items of the row; an empty slot keeps its column. */
+.person-actions {
+  display: contents;
+}
+
+.person-actions > button {
+  min-height: 1.75rem;
+  white-space: nowrap;
+}
+
+.person-add {
+  grid-column: 3;
+}
+
+.person-rename,
+.person-actions > .person-slot:nth-child(2) {
+  grid-column: 4;
+}
+
+.person-delete,
+.person-actions > .person-slot:nth-child(3) {
+  grid-column: 5;
+}
+
+/* Delete's question and the notes, warnings, and rule editor go under the rules column. */
+.person-actions > .confirm-box,
+.person-note,
+.person-edit {
+  grid-column: 2 / -1;
+}
+
+/* A person's notes (food-like nickname, a refused rule) are one small warning line under
+   the rules, not a boxed notice that outweighs the row. */
+.person .notice.person-note {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.85rem;
+  color: var(--warning-text);
+}
+
+.person .notice.person-note::before {
+  content: "⚠ ";
+}
+
+.person-edit.diner-edit {
+  padding: 0;
+}
+
+@media (max-width: 40rem) {
+  .people-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .person {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .person-name {
+    min-width: 0;
+    max-width: 50%;
+  }
+
+  .person-rules {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+
+  .person-actions {
+    display: flex;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    gap: 0.25rem;
+  }
+
+  .person-actions > button.btn-text:first-child {
+    padding-left: 0;
+  }
+
+  .person-slot {
+    display: none;
+  }
+
+  .person-actions > .confirm-box,
+  .person-note,
+  .person-edit {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+}
+
+/* The rule editor's dictionary search: a labelled field of fixed width, so the type, target,
+   search and "add" controls fit on one row of the diner card and the People page. */
+.rule-ingredient {
+  width: 12rem;
+  max-width: 100%;
+}
+
+.rule-ingredient .search-bar input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* Its results open as a dropdown under the box instead of growing the field, so the other
+   controls of the row stay on their line. */
+.rule-ingredient .dictionary-search {
+  position: relative;
+}
+
+.rule-ingredient .search-results,
+.rule-ingredient .dictionary-search > p {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 5;
+  width: 18rem;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+}

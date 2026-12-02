@@ -1,0 +1,539 @@
+/* Import and review: the import page, the review form, ingredient rows, dictionary search. */
+
+/* Import page: the paste box is wide, the other sources sit side by side. */
+.import-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+}
+
+.import-grid > .card {
+  margin-bottom: 0;
+}
+
+.import-grid > .wide {
+  grid-column: 1 / -1;
+}
+
+/* The cards of one row have the same height, so their actions sit at the same bottom edge. */
+.import-grid > .card > .actions {
+  margin-top: auto;
+}
+
+.import-grid input[type="text"] {
+  width: 100%;
+}
+
+.batch-result ul {
+  margin-left: 1.25rem;
+}
+
+/* Review form: one field per row, so each value is easy to check. */
+.review-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 64rem;
+}
+
+.review-form h2 {
+  margin-top: 1rem;
+  font-size: 1.1rem;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 32rem);
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.field textarea {
+  /* Grows with its text, so a long summary needs no scrolling. */
+  field-sizing: content;
+  resize: vertical;
+  min-height: 6rem;
+}
+
+.field-note {
+  margin-left: 9.75rem;
+  font-size: 0.875rem;
+  opacity: 0.75;
+}
+
+.review-form textarea {
+  font: inherit;
+  padding: 0.25rem 0.5rem;
+}
+
+/* Phone width: the label sits above its field instead of beside it. */
+@media (max-width: 40rem) {
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+
+  .field-note {
+    margin-left: 0;
+  }
+}
+
+.line-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.line {
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.line.unmatched {
+  border-left-color: #d97706;
+  background: #d9770614;
+}
+
+.line.skipped {
+  opacity: 0.7;
+}
+
+.line-raw {
+  font-size: 0.875rem;
+}
+
+.line-raw > span:first-child {
+  opacity: 0.75;
+}
+
+/* Controls of one form row share their bottom edge, so a button sits level with the selects. */
+.line-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: flex-end;
+}
+
+.mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  font-size: 0.8rem;
+}
+
+.mini-field input,
+.mini-field select {
+  font-size: 1rem;
+}
+
+.mini-field input[type="number"] {
+  width: 6rem;
+}
+
+/* A label with a small "Suggested" badge beside its text. */
+.field-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.suggested-badge {
+  padding: 0 0.4rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.mini-field.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.line-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.line.unmatched .line-status strong {
+  color: var(--warning-text);
+}
+
+.line-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border-top: 1px dashed #8886;
+}
+
+.allergen-picker {
+  border: 1px solid #8884;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+.allergen-picker legend {
+  padding: 0 0.25rem;
+}
+
+.allergen-picker > p,
+.allergen-picker > div {
+  flex-basis: 100%;
+}
+
+/* Search results: chips in a wrapping row, with room below the search box. */
+.dictionary-search {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.search-bar input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.search-results {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Inside a form row the search box joins the row's alignment; its results get their own line below. */
+.line-fields > .dictionary-search,
+.line-fields > .dictionary-search > .search-bar {
+  display: contents;
+}
+
+.line-fields > .dictionary-search > .search-results {
+  order: 1;
+  flex-basis: 100%;
+}
+
+.search-results:empty {
+  display: none;
+}
+
+button.chip {
+  min-height: 1.75rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+/* The chosen result: accent border, text and a light accent fill. */
+button.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--control));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Inside a resolve panel, the small checkbox labels read at the panel's text size. */
+.form-panel .mini-field.inline {
+  font-size: inherit;
+}
+
+/* A heading sitting in a row of actions keeps the actions on the right. */
+.actions > h2,
+.actions > h3 {
+  margin: 0 auto 0 0;
+}
+
+.line-fields > strong {
+  align-self: center;
+}
+
+/* Review form as one card, with Save and the other actions kept in reach. */
+.review-form {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.25rem 1.25rem 0;
+}
+
+.review-form > button {
+  align-self: flex-start;
+}
+
+.form-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem -1.25rem 0;
+  padding: 0.75rem 1.25rem;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 10px 10px;
+}
+
+/* Delete sits apart from the fields, so it is not clicked by mistake. */
+.line .line-fields > button:last-child {
+  margin-left: auto;
+}
+
+/* Review: the source text stays beside the form while the user scrolls. */
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 1100px) {
+  .site-main:has(.review-layout) {
+    max-width: 90rem;
+  }
+
+  .review-layout {
+    grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr);
+  }
+
+  .source-panel {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow: auto;
+  }
+}
+
+.source-panel {
+  margin-bottom: 0;
+}
+
+.source-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  line-height: 1.6;
+}
+
+.screenshots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.screenshots img {
+  max-width: 14rem;
+  max-height: 20rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* Supplies sit in the form like the other sections, without a fieldset border. */
+fieldset.supplies {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+/* Choice groups: interchangeable ingredients shown as one "pick one" card. */
+.line-group {
+  border: 2px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: color-mix(in srgb, var(--accent) 6%, var(--background));
+}
+
+/* Accent tints read weaker on a dark page, so the card's wash gets a boost there. */
+@media (prefers-color-scheme: dark) {
+  .line-group {
+    background: color-mix(in srgb, var(--accent) 12%, var(--background));
+  }
+}
+
+.choice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.choice-title {
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.choice-or {
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: center;
+  list-style: none;
+}
+
+.drag-handle {
+  cursor: grab;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+/* Shown while a grouped line is dragged: drop it here to leave its choice. */
+.drop-out {
+  border: 2px dashed var(--accent);
+  border-radius: 8px;
+  padding: 0.75rem;
+  text-align: center;
+  color: var(--accent);
+  font-weight: 600;
+  list-style: none;
+}
+
+.source-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.source-panel p {
+  margin: 0;
+}
+
+/* The amount type that follows the unit: read-only text; its cell exists even when empty. */
+.amount-kind strong {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-height);
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* The top line of a row: drag handle and source wording on the left, row actions on the right. */
+.line-raw {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.line-actions {
+  display: inline-flex;
+  gap: 0.4rem;
+}
+
+button.compact {
+  min-height: 0;
+  height: 1.75rem;
+  padding: 0 0.6rem;
+  font-size: 0.875rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Row-scoped size: 14 px text and 32 px controls, muted 13 px labels. The global control height is untouched. */
+.line-grid {
+  --control-height: 2rem;
+  font-size: 0.875rem;
+}
+
+.line-grid .mini-field {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.line-grid .mini-field input:not([type="checkbox"]),
+.line-grid .mini-field select,
+.line-grid button {
+  font-size: 0.875rem;
+}
+
+.line-grid .mini-field:has(> input[type="checkbox"]) {
+  align-items: flex-start;
+}
+
+.line-grid input[type="checkbox"] {
+  height: var(--control-height);
+  margin: 0;
+}
+
+/* One column template for every ingredient row, so the columns line up down the form.
+   Below this width the controls wrap as flex items again. */
+@media (min-width: 60rem) {
+  .line-fields.line-grid {
+    display: grid;
+    grid-template-columns: minmax(6rem, 12.5rem) 6rem 6.5rem max-content 5rem 5.5rem max-content;
+    align-items: end;
+  }
+
+  .line-grid .mini-field input:not([type="checkbox"]),
+  .line-grid .mini-field select {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+/* An example under the unit select; it floats so the row's control line keeps its height. */
+.unit-wrap {
+  display: flex;
+  position: relative;
+}
+
+.unit-hint {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 0.1rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+/* A panel's switch to the other way of resolving (link / create) sits at the left of its
+   action row, as a text link, apart from cancel and confirm on the right. */
+.panel-actions > .panel-switch {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+}
