@@ -598,7 +598,7 @@ def test_record_marks_defaults_and_pass_flags(graph_env, veg):
 
 def test_task_name_is_configurable(tmp_path, session, seeded, veg):
     set_request_style(session, "plan_then_adjust")
-    session.execute(delete(LlmCall))  # rolled back; hides rows kept in the test database
+    session.execute(delete(LlmCall))  # rolled back; the LLM client reads llm_calls itself (monthly cap)
     model = ScriptedChatModel(
         replies=[final_proposal([veg.id])],
         structured={"Intent": [{"intent": "plan"}], "ParsedRequest": [{}]},

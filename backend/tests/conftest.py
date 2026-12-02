@@ -6,7 +6,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, event, select
+from sqlalchemy import Engine, create_engine, event, func, select
 from sqlalchemy.orm import Session
 
 from minemydinner.db import get_session
@@ -44,6 +44,16 @@ def seed_snapshot(engine: Engine) -> dict[str, list[dict]]:
     with engine.connect() as connection:
         transaction = connection.begin()
         try:
+            filled = [
+                name
+                for name in SEED_TABLES
+                if connection.scalar(select(func.count()).select_from(Base.metadata.tables[name]))
+            ]
+            if filled:
+                pytest.fail(
+                    "The test database's seed tables must be empty: " + ", ".join(filled)
+                    + " already hold rows."
+                )
             with Session(bind=connection) as seeding:
                 seed_all(seeding)
                 seeding.flush()

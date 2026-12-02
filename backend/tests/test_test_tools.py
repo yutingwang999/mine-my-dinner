@@ -12,7 +12,13 @@ from minemydinner.seed import seed_all
 from tests.conftest import SEED_TABLES
 from tests.planningfakes import rollback_session_factory
 from tests.recipefakes import restore_seed
-from tests.recorded import calls_in_test, latest_run, run_count_in_test, runs_in_test
+from tests.recorded import (
+    calls_in_test,
+    latest_run,
+    mark_start,
+    run_count_in_test,
+    runs_in_test,
+)
 
 
 def start_run(session) -> int:
@@ -25,20 +31,30 @@ def recorded_run(session) -> int:
 
 
 def test_latest_run_sees_only_this_tests_rows(session):
+    earlier = start_run(session)
+    mark_start(session)
     assert latest_run(session) is None
     first = start_run(session)
     second = start_run(session)
+    assert earlier < first
     assert latest_run(session).id == second
     assert [r.id for r in runs_in_test(session)] == [first, second]
     assert run_count_in_test(session) == 2
+    assert earlier not in {r.id for r in runs_in_test(session)}
 
 
 def test_latest_run_is_none_when_the_test_wrote_none(session):
+    start_run(session)
+    mark_start(session)
     assert latest_run(session) is None and runs_in_test(session) == []
     assert run_count_in_test(session) == 0
 
 
 def test_calls_in_test_sees_only_this_tests_rows(session):
+    earlier = LlmCall(task="old", provider="p", model="m", success=True, cost_estimate=Decimal("0"))
+    session.add(earlier)
+    session.flush()
+    mark_start(session)
     assert calls_in_test(session) == []
     rows = [
         LlmCall(task=name, provider="p", model="m", success=True, cost_estimate=Decimal("0"))
@@ -48,6 +64,7 @@ def test_calls_in_test_sees_only_this_tests_rows(session):
     session.flush()
     assert [c.id for c in calls_in_test(session)] == [rows[0].id, rows[1].id]
     assert [c.task for c in calls_in_test(session)] == ["a", "b"]
+    assert earlier.id not in {c.id for c in calls_in_test(session)}
 
 
 def test_rows_written_by_a_fixture_count_as_this_tests(session, recorded_run):
