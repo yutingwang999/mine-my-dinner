@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PlansView } from "@/components/PlansView";
@@ -180,5 +181,49 @@ describe("PlansView", () => {
     setup([plan({ thread_id: "t9" })]);
     await userEvent.click(await screen.findByRole("button", { name: "Back to the conversation →" }));
     expect(onOpenConversation).toHaveBeenCalledWith("t9");
+  });
+  it("disables both ways back while the page holds the open conversation", async () => {
+    calls = mockFetch({
+      "GET /api/saved-plans": () => [
+        plan({ plan_id: 7, list_state: "confirmed" }),
+        plan({ plan_id: 8, list_state: "draft" }),
+        plan({ plan_id: 9, list_state: "none", items: [], item_count: 0 }),
+      ],
+    });
+    renderWithProviders(<PlansView onOpenConversation={onOpenConversation} disabled />);
+    const backs = await screen.findAllByRole("button", { name: "Back to the conversation →" });
+    expect(backs).toHaveLength(2);
+    backs.forEach((button) => expect(button).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Back to the conversation to confirm →" })).toBeDisabled();
+  });
+
+  it("an expanded card stops showing a list that was deleted", async () => {
+    let gone = false;
+    calls = mockFetch({
+      "GET /api/saved-plans": () => [
+        gone
+          ? plan({ list_state: "none", items: [], item_count: 0, conversation_exists: false })
+          : plan({ list_state: "draft" }),
+      ],
+      "GET /api/saved-plans/7/list": () => LIST,
+    });
+    function Reloading() {
+      const [key, setKey] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={() => setKey(1)}>
+            reload
+          </button>
+          <PlansView onOpenConversation={onOpenConversation} reloadKey={key} />
+        </>
+      );
+    }
+    renderWithProviders(<Reloading />);
+    await userEvent.click(await screen.findByRole("button", { name: "Show list" }));
+    expect(await screen.findByRole("region", { name: "Shopping list" })).toBeInTheDocument();
+    gone = true;
+    await userEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect(await screen.findByText("The list was not confirmed and was deleted with the conversation")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Shopping list" })).not.toBeInTheDocument();
   });
 });

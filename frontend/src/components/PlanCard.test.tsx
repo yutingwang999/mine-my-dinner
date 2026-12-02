@@ -730,7 +730,7 @@ describe("PlanCard diners and left-out dishes", () => {
     expect(screen.getByText("按我、小王排除，另外 2 人没有忌口")).toBeInTheDocument();
     second.unmount();
     renderWithProviders(<PlanCard plan={plan({ diners: [], others: 2, others_answer: "none" })} />);
-    expect(screen.getByText("2 other people have no restrictions")).toBeInTheDocument();
+    expect(screen.getByText("2 other people have no limits")).toBeInTheDocument();
   });
 
   it("others answered 'unsure' or not answered read as unknown", () => {

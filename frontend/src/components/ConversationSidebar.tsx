@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { KeepingNote } from "@/components/KeepingNote";
+import { ApiError } from "@/lib/api";
 import { useErrorText } from "@/lib/errors";
 import {
   type Conversation,
@@ -85,9 +86,14 @@ export function ConversationSidebar({
       setDeleting(null);
       onDeleted(target.thread_id);
     } catch (caught) {
-      // A refusal (a run holds the conversation) deletes nothing; the row stays.
       setDeleting(null);
-      setNotice(caught);
+      if (caught instanceof ApiError && caught.status === 404 && caught.code === "not_found") {
+        // Already gone on the server: the row goes too.
+        onDeleted(target.thread_id);
+      } else {
+        // A refusal (a run holds the conversation) deletes nothing; the row stays.
+        setNotice(caught);
+      }
     } finally {
       setBusy(false);
     }

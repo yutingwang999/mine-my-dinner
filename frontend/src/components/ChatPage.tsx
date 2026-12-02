@@ -189,7 +189,9 @@ export function ChatPage() {
     }
   }
 
-  function handle(event: ChatEvent, seen: Seen) {
+  function handle(event: ChatEvent, seen: Seen, runThread: string) {
+    // The run's conversation is no longer the open one: its events belong to a thread that is not shown.
+    if (threadRef.current !== runThread) return;
     switch (event.event) {
       case "progress":
         setStep(event.data.step);
@@ -261,10 +263,11 @@ export function ChatPage() {
         setThreadId(threadRef.current);
         storeThreadId(threadRef.current);
       }
-      const response = await start(threadRef.current);
+      const runThread = threadRef.current;
+      const response = await start(runThread);
       // The conversation row exists once its first message is posted.
       refreshConversations();
-      for await (const event of readEvents(response)) handle(event, seen);
+      for await (const event of readEvents(response)) handle(event, seen, runThread);
     } catch (caught) {
       seen.failed = true;
       setError(caught);
@@ -352,6 +355,8 @@ export function ChatPage() {
    * to go back to a plan's conversation.
    */
   function openConversation(id: string) {
+    // A run, an edit or a load holds the open conversation: its events must not land in another one.
+    if (busy || loading || editing) return;
     setView("chat");
     if (id === threadRef.current) return;
     const mine = ++openCount.current;
@@ -522,7 +527,11 @@ export function ChatPage() {
       />
       {view === "plans" && (
         <div className="chat-plans" data-testid="plans-view">
-          <PlansView onOpenConversation={openConversation} reloadKey={plansReload} />
+          <PlansView
+            onOpenConversation={openConversation}
+            reloadKey={plansReload}
+            disabled={busy || loading || editing}
+          />
         </div>
       )}
       <div className="chat" hidden={view === "plans"}>

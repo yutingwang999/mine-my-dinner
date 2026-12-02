@@ -1484,6 +1484,21 @@ body:has(.chat) {
   gap: 0.5rem;
 }
 
+.plan-saved-status > button.plan-remove {
+  min-height: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.plan-saved-status > button.plan-remove:hover:not(:disabled) {
+  color: var(--danger);
+}
+
 /* The card's first action starts at the text's left edge. */
 .plan-saved .actions > button.btn-text:first-child {
   padding-left: 0;

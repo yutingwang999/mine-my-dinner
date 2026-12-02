@@ -122,6 +122,16 @@ describe("ConversationSidebar", () => {
     expect(screen.getByRole("button", { name: "Friday dinner" })).toBeInTheDocument();
   });
 
+  it("treats a not_found answer to a delete as deleted", async () => {
+    setup({ "DELETE /api/conversations/t2": () => reply(404, { code: "not_found" }) });
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Light on Wednesday" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(handlers.onDeleted).toHaveBeenCalledWith("t2"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("opens the keeping note from the sidebar and from the delete dialog", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: "How conversations are kept" }));

@@ -26,6 +26,8 @@ type Props = {
   onOpenConversation: (threadId: string) => void;
   /** Changing it reads the plans again (a conversation was deleted while the view is open). */
   reloadKey?: number;
+  /** A run, an edit or a load holds the open conversation: going back to a conversation waits. */
+  disabled?: boolean;
 };
 
 /** A saved list shown read only: grouped by category, each line with the dishes that use it. */
@@ -75,12 +77,14 @@ function PlanCard({
   tr,
   onOpenConversation,
   onDelete,
+  disabled,
 }: {
   plan: SavedPlan;
   heading: string;
   tr: Translate;
   onOpenConversation: (threadId: string) => void;
   onDelete: (plan: SavedPlan) => void;
+  disabled: boolean;
 }) {
   const t = useTranslations("chat.plansView");
   const locale = useLocale() as Locale;
@@ -93,6 +97,8 @@ function PlanCard({
   const [error, setError] = useState<unknown>(null);
 
   const hasList = plan.list_state !== "none";
+  // The list went away (its conversation was deleted): an expanded card closes.
+  if (!hasList && open) setOpen(false);
   const confirmed = plan.list_state === "confirmed";
   const shown = groupedItems(plan.items)
     .flatMap((group) => group.items)
@@ -198,7 +204,12 @@ function PlanCard({
             </button>
           )}
           {plan.conversation_exists ? (
-            <button type="button" className="btn-text" onClick={() => onOpenConversation(plan.thread_id)}>
+            <button
+              type="button"
+              className="btn-text"
+              disabled={disabled}
+              onClick={() => onOpenConversation(plan.thread_id)}
+            >
               {confirmed ? t("back") : t("backConfirm")}
             </button>
           ) : (
@@ -208,7 +219,12 @@ function PlanCard({
       )}
       {!hasList && plan.conversation_exists && (
         <div className="actions">
-          <button type="button" className="btn-text" onClick={() => onOpenConversation(plan.thread_id)}>
+          <button
+              type="button"
+              className="btn-text"
+              disabled={disabled}
+              onClick={() => onOpenConversation(plan.thread_id)}
+            >
             {t("back")}
           </button>
         </div>
@@ -235,13 +251,13 @@ function PlanCard({
           />
         </>
       )}
-      {open && list && <ReadOnlyList list={list} tr={tr} />}
+      {open && hasList && list && <ReadOnlyList list={list} tr={tr} />}
     </li>
   );
 }
 
 /** The saved plans, newest first, each with its list state and the way back to its conversation. */
-export function PlansView({ onOpenConversation, reloadKey = 0 }: Props) {
+export function PlansView({ onOpenConversation, reloadKey = 0, disabled = false }: Props) {
   const t = useTranslations("chat.plansView");
   const common = useTranslations("common");
   const tr = useTranslations() as unknown as Translate;
@@ -305,6 +321,7 @@ export function PlansView({ onOpenConversation, reloadKey = 0 }: Props) {
               tr={tr}
               onOpenConversation={onOpenConversation}
               onDelete={setDeleting}
+              disabled={disabled}
             />
           ))}
         </ul>
