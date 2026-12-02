@@ -15,6 +15,7 @@ from minemydinner.api import (
     imports,
     inventory,
     plan_edits,
+    plan_history,
     preferences,
     recipes,
     saved_plans,
@@ -61,6 +62,7 @@ app.include_router(chat.router)
 app.include_router(plan_edits.router)
 app.include_router(saved_plans.router)
 app.include_router(conversations.router)
+app.include_router(plan_history.router)
 
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
