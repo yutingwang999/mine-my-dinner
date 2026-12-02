@@ -180,6 +180,7 @@ export function MessageList({
                   onEditing={onEditing}
                   saved={item.saved ?? null}
                   savedPlanId={savedPlanId}
+                  savedTitles={item.saved ? lists[String(item.saved.plan_id)]?.titles : undefined}
                   onSaved={onSaved}
                 />
               )}

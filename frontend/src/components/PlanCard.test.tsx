@@ -1446,6 +1446,45 @@ describe("PlanCard saving", () => {
     expect(screen.getByRole("button", { name: "Save this version" })).toBeEnabled();
   });
 
+  it("names the saved dishes on an edited older card whose saved version differs", () => {
+    renderWithProviders(
+      <PlanCard
+        plan={plan()}
+        {...props}
+        actionable={false}
+        saved={{ plan_id: 7, current: false, list: true }}
+        savedPlanId={7}
+        savedTitles={["清炒白菜", "番茄炒蛋"]}
+      />,
+    );
+    expect(screen.getByText("Saved: the version before your changes (清炒白菜, 番茄炒蛋)")).toBeInTheDocument();
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+  });
+
+  it("keeps the plain earlier-version line without the saved titles", () => {
+    renderWithProviders(
+      <PlanCard plan={plan()} {...props} actionable={false} saved={{ plan_id: 7, current: false, list: true }} savedPlanId={7} />,
+    );
+    expect(screen.getByText("The saved plan is an earlier version")).toBeInTheDocument();
+  });
+
+  it("shows no saved line with titles on a current card", () => {
+    renderWithProviders(
+      <PlanCard
+        plan={plan()}
+        {...props}
+        actionable={false}
+        saved={{ plan_id: 7, current: true, list: true }}
+        savedPlanId={7}
+        savedTitles={["清炒白菜"]}
+      />,
+    );
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText(/the version before your changes/)).toBeNull();
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+  });
+
   it("offers 保存这一版 when the meal saved another card", () => {
     renderWithProviders(<PlanCard plan={plan()} {...props} saved={null} savedPlanId={7} />);
     expect(screen.getByText("The saved plan is an earlier version")).toBeInTheDocument();

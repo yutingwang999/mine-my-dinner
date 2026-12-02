@@ -458,6 +458,8 @@
     "saving": "Saving…",
     "saved": "Saved",
     "savedEarlier": "The saved plan is an earlier version",
+    "savedBefore": "Saved: the version before your changes ({dishes})",
+    "savedBeforeJoin": ", ",
     "blocked": "Resolve the conflicts first: keep or remove the dishes marked red",
     "title": "Shopping list",
     "empty": "Nothing to buy",

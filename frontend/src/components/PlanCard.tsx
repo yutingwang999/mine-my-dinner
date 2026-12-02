@@ -54,6 +54,8 @@ type Props = {
   saved?: SavedMark | null;
   /** The saved plan of the thread's current meal: another reply's card, when this has none. */
   savedPlanId?: number | null;
+  /** The dish titles of the saved plan, from its list view: named when this card differs from it. */
+  savedTitles?: string[];
   /** Gets the save result; saving is offered only when this is given. */
   onSaved?: (replyId: string, result: SaveResult) => void;
 };
@@ -407,6 +409,7 @@ export function PlanCard({
   onEditing,
   saved = null,
   savedPlanId = null,
+  savedTitles,
   onSaved,
 }: Props) {
   const t = useTranslations("chat.plan");
@@ -550,7 +553,13 @@ export function PlanCard({
     saved !== null || canSave || saveError !== null ? (
       <div className="plan-save">
         {savedCurrent && <p className="hint">{tShopping("saved")}</p>}
-        {!savedCurrent && savedEarlier && <p className="hint">{tShopping("savedEarlier")}</p>}
+        {!savedCurrent && savedEarlier && (
+          <p className="hint">
+            {saved !== null && savedTitles !== undefined && savedTitles.length > 0
+              ? tShopping("savedBefore", { dishes: savedTitles.join(tShopping("savedBeforeJoin")) })
+              : tShopping("savedEarlier")}
+          </p>
+        )}
         {canSave && !savedCurrent && (
           <div className="actions">
             <button

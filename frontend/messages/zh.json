@@ -458,6 +458,8 @@
     "saving": "正在保存…",
     "saved": "已保存",
     "savedEarlier": "已保存的是之前的版本",
+    "savedBefore": "已保存的是修改前的版本：{dishes}",
+    "savedBeforeJoin": "、",
     "blocked": "还有未处理的冲突：先确认保留或删除标红的菜",
     "title": "购物清单",
     "empty": "不用买东西",
