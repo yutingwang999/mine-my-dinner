@@ -45,8 +45,8 @@ Counts per section (2026-12-03; every row recounted from the status tags):
 | Deferred from the backend test speed-up | 3 | 0 | 0 | 1 |
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
-| Deferred from Phase 1 T1.6 (memory, part one) | 1 | 0 | 0 | 0 |
-| **Total** | **199** | **36** | **7** | **116** |
+| Deferred from Phase 1 T1.6 (memory, part one) | 6 | 0 | 0 | 0 |
+| **Total** | **204** | **36** | **7** | **116** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -970,6 +970,20 @@ Findings deferred during the task reviews and browser checks of the UI polish (d
 
 Findings deferred during the task reviews and browser checks of memory part one (design `docs/superpowers/specs/2026-12-03-phase-1-t1-6-memory-design.md`, plan `docs/superpowers/plans/2026-12-03-phase-1-t1-6-memory-part-one.md`).
 
+- `Open` **A pass over the assistant's reply text (user 2026-12-03) (→ its own plan after T1.6).** The user finds the replies after planning and changes often redundant and sometimes wrong. A reply is put together from several sources that do not see each other: fixed sentences in code (`agent/change_text.py`, `agent/card_text.py`), the planner's and the picker's own notes, and hints the chat page adds (`MessageList.tsx`). The pass would:
+  1. list every sentence a reply can carry, where it comes from and when it appears;
+  2. set rules for combining them: one reason per dish, one sentence per fact, only what this turn changed, no model text quoting the user's words back as a wish;
+  3. change the code and, where needed, new prompt versions (each with its evaluation round).
+
+  The items it gathers (by section):
+  - "A failed change's reply says the same thing three times" (this section), with its second sighting and the wish taken from a dish complaint.
+  - Plan 1: "The assistant's reply text after a plan is unchecked model text" and "`PlanProposal.note` and the planner prompt disagree on length".
+  - Plan 2a: "The note checks are heuristics".
+  - Plan 3b-1b: "What each model sees" (the planner's `wish_unmet_reason` never reaches the user) and "`planner_v5` claims a taste wish met on dishes that do not meet it".
+  - Plan 3b-2 change fixes: "“Any mix” and the capped sentence" (its wording part).
+  - This section: the "fewer dishes" button, whose wording should name the short category.
+  - Seen 2026-12-03 (planning run 87, check database): "做两个菜，要一个辣的" with the default mode fridge only. The library holds several spicy dishes (麻婆豆腐, 麻辣香锅, 辣椒炒肚, 辣白菜炒五花肉), but none can be made from what is at home, so the shortlist had none. The reply said "菜谱库里没有符合“辣的”的菜", which blames the library. The planner's own `wish_unmet_reason` said the same. The sentence should name the real cause (nothing at home for it) and could offer the shopping mode.
+
 - `Open` **A failed change's reply says the same thing three times (browser check, user 2026-12-03) (→ code health, any step; the change path's reply).** Seen on the check database: with a plan card on screen (edited by hand earlier), the user sent "最近爱吃辣的". The reply was five lines:
   1. "没能按这次的要求改好方案，所以方案保持原样。下面是原因和可以调整的地方。"
   2. "这次没找到既合储藏、又能做成辣味的新肉菜，葱爆拆骨肉先留着。"
@@ -998,3 +1012,73 @@ Findings deferred during the task reviews and browser checks of memory part one 
   - show `noteForOriginal` only when the card was edited after this reply was given.
 
   A change to the picker's note needs a new picker prompt version and an evaluation round; the code-side de-duplication does not.
+
+  Seen again after Task 6b (planning run 77 on the check database):
+  - The user sent "第一个菜很咸". The gate replied "好的，记下了。要把“葱爆拆骨肉”换掉吗？", as designed.
+  - The user answered "改吧". The reader (`follow_up_v12`) read it as `change`: remove dish 36 (`replace`, `for_wish`), with the earlier complaint as the wish (`wish: "第一个菜很咸"`).
+  - The picker's shortlist had no meat dish at all for this meal (fridge only, 20-minute limit), so the swap could not succeed with any wish.
+  - The reply stacked the same four lines as above. The wish-unmet line quoted the complaint: "菜谱库里没有完全符合“第一个菜很咸”的菜。"
+
+  Two more things this shows:
+  - The reader can turn a dish complaint into the meal's taste wish. Quoting it back as a wish reads as nonsense. The fix belongs in a later reader prompt version, which needs its own evaluation round; until then, code could leave out the wish-unmet sentence when the wish is only the reason for removing a dish.
+  - The memory question offered a swap without checking that one was possible. Fixed in T1.6 Task 6b (user 2026-12-03): before asking, code checks that each dish has a replacement candidate under the meal's conditions (no model call), and otherwise says only "好的，记下了。"
+- `Open` **"Fewer dishes" cannot fix a plan that failed on a soup, staple, dessert or snack count (browser check, user 2026-12-03; pre-existing, not T1.6) (→ code health, any step; the planning card's next actions).**
+
+  Seen: the library has no soup, the meal asks for one (stated, or a default soup for the headcount), so no plan comes out. The card offers "少做几道菜". Pressing it plans again and fails the same way.
+
+  Why:
+  - `_fewer_dishes` (`agent/actions.py`) lowers only `dishes`, the meat plus vegetable total, by one; `soups`, `staples`, `desserts` and `snacks` stay. When every count was a default, it even copies the card's other counts into the request on purpose, so a default soup stays.
+  - `next_actions` (`agent/card_text.py`) offers `fewer_dishes` whenever the total over all five counts is above 1 and a reason is in `_FEWER_DISHES_CODES`. It does not look at which category fell short.
+
+  The same holds for any count outside `dishes`: a shortfall in staples, desserts or snacks gets the same button, which cannot help.
+
+  Fix ideas:
+  - offer `fewer_dishes` only when a meat or vegetable category fell short (the `short_categories` that `relax_split` already uses);
+  - for a short soup, staple, dessert or snack count, offer a button that drops that category (for example "不要汤了"), which needs zh and en copy and a new action;
+  - a wording that names the short category ("菜谱库里没有汤") so the user knows why.
+
+  Tests: a library with no soup and a meal with one soup → the card does not offer "少做几道菜", or offers the drop-soup action, and pressing it gives a plan.
+- `Open` **Lifting the condition that blocked a wish does not try the wish again (browser check, user 2026-12-03; pre-existing, not T1.6) (→ the change path, code health or its own step).**
+
+  Seen on the check database:
+  - Run 87: "做两个菜，要一个辣的" was planned in the default fridge-only mode. No spicy dish could be made from what is at home, so the plan came without one ("菜谱库里没有符合“辣的”的菜", see "A pass over the assistant's reply text").
+  - Run 88: the user then said "可以去买菜". The reader (`follow_up_v12`) read `change` with only `conditions.mode = shopping`, an empty `wish`, no `wish_targets` and no removals ("你把采购方式改成可以去买菜，其他安排不变"), although its input listed "Taste wish: 辣的".
+  - The frame kept both dishes, because nothing broke the new conditions, and nothing went back to the unmet wish. The user got the same two dishes.
+  - The empty wish is what `follow_up_v12` asks for, not model noise: "wish is in the user's words" and "guides the new dishes of this message", and "可以去买菜" states no wish. The meal's wish stays in the conditions, but code uses it only for slots, and this reading made none. No rule in the prompt or the code says to try an unmet wish again when the blocking condition is lifted.
+
+  Why: the change path changes as little as it can. A dish goes only when the user's words point at it, it breaks a rule or condition, or a wish targets it. A lifted condition (fridge only to shopping, a time limit dropped) breaks no dish, and the meal's earlier unmet wish is not tried again.
+
+  Fix ideas:
+  - when a change lifts a condition and the card's wish was unmet, let code turn the wish into targets: for example, the dish of the wished type that the wish could replace, within the usual cap;
+  - or tell the reader in a new version that lifting a condition after an unmet wish means "try the wish again". This needs a new reader prompt version and an evaluation round.
+
+  Tests: a card with an unmet wish in fridge-only mode, then "可以去买菜" → a dish meeting the wish replaces one dish.
+- `Open` **"N spicy dishes" is met with one (browser check, user 2026-12-03; pre-existing, not T1.6) (→ T1.10, with "`planner_v5` claims a taste wish met on dishes that do not meet it"; the parse part → a later parse version).**
+
+  Seen in planning run 89 on the check database: "可以买菜，出两个辣菜".
+  - The parse (`parse_v10`) gave `dishes: 2` and the query "辣菜". A request has one meal-level taste wish and no count for it, so "both dishes spicy" was lost.
+  - The shortlist held spicy meat dishes (辣椒炒肚, 麻婆豆腐, 宫保鸡丁, each with something to buy) and vegetable dishes with chilli (炒甘蓝, 皮蛋豆腐). It also held 韭菜炒鸡蛋, which needs nothing bought.
+  - The planner chose 辣椒炒肚 and 韭菜炒鸡蛋 and returned `wish_met: true`. The split was free, so two spicy dishes were possible.
+  - Code does not check `wish_met`, so the reply did not say that one dish is not spicy.
+
+  Fix ideas:
+  - a wish count in the request ("辣菜 2", or "every dish") in a new parse version;
+  - a planner prompt rule that "N 个 X 菜" means N dishes that are X;
+  - a check after planning on how many dishes meet the wish. Telling whether a dish is spicy from its title and ingredients is not reliable, so this may need a model judgment.
+
+- `Open` **The same few dishes come back (browser check, user 2026-12-03; pre-existing, not T1.6) (→ planning design, its own step; needs an evaluation round).**
+
+  Seen on the check database across planning runs 69 to 92: 葱爆拆骨肉 and the egg dishes (西红柿炒鸡蛋, 韭菜炒鸡蛋, 洋葱炒鸡蛋, 胡萝卜炒鸡蛋) come back in most plans, also in shopping mode.
+
+  Why:
+  - A request that does not state the mode is fridge only (`agent/request.py`, `mode = "fridge_only"` when parse gives none). The check database's 14 stock rows make only 葱爆拆骨肉 among meat dishes and only the egg dishes among vegetable dishes.
+  - In shopping mode without a taste query, `search_recipes` (`planning/search.py`) ranks by tags, query relevance, prefer-use, then fewer missing lines. With no query, "fewer missing lines" decides: dishes that need nothing bought come first, and the planner tends to take the top of the shortlist. Runs 69, 78 and 84 were in shopping mode and still chose them.
+  - Rating is the last tie-breaker, so the 4-star ratings the user gave 葱爆拆骨肉 and 西红柿炒鸡蛋 during the check push them up a little more.
+  - Nothing favours variety: a dish proposed or eaten recently is not ranked lower unless the user asks to leave out recent dishes (`exclude_recent_days`).
+
+  Fix ideas:
+  - rank dishes of recent plans (saved, or proposed in the last days) lower;
+  - in shopping mode, weigh "fewer missing lines" less, for example only as a tie-breaker after variety;
+  - give the planner a line about variety.
+
+  All of these change planning results, so they need a design and a regression run.
