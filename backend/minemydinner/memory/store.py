@@ -15,7 +15,7 @@ from pydantic import BaseModel
 PREFERENCES = ("preferences",)
 # The Store's search returns 10 items unless told otherwise; one dish or one person's
 # preferences never come near this.
-SEARCH_LIMIT = 1000
+SEARCH_LIMIT = 1000  # Tombstone collection and clear-all assume fewer entries than this.
 
 
 class Note(BaseModel):
@@ -31,7 +31,7 @@ class TastePreference(BaseModel):
     text: str
     created_at: datetime
     confirmed_at: datetime
-    status: Literal["active", "replaced"]
+    status: Literal["active", "replaced", "deleted"]
     replaced_by: str | None
 
 
@@ -133,6 +133,8 @@ def list_taste_preferences(
     """The taste preferences, newest first; replaced ones only when asked for."""
     items = store.search(PREFERENCES, limit=SEARCH_LIMIT)
     preferences = [_preference(item.key, item.value) for item in items]
+    # Replaced ones and tombstones (a deleted preference a replaced one still points to) are
+    # history; they are never listed as active.
     if not include_replaced:
         preferences = [item for item in preferences if item.status == "active"]
     return sorted(preferences, key=lambda item: item.created_at, reverse=True)
@@ -159,7 +161,7 @@ def restate_taste_preference(
     """The user said it again (or kept it): record when it was last confirmed, now unless
     `confirmed_at` (an ISO time) is given, as an undo does to restore the earlier time."""
     item = store.get(PREFERENCES, key)
-    if item is None:
+    if item is None or item.value["status"] != "active":
         return None
     value = {**item.value, "confirmed_at": confirmed_at or _now()}
     store.put(PREFERENCES, key, value)
@@ -171,7 +173,7 @@ def replace_taste_preference(
 ) -> TastePreference | None:
     """Save a new preference and mark the old one replaced by it."""
     old = store.get(PREFERENCES, old_key)
-    if old is None:
+    if old is None or old.value["status"] == "deleted":
         return None
     new = add_taste_preference(store, text, write_id)
     store.put(PREFERENCES, old_key, {**old.value, "status": "replaced", "replaced_by": new.key})
@@ -180,24 +182,60 @@ def replace_taste_preference(
 
 def update_taste_preference(store: BaseStore, key: str, text: str) -> TastePreference | None:
     item = store.get(PREFERENCES, key)
-    if item is None:
+    if item is None or item.value["status"] != "active":
         return None
     value = {**item.value, "text": text.strip()}
     store.put(PREFERENCES, key, value)
     return _preference(key, value)
 
 
+def _collect_tombstones(store: BaseStore) -> None:
+    """Remove the tombstones no entry points to, until none is left to remove."""
+    while True:
+        items = store.search(PREFERENCES, limit=SEARCH_LIMIT)
+        pointed = {item.value.get("replaced_by") for item in items}
+        loose = [i for i in items if i.value["status"] == "deleted" and i.key not in pointed]
+        if not loose:
+            return
+        for item in loose:
+            store.delete(PREFERENCES, item.key)
+
+
 def delete_taste_preference(store: BaseStore, key: str) -> bool:
-    if store.get(PREFERENCES, key) is None:
+    """Delete one preference. A `replaced_by` link is never rewritten: when another entry
+    still points to this one it stays as a tombstone (empty text, status "deleted") and goes
+    when nothing points to it any more."""
+    item = store.get(PREFERENCES, key)
+    if item is None or item.value["status"] == "deleted":
         return False
-    store.delete(PREFERENCES, key)
+    pointed = any(
+        other.value.get("replaced_by") == key
+        for other in store.search(PREFERENCES, limit=SEARCH_LIMIT)
+    )
+    if pointed:
+        store.put(PREFERENCES, key, {**item.value, "text": "", "status": "deleted"})
+    else:
+        store.delete(PREFERENCES, key)
+    _collect_tombstones(store)
     return True
+
+
+def clear_replaced_taste_preferences(store: BaseStore) -> int:
+    """Delete every replaced preference and tombstone; the active ones stay."""
+    items = [
+        item
+        for item in store.search(PREFERENCES, limit=SEARCH_LIMIT)
+        if item.value["status"] != "active"
+    ]
+    for item in items:
+        store.delete(PREFERENCES, item.key)
+    return len(items)
 
 
 def reactivate_taste_preference(store: BaseStore, key: str) -> bool:
     """Bring a replaced preference back."""
     item = store.get(PREFERENCES, key)
-    if item is None:
+    if item is None or item.value["status"] != "replaced":
         return False
     store.put(PREFERENCES, key, {**item.value, "status": "active", "replaced_by": None})
     return True

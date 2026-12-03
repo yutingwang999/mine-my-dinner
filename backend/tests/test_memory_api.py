@@ -8,6 +8,7 @@ from minemydinner.memory.store import (
     add_taste_preference,
     list_notes,
     list_taste_preferences,
+    replace_taste_preference,
 )
 from minemydinner.models import DietaryRule, MemoryWrite, Rating
 from tests.planningfakes import make_recipe, rule, self_diner
@@ -698,3 +699,105 @@ def test_preferences_include_replaced(client, session, seeded, memory_store):
     replaced = next(p for p in every if p["key"] == old.key)
     assert (replaced["status"], replaced["replaced_text"]) == ("replaced", "最近爱吃辣")
     assert next(p for p in every if p["key"] != old.key)["replaced_text"] is None
+
+
+# ---- history: tombstones and clear ----
+
+
+def _chain(store):
+    one = add_taste_preference(store, "一", None)
+    two = replace_taste_preference(store, one.key, "二", None)
+    three = replace_taste_preference(store, two.key, "三", None)
+    return one, two, three
+
+
+def _by_key(client):
+    return {p["key"]: p for p in client.get("/api/memory/preferences?include_replaced=true").json()}
+
+
+def test_deleting_the_replacement_shows_a_tombstone(client, session, seeded, memory_store):
+    one, two, three = _chain(memory_store)
+    base = "/api/memory/preferences"
+
+    assert client.delete(f"{base}/{two.key}").status_code == 204
+    shown = _by_key(client)
+    assert shown[two.key]["status"] == "deleted" and shown[two.key]["text"] == ""
+    assert shown[one.key]["replaced_deleted"] is True and shown[one.key]["replaced_text"] is None
+    assert shown[three.key]["status"] == "active"
+    assert client.delete(f"{base}/{two.key}").status_code == 404
+
+    assert client.delete(f"{base}/{one.key}").status_code == 204
+    assert set(_by_key(client)) == {three.key}
+
+
+def test_deleting_the_active_one_tombstones_it(client, session, seeded, memory_store):
+    one, two, three = _chain(memory_store)
+
+    assert client.delete(f"/api/memory/preferences/{three.key}").status_code == 204
+
+    shown = _by_key(client)
+    assert shown[three.key]["status"] == "deleted"
+    assert shown[two.key]["replaced_deleted"] is True
+    assert client.get("/api/memory/preferences").json() == []
+
+
+def test_clear_replaced_keeps_active_ones(client, session, seeded, memory_store):
+    one, two, three = _chain(memory_store)
+    client.delete(f"/api/memory/preferences/{two.key}")
+
+    response = client.delete("/api/memory/preferences/replaced")
+
+    assert response.status_code == 200 and response.json() == {"deleted": 2}
+    assert set(_by_key(client)) == {three.key}
+
+
+def test_undo_replace_refused_after_the_old_one_is_deleted(client, session, seeded, memory_store):
+    old = add_taste_preference(memory_store, "不爱吃辣", None)
+    turn = _apply(session, memory_store, [
+        {"type": "preference", "text": "最近爱吃辣", "action": "replaces", "target": old.key}
+    ])
+    new_key = turn.decisions[0]["key"]
+    # The old one is replaced and pointed to by nothing else; delete it.
+    assert client.delete(f"/api/memory/preferences/{old.key}").status_code == 204
+    before = _by_key(client)
+
+    response = _line(client, turn.write_id, 0, "undo")
+
+    assert response.status_code == 409 and response.json()["code"] == "memory_changed"
+    assert _by_key(client) == before and before[new_key]["status"] == "active"
+
+
+def test_undo_refused_after_the_replaced_one_is_deleted_chain(
+    client, session, seeded, memory_store
+):
+    first = add_taste_preference(memory_store, "一", None)
+    turn_two = _apply(session, memory_store, [
+        {"type": "preference", "text": "二", "action": "replaces", "target": first.key}
+    ])
+    two_key = turn_two.decisions[0]["key"]
+    turn_three = _apply(session, memory_store, [
+        {"type": "preference", "text": "三", "action": "replaces", "target": two_key}
+    ])
+    # Delete 2 (replaced, pointed to by 1): it becomes a tombstone.
+    assert client.delete(f"/api/memory/preferences/{two_key}").status_code == 204
+    before = _by_key(client)
+
+    for turn in (turn_three, turn_two):
+        response = _line(client, turn.write_id, 0, "undo")
+        assert response.status_code == 409 and response.json()["code"] == "memory_changed"
+    assert _by_key(client) == before
+
+
+def test_replaced_and_tombstone_entries_cannot_be_edited_or_kept(
+    client, session, seeded, memory_store
+):
+    one, two, three = _chain(memory_store)
+    client.delete(f"/api/memory/preferences/{two.key}")  # 2 is now a tombstone
+    before = _by_key(client)
+
+    for key in (one.key, two.key):  # replaced, then tombstone
+        base = f"/api/memory/preferences/{key}"
+        assert client.patch(base, json={"text": "三"}).status_code == 404
+        assert client.post(f"{base}/keep").status_code == 404
+
+    assert _by_key(client) == before

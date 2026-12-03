@@ -7,6 +7,7 @@ import { useState } from "react";
 import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { Notice } from "@/components/Notice";
 import { RecipeDetail } from "@/components/RecipeDetail";
+import { RecipeMemory } from "@/components/RecipeMemory";
 import { ReviewForm } from "@/components/ReviewForm";
 import { SourcePanel } from "@/components/SourcePanel";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -87,6 +88,7 @@ export function RecipePage({ id }: { id: number }) {
         </span>
       </div>
       <RecipeDetail recipe={data} />
+      <RecipeMemory recipeId={data.id} rating={data.rating ?? null} />
       <section className="recipe-detail">
         <h3>{tDetail("originalText")}</h3>
         <SourcePanel recipe={data} />

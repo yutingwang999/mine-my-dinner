@@ -100,10 +100,12 @@ def _undo_preference(store: BaseStore, line: dict[str, Any]) -> None:
         return
     if line["action"] == "replaces":
         old = store.get(PREFERENCES, line["replaced_key"])
-        if old is None or old.value.get("replaced_by") != line["key"]:
+        if old is None or old.value["status"] != "replaced" or old.value.get("replaced_by") != line["key"]:
             raise _changed()
-        delete_taste_preference(store, line["key"])
+        # Reactivate first: the old entry no longer points to the new one, so deleting the
+        # new one leaves no tombstone.
         reactivate_taste_preference(store, line["replaced_key"])
+        delete_taste_preference(store, line["key"])
         return
     delete_taste_preference(store, line["key"])
 

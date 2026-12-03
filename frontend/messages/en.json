@@ -103,7 +103,8 @@
     "memory_changed": "This memory was changed since, so it wasn't undone.",
     "already_undone": "Already undone.",
     "not_a_candidate": "Pick one of the listed dishes.",
-    "duplicate_note": "That note already exists."
+    "duplicate_note": "That note already exists.",
+    "duplicate_preference": "That preference already exists."
   },
   "review": {
     "amountVague": "Unspecified amount",
@@ -387,6 +388,34 @@
     "plenty": "Plenty",
     "low": "Low",
     "none": "None"
+  },
+  "recipeMemory": {
+    "title": "My notes",
+    "rating": "Rating",
+    "stars": "{n, plural, one {# star} other {# stars}}",
+    "clearRating": "Clear rating",
+    "noNotes": "No notes yet",
+    "noteText": "Note",
+    "addNote": "Add a note",
+    "notesTitle": "Notes",
+    "markerCount": "{n, plural, one {# note} other {# notes}}",
+    "markerLabel": "Notes for “{title}” ({n})"
+  },
+  "tasteMemory": {
+    "title": "My taste",
+    "none": "No preferences yet.",
+    "noted": "{days, plural, =0 {Noted today} one {Noted # day ago} other {Noted # days ago}}",
+    "stale": "{days, plural, one {Noted # day ago — still true?} other {Noted # days ago — still true?}}",
+    "stillTrue": "Still true",
+    "preferenceText": "Preference",
+    "addPreference": "Add a preference",
+    "replaced": "Replaced ({n})",
+    "replacedBy": "Replaced by “{replacement}”",
+    "replacedByDeleted": "Replaced by a deleted memory",
+    "deletedMemory": "This memory was deleted",
+    "clearHistory": "Clear all history",
+    "clearHistoryConfirm": "Clear all history?",
+    "addOpen": "Add preference"
   },
   "people": {
     "title": "People",

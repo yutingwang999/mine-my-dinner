@@ -1387,3 +1387,36 @@ button.plan-add-open {
 .memory-line > .notice {
   flex-basis: 100%;
 }
+
+/* The dish title with its notes marker. */
+.plan-dish-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+
+/* The open notes sit in the same frame as "how to cook", with a heading like its sections. */
+.dish-notes-panel > h3 {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--fs-md);
+}
+
+.dish-notes-panel .memory-notes {
+  margin: 0;
+}
+
+.dish-notes-panel > .hint {
+  margin: 0;
+}
+
+/* An open notes marker looks pressed, like the dish toggles. */
+.plan-note-marker[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--card));
+  border-color: var(--accent);
+}
+
+.plan-note-marker {
+  white-space: nowrap;
+}

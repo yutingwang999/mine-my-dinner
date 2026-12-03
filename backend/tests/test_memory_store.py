@@ -3,6 +3,7 @@ from langgraph.store.memory import InMemoryStore
 from minemydinner.memory.store import (
     add_note,
     add_taste_preference,
+    clear_replaced_taste_preferences,
     delete_note,
     delete_recipe_notes,
     delete_taste_preference,
@@ -102,3 +103,78 @@ def test_update_and_delete_taste_preference() -> None:
     assert delete_taste_preference(store, preference.key) is True
     assert delete_taste_preference(store, preference.key) is False
     assert list_taste_preferences(store, include_replaced=True) == []
+
+
+# ---- history: tombstones ----
+
+
+def _chain(store):
+    one = add_taste_preference(store, "一", None)
+    two = replace_taste_preference(store, one.key, "二", None)
+    three = replace_taste_preference(store, two.key, "三", None)
+    return one, two, three
+
+
+def _all(store):
+    return {item.key: item for item in list_taste_preferences(store, include_replaced=True)}
+
+
+def test_delete_pointed_to_entry_leaves_a_tombstone() -> None:
+    store = InMemoryStore()
+    one, two, three = _chain(store)
+
+    assert delete_taste_preference(store, two.key)
+
+    every = _all(store)
+    assert every[two.key].status == "deleted" and every[two.key].text == ""
+    assert every[one.key].replaced_by == two.key and every[one.key].status == "replaced"
+    assert every[three.key].status == "active"
+    assert [item.key for item in list_taste_preferences(store)] == [three.key]
+
+    assert delete_taste_preference(store, one.key)
+    assert set(_all(store)) == {three.key}
+
+
+def test_delete_in_the_other_order_ends_the_same() -> None:
+    store = InMemoryStore()
+    one, two, three = _chain(store)
+
+    assert delete_taste_preference(store, one.key)
+    assert set(_all(store)) == {two.key, three.key}
+    assert delete_taste_preference(store, two.key)
+
+    assert set(_all(store)) == {three.key}
+
+
+def test_delete_active_pointed_to_becomes_tombstone_then_is_collected() -> None:
+    store = InMemoryStore()
+    one, two, three = _chain(store)
+
+    assert delete_taste_preference(store, three.key)
+    every = _all(store)
+    assert every[three.key].status == "deleted" and every[two.key].replaced_by == three.key
+
+    assert delete_taste_preference(store, one.key)
+    assert delete_taste_preference(store, two.key)
+    assert _all(store) == {}
+
+
+def test_a_tombstone_cannot_be_deleted_edited_or_restated() -> None:
+    store = InMemoryStore()
+    one, two, _ = _chain(store)
+    delete_taste_preference(store, two.key)
+
+    assert not delete_taste_preference(store, two.key)
+    assert update_taste_preference(store, two.key, "x") is None
+    assert restate_taste_preference(store, two.key) is None
+    assert not reactivate_taste_preference(store, two.key)
+
+
+def test_clear_replaced_keeps_active() -> None:
+    store = InMemoryStore()
+    one, two, three = _chain(store)
+    delete_taste_preference(store, two.key)
+
+    assert clear_replaced_taste_preferences(store) == 2
+
+    assert set(_all(store)) == {three.key}

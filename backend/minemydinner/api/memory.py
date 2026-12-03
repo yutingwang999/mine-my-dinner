@@ -22,6 +22,7 @@ from minemydinner.memory.store import (
     TastePreference,
     add_note,
     add_taste_preference,
+    clear_replaced_taste_preferences,
     delete_note,
     delete_taste_preference,
     list_notes,
@@ -64,6 +65,8 @@ class RatingOut(BaseModel):
 class TastePreferenceOut(TastePreference):
     # For a replaced preference: the text of the one that replaced it.
     replaced_text: str | None = None
+    # True when the preference that replaced this one was deleted (a tombstone).
+    replaced_deleted: bool = False
 
 
 def _same_text(left: str, right: str) -> bool:
@@ -186,8 +189,11 @@ def _preference_out(
     preference: TastePreference, by_key: dict[str, TastePreference]
 ) -> TastePreferenceOut:
     replacement = by_key.get(preference.replaced_by) if preference.replaced_by else None
+    gone = replacement is not None and replacement.status == "deleted"
     return TastePreferenceOut(
-        **preference.model_dump(), replaced_text=replacement.text if replacement else None
+        **preference.model_dump(),
+        replaced_text=replacement.text if replacement and not gone else None,
+        replaced_deleted=gone,
     )
 
 
@@ -213,11 +219,21 @@ def post_preference(body: TextIn, store: StoreDep) -> TastePreference:
 
 @router.patch("/preferences/{key}")
 def patch_preference(key: str, body: TextIn, store: StoreDep) -> TastePreference:
+    # Only an active preference can be edited; a replaced one or a tombstone is "not found".
+    if not any(p.key == key for p in list_taste_preferences(store)):
+        raise ApiError(404, "not_found")
     _check_new_text(store, body.text, key)
     preference = update_taste_preference(store, key, body.text)
     if preference is None:
         raise ApiError(404, "not_found")
     return preference
+
+
+# Declared before `/preferences/{key}` so "replaced" is not read as a key.
+@router.delete("/preferences/replaced")
+def clear_replaced(store: StoreDep) -> dict[str, int]:
+    """Delete the replaced preferences and tombstones; the active ones stay."""
+    return {"deleted": clear_replaced_taste_preferences(store)}
 
 
 @router.delete("/preferences/{key}", status_code=204)

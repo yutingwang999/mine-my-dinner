@@ -103,7 +103,8 @@
     "memory_changed": "这条记忆后来改过了，没有撤销。",
     "already_undone": "已经撤销过了。",
     "not_a_candidate": "请从列出的菜里选。",
-    "duplicate_note": "已经有一样的笔记了。"
+    "duplicate_note": "已经有一样的笔记了。",
+    "duplicate_preference": "这条偏好已经有了。"
   },
   "review": {
     "amountVague": "适量",
@@ -387,6 +388,34 @@
     "plenty": "充足",
     "low": "少量",
     "none": "没有"
+  },
+  "recipeMemory": {
+    "title": "我的评价",
+    "rating": "评分",
+    "stars": "{n} 星",
+    "clearRating": "清除评分",
+    "noNotes": "还没有笔记",
+    "noteText": "笔记",
+    "addNote": "加一条笔记",
+    "notesTitle": "笔记",
+    "markerCount": "笔记 {n}",
+    "markerLabel": "“{title}”的笔记（{n}）"
+  },
+  "tasteMemory": {
+    "title": "我的口味偏好",
+    "none": "还没有记录偏好。",
+    "noted": "{days, plural, =0 {今天记的} other {记了 # 天}}",
+    "stale": "已记了 {days} 天，还适用吗？",
+    "stillTrue": "仍然适用",
+    "preferenceText": "偏好",
+    "addPreference": "加一条偏好",
+    "replaced": "已替换的（{n}）",
+    "replacedBy": "被“{replacement}”替换",
+    "replacedByDeleted": "被已删除的记忆替换",
+    "deletedMemory": "此记忆已删除",
+    "clearHistory": "清空全部历史记忆",
+    "clearHistoryConfirm": "清空全部历史记忆？",
+    "addOpen": "加偏好"
   },
   "people": {
     "title": "用餐者",
