@@ -3,10 +3,12 @@
 import { useFormatter, useTranslations } from "next-intl";
 
 import { DinerCard, type DinerDraft } from "@/components/DinerCard";
+import { MemoryNote } from "@/components/MemoryNote";
 import { Notice } from "@/components/Notice";
 import { PlanCard } from "@/components/PlanCard";
 import { RequestStylePrompt } from "@/components/RequestStylePrompt";
 import { ShoppingList } from "@/components/ShoppingList";
+import type { MemoryItem } from "@/lib/api";
 import type {
   AskedQuestion,
   ChatPlan,
@@ -37,6 +39,8 @@ type Props = {
   /** The thread takes manual edits of its newest card now (the thread read's `editable`). */
   editable?: boolean;
   threadId?: string | null;
+  /** Gets the memory item a line's undo, choice or answer returned. */
+  onMemoryChange?: (item: MemoryItem) => void;
   /** Gets the card a manual edit of the newest plan returned. */
   onEdited?: (plan: ChatPlan) => void;
   /** A manual edit was refused because the thread is busy. */
@@ -102,6 +106,7 @@ export function MessageList({
   editable = false,
   threadId = null,
   onEdited,
+  onMemoryChange,
   onEditRefused,
   onEditing,
   savedPlanId = null,
@@ -137,15 +142,27 @@ export function MessageList({
     if (item.type === "assistant" && item.plan) newestPlan = index;
   });
 
+  // Keys that survive a memory item streaming in above later items: a memory item is keyed by its
+  // write, the others by their place among the non-memory items.
+  let others = 0;
+  const keys = items.map((item) => (item.type === "memory" ? `memory-${item.writeId}` : `item-${others++}`));
+
   return (
     <div className="chat-thread">
       <ul className="chat-log" aria-live="polite">
         {items.map((item, index) => {
           if (item.type === "user") {
             return (
-              <li key={index} className="chat-message chat-user">
+              <li key={keys[index]} className="chat-message chat-user">
                 <strong className="sr-only">{t("you")}</strong>
                 <p>{item.text}</p>
+              </li>
+            );
+          }
+          if (item.type === "memory") {
+            return (
+              <li key={keys[index]} className="chat-memory">
+                <MemoryNote item={item} onChange={onMemoryChange ?? (() => {})} />
               </li>
             );
           }
@@ -153,14 +170,14 @@ export function MessageList({
             const text = askedText(item.value);
             if (!text) return null;
             return (
-              <li key={index} className="chat-message chat-assistant">
+              <li key={keys[index]} className="chat-message chat-assistant">
                 <strong className="sr-only">{t("assistant")}</strong>
                 <p>{text}</p>
               </li>
             );
           }
           return (
-            <li key={index} className="chat-message chat-assistant">
+            <li key={keys[index]} className="chat-message chat-assistant">
               <strong className="sr-only">{t("assistant")}</strong>
               {item.text && <p>{item.text}</p>}
               {/* The model's note was written for the plan it made, not the edited one. */}

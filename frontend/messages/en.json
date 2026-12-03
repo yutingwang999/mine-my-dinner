@@ -96,7 +96,14 @@
     "already_in_plan": "This dish is already in the plan.",
     "not_in_plan": "This dish is no longer in the plan.",
     "conversation_exists": "This conversation has new messages again, so the plan can't be deleted.",
-    "stream_interrupted": "The connection was interrupted. Please try again."
+    "stream_interrupted": "The connection was interrupted. Please try again.",
+    "not_undoable": "This line can't be undone.",
+    "not_choosable": "This line no longer needs a choice.",
+    "not_offered": "This line has already been handled.",
+    "memory_changed": "This memory was changed since, so it wasn't undone.",
+    "already_undone": "Already undone.",
+    "not_a_candidate": "Pick one of the listed dishes.",
+    "duplicate_note": "That note already exists."
   },
   "review": {
     "amountVague": "Unspecified amount",
@@ -524,6 +531,30 @@
   },
   "chat": {
     "title": "Plan a meal",
+    "memory": {
+      "rating": "Noted: {title}, {score} out of 5",
+      "note": "Note saved for {title}: {text}",
+      "said": " (you said “{said}”)",
+      "preferenceAdd": "Preference saved: {text}",
+      "preferenceReplaces": "Preference saved: {text} (replaces “{old}”)",
+      "preferenceSame": "Already noted: {text}",
+      "ruleRestriction": "Saved as something you don't eat: {shown}",
+      "ruleDislike": "Saved as something you don't like: {shown}",
+      "ruleKnown": "Already saved: {shown}",
+      "allergyOffer": "Save “{name}” as your allergy?",
+      "allergyAccept": "Save as allergy",
+      "allergyDecline": "No",
+      "allergyConfirmed": "Allergy saved: {name}",
+      "textOffer": "“{food}” isn't in the dictionary, so it can't be saved as an allergy. Save it as a text rule for now? It only catches dishes that name it. To save it as an allergy, add it on the dictionary page and say it again.",
+      "textAccept": "Save as rule",
+      "allergyDeclined": "Not saved as an allergy",
+      "choose": "Which dish is this for?",
+      "chooseNone": "None of these",
+      "notFound": "Couldn't find “{dish}”, so nothing was saved.",
+      "dismissed": "Dismissed",
+      "undo": "Undo",
+      "undone": "Undone"
+    },
     "history": {
       "navLabel": "Conversations",
       "openMenu": "Open the conversation list",

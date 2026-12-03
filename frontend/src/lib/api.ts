@@ -347,6 +347,38 @@ function query(params: Record<string, string | number | null | undefined>): stri
   return text ? `?${text}` : "";
 }
 
+/** One candidate dish of a rating or note line that waits for the user's choice. */
+export type MemoryCandidate = { recipe_id: number; title: string };
+
+/**
+ * One line of a memory item (backend memory/apply.py decisions). Which fields are set depends
+ * on `kind` and `state`; the kinds are rating, note, preference, rule, allergy and diet_word.
+ */
+export type MemoryLine = {
+  index: number;
+  kind: string;
+  state: string;
+  title?: string;
+  score?: number;
+  text?: string | null;
+  /** The user's name for the dish, when the matching model picked the recipe. */
+  said?: string;
+  candidates?: MemoryCandidate[];
+  dish?: string;
+  action?: "add" | "same" | "replaces";
+  replaced_text?: string | null;
+  rule_type?: string;
+  shown?: string;
+  upgraded_from?: string | null;
+  target?: "allergen" | "ingredient" | "text";
+  allergen?: string;
+  ingredient_name?: string;
+  food?: string;
+};
+
+/** What the chat remembered from one user message, shown right under it. */
+export type MemoryItem = { type: "memory"; write_id: number; user_index: number; lines: MemoryLine[] };
+
 export const api = {
   importText: (text: string) => postJson<RecipeDraft>("/api/imports/text", { text }),
   importUrl: (url: string) => postJson<RecipeDraft>("/api/imports/url", { url }),
@@ -424,6 +456,12 @@ export const api = {
   deleteIngredient: (id: number) => remove(`/api/ingredients/${id}`),
   listUserCookware: () => get<DictionaryEntry[]>("/api/cookware?source=user"),
   deleteCookware: (id: number) => remove(`/api/cookware/${id}`),
+  undoMemory: (writeId: number, index: number) =>
+    postJson<MemoryItem>(`/api/memory/writes/${writeId}/lines/${index}/undo`, {}),
+  chooseMemoryDish: (writeId: number, index: number, recipeId: number | null) =>
+    postJson<MemoryItem>(`/api/memory/writes/${writeId}/lines/${index}/choose`, { recipe_id: recipeId }),
+  confirmMemoryAllergy: (writeId: number, index: number, accept: boolean) =>
+    postJson<MemoryItem>(`/api/memory/writes/${writeId}/lines/${index}/confirm`, { accept }),
   listUnresolved: () => get<Unresolved>("/api/allergens/unresolved"),
   /** The category and stock mode are used only when a new entry is created for a name. */
   resolveAllergens: (

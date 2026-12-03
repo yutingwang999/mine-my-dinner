@@ -1349,3 +1349,41 @@ button.plan-add-open {
 .shopping-notes {
   margin-top: var(--sp-2);
 }
+
+/* What the chat remembered from a message: muted small lines right under it. */
+.chat-memory {
+  align-self: flex-end;
+  max-width: 80%;
+}
+
+.memory-note {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.memory-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+.memory-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.memory-undone {
+  text-decoration: line-through;
+}
+
+.memory-line > .notice {
+  flex-basis: 100%;
+}
