@@ -6,10 +6,12 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from langgraph.store.memory import InMemoryStore
 from sqlalchemy import Engine, create_engine, event, func, select
 from sqlalchemy.orm import Session
 
-from minemydinner.agent.checkpoint import open_checkpointer
+from minemydinner.agent.checkpoint import open_checkpointer, open_store
+from minemydinner.api.deps import get_store
 from minemydinner.db import get_session
 from minemydinner.main import app
 from minemydinner.models import Base
@@ -34,6 +36,9 @@ def engine(test_settings: Settings) -> Iterator[Engine]:
     # CREATE INDEX CONCURRENTLY, which waits for every open transaction, so on an empty
     # database (CI) it would wait forever for the test's own session.
     with open_checkpointer(test_settings.test_database_url):
+        pass
+    # The Store's setup also runs CREATE INDEX CONCURRENTLY, so it goes here too.
+    with open_store(test_settings.test_database_url):
         pass
     test_engine = create_engine(test_settings.test_database_url)
     yield test_engine
@@ -85,8 +90,15 @@ def session(engine: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture
-def client(session: Session) -> Iterator[TestClient]:
+def memory_store() -> InMemoryStore:
+    """A fresh in-memory Store per test; API tests inspect what was written to it."""
+    return InMemoryStore()
+
+
+@pytest.fixture
+def client(session: Session, memory_store: InMemoryStore) -> Iterator[TestClient]:
     app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_store] = lambda: memory_store
     yield TestClient(app, base_url="http://localhost")
     app.dependency_overrides.clear()
 

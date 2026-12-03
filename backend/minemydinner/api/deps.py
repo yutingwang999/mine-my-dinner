@@ -1,8 +1,9 @@
 from functools import lru_cache
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.responses import JSONResponse
+from langgraph.store.base import BaseStore
 
 from minemydinner.agent.labels import replace_nicknames, restore_labels
 from minemydinner.db import SessionFactory
@@ -71,3 +72,11 @@ def get_llm_client() -> LLMClient:
         pre_hooks=(replace_nicknames,),
         post_hooks=(restore_labels,),
     )
+
+
+def get_store(request: Request) -> BaseStore:
+    """The memory Store the app opened at startup."""
+    return request.app.state.store
+
+
+StoreDep = Annotated[BaseStore, Depends(get_store)]

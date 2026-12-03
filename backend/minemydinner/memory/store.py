@@ -1,0 +1,195 @@
+"""Dish notes and taste preferences, kept in the LangGraph Store.
+
+Notes live under `("recipe_notes", str(recipe_id))`, preferences under `("preferences",)`.
+Every value carries its own timestamps (ISO strings) so the order never depends on the
+Store backend.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from langgraph.store.base import BaseStore
+from pydantic import BaseModel
+
+PREFERENCES = ("preferences",)
+# The Store's search returns 10 items unless told otherwise; one dish or one person's
+# preferences never come near this.
+SEARCH_LIMIT = 1000
+
+
+class Note(BaseModel):
+    key: str
+    recipe_id: int
+    text: str
+    created_at: datetime
+    source: str
+
+
+class TastePreference(BaseModel):
+    key: str
+    text: str
+    created_at: datetime
+    confirmed_at: datetime
+    status: Literal["active", "replaced"]
+    replaced_by: str | None
+
+
+def _notes_namespace(recipe_id: int) -> tuple[str, str]:
+    return ("recipe_notes", str(recipe_id))
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _same_text(left: str, right: str) -> bool:
+    return left.strip().casefold() == right.strip().casefold()
+
+
+def _note(recipe_id: int, key: str, value: dict[str, Any]) -> Note:
+    return Note(
+        key=key,
+        recipe_id=recipe_id,
+        text=value["text"],
+        created_at=value["created_at"],
+        source=value["source"],
+    )
+
+
+def _preference(key: str, value: dict[str, Any]) -> TastePreference:
+    return TastePreference(
+        key=key,
+        text=value["text"],
+        created_at=value["created_at"],
+        confirmed_at=value["confirmed_at"],
+        status=value["status"],
+        replaced_by=value.get("replaced_by"),
+    )
+
+
+# ---- dish notes ----
+
+
+def list_notes(store: BaseStore, recipe_id: int) -> list[Note]:
+    """The recipe's notes, newest first."""
+    items = store.search(_notes_namespace(recipe_id), limit=SEARCH_LIMIT)
+    notes = [_note(recipe_id, item.key, item.value) for item in items]
+    return sorted(notes, key=lambda note: note.created_at, reverse=True)
+
+
+def add_note(
+    store: BaseStore,
+    recipe_id: int,
+    text: str,
+    source: Literal["chat", "page"],
+    write_id: int | None,
+) -> Note | None:
+    """Save a note; None when the recipe already has an equal one."""
+    if any(_same_text(note.text, text) for note in list_notes(store, recipe_id)):
+        return None
+    key = uuid.uuid4().hex
+    value = {"text": text.strip(), "created_at": _now(), "source": source, "write_id": write_id}
+    store.put(_notes_namespace(recipe_id), key, value)
+    return _note(recipe_id, key, value)
+
+
+def update_note(store: BaseStore, recipe_id: int, key: str, text: str) -> Note | None:
+    item = store.get(_notes_namespace(recipe_id), key)
+    if item is None:
+        return None
+    value = {**item.value, "text": text.strip()}
+    store.put(_notes_namespace(recipe_id), key, value)
+    return _note(recipe_id, key, value)
+
+
+def delete_note(store: BaseStore, recipe_id: int, key: str) -> bool:
+    if store.get(_notes_namespace(recipe_id), key) is None:
+        return False
+    store.delete(_notes_namespace(recipe_id), key)
+    return True
+
+
+def delete_recipe_notes(store: BaseStore, recipe_id: int) -> None:
+    for item in store.search(_notes_namespace(recipe_id), limit=SEARCH_LIMIT):
+        store.delete(_notes_namespace(recipe_id), item.key)
+
+
+def note_counts(store: BaseStore, recipe_ids: list[int]) -> dict[int, int]:
+    return {recipe_id: len(list_notes(store, recipe_id)) for recipe_id in recipe_ids}
+
+
+# ---- taste preferences ----
+
+
+def list_taste_preferences(
+    store: BaseStore, include_replaced: bool = False
+) -> list[TastePreference]:
+    """The taste preferences, newest first; replaced ones only when asked for."""
+    items = store.search(PREFERENCES, limit=SEARCH_LIMIT)
+    preferences = [_preference(item.key, item.value) for item in items]
+    if not include_replaced:
+        preferences = [item for item in preferences if item.status == "active"]
+    return sorted(preferences, key=lambda item: item.created_at, reverse=True)
+
+
+def add_taste_preference(store: BaseStore, text: str, write_id: int | None) -> TastePreference:
+    key = uuid.uuid4().hex
+    now = _now()
+    value = {
+        "text": text.strip(),
+        "created_at": now,
+        "confirmed_at": now,
+        "status": "active",
+        "replaced_by": None,
+        "write_id": write_id,
+    }
+    store.put(PREFERENCES, key, value)
+    return _preference(key, value)
+
+
+def restate_taste_preference(store: BaseStore, key: str) -> TastePreference | None:
+    """The user said it again: record when it was last confirmed."""
+    item = store.get(PREFERENCES, key)
+    if item is None:
+        return None
+    value = {**item.value, "confirmed_at": _now()}
+    store.put(PREFERENCES, key, value)
+    return _preference(key, value)
+
+
+def replace_taste_preference(
+    store: BaseStore, old_key: str, text: str, write_id: int | None
+) -> TastePreference | None:
+    """Save a new preference and mark the old one replaced by it."""
+    old = store.get(PREFERENCES, old_key)
+    if old is None:
+        return None
+    new = add_taste_preference(store, text, write_id)
+    store.put(PREFERENCES, old_key, {**old.value, "status": "replaced", "replaced_by": new.key})
+    return new
+
+
+def update_taste_preference(store: BaseStore, key: str, text: str) -> TastePreference | None:
+    item = store.get(PREFERENCES, key)
+    if item is None:
+        return None
+    value = {**item.value, "text": text.strip()}
+    store.put(PREFERENCES, key, value)
+    return _preference(key, value)
+
+
+def delete_taste_preference(store: BaseStore, key: str) -> bool:
+    if store.get(PREFERENCES, key) is None:
+        return False
+    store.delete(PREFERENCES, key)
+    return True
+
+
+def reactivate_taste_preference(store: BaseStore, key: str) -> bool:
+    """Bring a replaced preference back."""
+    item = store.get(PREFERENCES, key)
+    if item is None:
+        return False
+    store.put(PREFERENCES, key, {**item.value, "status": "active", "replaced_by": None})
+    return True

@@ -119,8 +119,15 @@ from minemydinner.settings import Settings, get_settings
 
 EVAL_TASK = "planning_eval"
 # The tables the cleanup keeps: the migration marker, the cost records, and the planning
-# records (all of which the evaluation reads), and the checkpointer's migration marker.
-KEPT_TABLES = ("alembic_version", "llm_calls", "planning_runs", "checkpoint_migrations")
+# records (all of which the evaluation reads), and the checkpointer's and memory store's tables.
+KEPT_TABLES = (
+    "alembic_version",
+    "llm_calls",
+    "planning_runs",
+    "checkpoint_migrations",
+    "store",
+    "store_migrations",
+)
 
 
 class UnsafeDatabase(Exception):
