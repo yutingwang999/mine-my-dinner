@@ -3,7 +3,9 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Fragment, useCallback, useEffect, useState } from "react";
 
+import { Notice } from "@/components/Notice";
 import { Link } from "@/i18n/navigation";
+import { ApiError } from "@/lib/api";
 import type { Locale } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
 import { deleteSavedPlan, listSavedPlans, type SavedPlan, savedPlanList } from "@/lib/history";
@@ -160,7 +162,7 @@ function PlanCard({
           {!plan.conversation_exists && (
             <button
               type="button"
-              className="plan-remove"
+              className="btn-danger-text btn-small plan-remove"
               aria-label={t("deletePlan")}
               onClick={() => onDelete(plan)}
             >
@@ -195,18 +197,18 @@ function PlanCard({
       )}
       {hasList && (
         <div className="actions">
-          <button type="button" className="btn-text" disabled={busy} onClick={() => void toggle()}>
+          <button type="button" className="btn-text btn-small" disabled={busy} onClick={() => void toggle()}>
             {open ? t("hideList") : t("showList")}
           </button>
           {confirmed && (
-            <button type="button" className="btn-text" disabled={busy} onClick={() => void copy()}>
+            <button type="button" className="btn-text btn-small" disabled={busy} onClick={() => void copy()}>
               {t("copyList")}
             </button>
           )}
           {plan.conversation_exists ? (
             <button
               type="button"
-              className="btn-text"
+              className="btn-text btn-small"
               disabled={disabled}
               onClick={() => onOpenConversation(plan.thread_id)}
             >
@@ -220,11 +222,11 @@ function PlanCard({
       {!hasList && plan.conversation_exists && (
         <div className="actions">
           <button
-              type="button"
-              className="btn-text"
-              disabled={disabled}
-              onClick={() => onOpenConversation(plan.thread_id)}
-            >
+            type="button"
+            className="btn-text btn-small"
+            disabled={disabled}
+            onClick={() => onOpenConversation(plan.thread_id)}
+          >
             {t("back")}
           </button>
         </div>
@@ -234,11 +236,7 @@ function PlanCard({
           {t("copied")}
         </p>
       )}
-      {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(error)}
-        </p>
-      )}
+      {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
       {fallback !== null && (
         <>
           <p className="hint">{tr("shopping.copyFailed")}</p>
@@ -292,8 +290,10 @@ export function PlansView({ onOpenConversation, reloadKey = 0, disabled = false 
       await deleteSavedPlan(target.plan_id);
       setPlans((current) => (current ?? []).filter((plan) => plan.plan_id !== target.plan_id));
     } catch (caught) {
-      setError(caught);
-      // The plan may have changed on the server (its conversation exists after all): read it again.
+      // Already gone (deleted in another tab): reading the plans again is all there is to say.
+      // Otherwise the plan may have changed on the server (its conversation exists after all,
+      // `conversation_exists`): say why and read it again.
+      if (!(caught instanceof ApiError && caught.status === 404)) setError(caught);
       load();
     } finally {
       setDeleting(null);
@@ -304,11 +304,7 @@ export function PlansView({ onOpenConversation, reloadKey = 0, disabled = false 
   return (
     <div className="plans-view">
       <h1 className="sr-only">{tr("chat.history.plans")}</h1>
-      {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(error)}
-        </p>
-      )}
+      {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
       {plans === null && <p className="hint">{t("loading")}</p>}
       {plans?.length === 0 && <p className="hint">{t("empty")}</p>}
       {plans && plans.length > 0 && (
@@ -336,7 +332,7 @@ export function PlansView({ onOpenConversation, reloadKey = 0, disabled = false 
               <button type="button" disabled={busy} onClick={() => setDeleting(null)}>
                 {common("cancel")}
               </button>
-              <button type="button" className="btn-danger-solid" disabled={busy} onClick={() => void confirmDelete()}>
+              <button type="button" className="btn-danger" disabled={busy} onClick={() => void confirmDelete()}>
                 {common("delete")}
               </button>
             </div>

@@ -1,0 +1,212 @@
+/* The people page and the rule editor shared with the diner card. */
+
+/* The people page: one line per person in three columns, name | rules | actions. The rows
+   share the list's columns (subgrid), so the action slots line up on every row. */
+.people-list {
+  list-style: none;
+  display: grid;
+  grid-template-columns: fit-content(12rem) minmax(0, 1fr) repeat(3, max-content);
+}
+
+.person {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: start;
+  column-gap: var(--sp-3);
+  row-gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.person:last-child {
+  border-bottom: none;
+}
+
+.person:hover {
+  background: color-mix(in srgb, var(--border) 35%, transparent);
+}
+
+/* The name column is as wide as the diner card's, at least. */
+.person-name {
+  grid-column: 1;
+  min-width: 7rem;
+  overflow-wrap: anywhere;
+  line-height: var(--control-height-small);
+}
+
+.person-name input {
+  width: 100%;
+  --control-height: var(--control-height-small);
+}
+
+/* Wrapped rules start under the first rule, never under the name or the actions. */
+.person-rules {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-height: var(--control-height-small);
+}
+
+.person-rules > .hint {
+  line-height: var(--control-height-small);
+}
+
+.rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-1) 0 var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--fs-sm);
+  line-height: 1.6rem;
+}
+
+/* The remove button is a btn-remove; here only its size and round shape (specific enough to
+   beat the button kind's padding). */
+.rule-chip > button.rule-chip-remove {
+  min-height: 0;
+  height: 1.25rem;
+  width: 1.25rem;
+  padding: 0;
+  border-radius: 999px;
+  line-height: 1;
+}
+
+/* The action slots are grid items of the row; an empty slot keeps its column. */
+.person-actions {
+  display: contents;
+}
+
+/* The buttons are btn-small; here only the no-wrap rule. */
+.person-actions > button {
+  white-space: nowrap;
+}
+
+.person-add {
+  grid-column: 3;
+}
+
+.person-rename,
+.person-actions > .person-slot:nth-child(2) {
+  grid-column: 4;
+}
+
+.person-delete,
+.person-actions > .person-slot:nth-child(3) {
+  grid-column: 5;
+}
+
+/* Delete's question and the notes, warnings, and rule editor go under the rules column. */
+.person-actions > .inline-confirm,
+.person-note,
+.person-edit {
+  grid-column: 2 / -1;
+}
+
+/* A person's notes (food-like nickname, a refused rule) are inline <Notice> lines under the
+   rules, not boxed notices that outweigh the row. */
+.person .person-note {
+  margin: 0;
+}
+
+.person-edit.diner-edit {
+  padding: 0;
+}
+
+@media (max-width: 40rem) {
+  .people-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .person {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .person-name {
+    min-width: 0;
+    max-width: 50%;
+  }
+
+  .person-rules {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+
+  .person-actions {
+    display: flex;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    gap: var(--sp-1);
+  }
+
+  .person-actions > button.btn-text:first-child {
+    padding-left: 0;
+  }
+
+  .person-slot {
+    display: none;
+  }
+
+  .person-actions > .inline-confirm,
+  .person-note,
+  .person-edit {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+}
+
+/* The rule editor (diner card and People page): the fields row, then the editor's inline
+   notice under it. */
+.rule-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+/* The fields have fixed widths, the third (allergen, ingredient search or text) the same for
+   every target kind, so "Add rule" at the end of the row never moves when the kind changes.
+   On a narrow screen the row wraps as a whole; no field is wider than the screen. */
+.rule-type {
+  width: 9rem;
+  max-width: 100%;
+}
+
+.rule-target {
+  width: 13rem;
+  max-width: 100%;
+}
+
+.rule-value {
+  width: 12rem;
+  max-width: 100%;
+}
+
+.rule-type select,
+.rule-target select,
+.rule-value select,
+.rule-value input:not([type="checkbox"]),
+.rule-ingredient .search-bar input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* A chosen ingredient fills the third field's place: its name and a × to choose again. */
+.rule-chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--control-height);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Its results open in the shared dictionary-search dropdown (import-review.css), so the
+   other controls of the row stay on their line. */

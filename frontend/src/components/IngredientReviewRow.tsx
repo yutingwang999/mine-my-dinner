@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AllergenPicker } from "@/components/AllergenPicker";
 import { DictionarySearch, namesEntry } from "@/components/DictionarySearch";
 import { EntryTypeFields, useEntryType } from "@/components/EntryTypeFields";
+import { Notice } from "@/components/Notice";
 import {
   type Allergen,
   api,
@@ -141,39 +142,55 @@ function CreateIngredient({
   const ownerId = error?.code === "term_conflict" ? Number(error.body.owner_id) : null;
 
   return (
-    <div>
+    <div className="entry-form">
       {owner && (
-        <div className="notice notice-warning actions">
-          <span>{t("ownedName", { term: owner.term, entry: owner.entry })}</span>
-          <button type="button" onClick={() => onLinkExisting(owner.id, owner.entry)}>
-            {t("linkToEntry", { entry: owner.entry })}
-          </button>
-          <Link href="/dictionary" target="_blank">
-            {t("manageInDictionary")}
-          </Link>
-        </div>
+        <Notice kind="warning" inline>
+          <p>{t("ownedName", { term: owner.term, entry: owner.entry })}</p>
+          <div className="actions">
+            <button type="button" className="btn-small" onClick={() => onLinkExisting(owner.id, owner.entry)}>
+              {t("linkToEntry", { entry: owner.entry })}
+            </button>
+            <Link href="/dictionary" target="_blank">
+              {t("manageInDictionary")}
+            </Link>
+          </div>
+        </Notice>
       )}
-      <label className="mini-field">
-        {t("nameZh")}
-        <input value={nameZh} onChange={(event) => setNameZh(event.target.value)} />
-      </label>
-      <label className="mini-field">
-        {t("nameEn")}
-        <input value={nameEn} onChange={(event) => setNameEn(event.target.value)} />
-      </label>
-      <EntryTypeFields type={type} fieldClass="mini-field" />
+      <div className="entry-fields">
+        <label className="mini-field">
+          {t("nameZh")}
+          <input value={nameZh} onChange={(event) => setNameZh(event.target.value)} />
+        </label>
+        <label className="mini-field">
+          {t("nameEn")}
+          <input value={nameEn} onChange={(event) => setNameEn(event.target.value)} />
+        </label>
+        <EntryTypeFields type={type} fieldClass="mini-field" />
+      </div>
       <AllergenPicker name={line.name} onChange={setAllergens} onSuggestion={type.applySuggestion} />
-      <button type="button" className="btn-primary" disabled={busy || owner !== null} onClick={create}>
-        {busy ? t("creating") : t("create")}
-      </button>
-      <button type="button" onClick={onCancel}>
-        {tLine("cancel")}
-      </button>
-      {error && <p role="alert">{errorText(error)}</p>}
-      {ownerId !== null && (
-        <button type="button" onClick={() => onLinkExisting(ownerId, String(error?.body.term ?? ""))}>
-          {t("linkToOwner")}
+      <div className="actions">
+        <button type="button" className="btn-primary" disabled={busy || owner !== null} onClick={create}>
+          {busy ? t("creating") : t("create")}
         </button>
+        <button type="button" onClick={onCancel}>
+          {tLine("cancel")}
+        </button>
+      </div>
+      {error && (
+        <Notice kind="error" inline>
+          <p>{errorText(error)}</p>
+          {ownerId !== null && (
+            <div className="actions">
+              <button
+                type="button"
+                className="btn-small"
+                onClick={() => onLinkExisting(ownerId, String(error?.body.term ?? ""))}
+              >
+                {t("linkToOwner")}
+              </button>
+            </div>
+          )}
+        </Notice>
       )}
     </div>
   );
@@ -301,11 +318,11 @@ export function IngredientReviewRow({
         </span>
         <span className="line-actions">
           {onUngroup && (
-            <button type="button" className="compact" onClick={onUngroup}>
+            <button type="button" className="btn-small" onClick={onUngroup}>
               {t("choiceOut")}
             </button>
           )}
-          <button type="button" className="btn-danger compact" onClick={onRemove}>
+          <button type="button" className="btn-remove btn-small" onClick={onRemove}>
             {t("remove")}
           </button>
         </span>
@@ -357,7 +374,7 @@ export function IngredientReviewRow({
               </option>
               {UNITS.map((value) => (
                 <option key={value} value={value}>
-                  {tUnit(value)}
+                  {tUnit(value, { count: 1 })}
                 </option>
               ))}
             </select>
@@ -418,7 +435,11 @@ export function IngredientReviewRow({
         )}
       </div>
 
-      {problem && <p className="notice notice-warning">{t("zeroAmount")}</p>}
+      {problem && (
+        <Notice kind="error" inline>
+          {t("zeroAmount")}
+        </Notice>
+      )}
       <div className="line-status">
         {line.ingredient_id !== null ? (
           <>
@@ -426,6 +447,7 @@ export function IngredientReviewRow({
             <span className="dish-toggles">
               <button
                 type="button"
+                className="btn-small"
                 onClick={() => {
                   const name = line.linkedName ?? line.name;
                   setPrevious({
@@ -455,7 +477,7 @@ export function IngredientReviewRow({
           <>
             {t("skipped")}{" "}
             <span className="dish-toggles">
-              <button type="button" onClick={() => update({ skipped: false, touched: true })}>
+              <button type="button" className="btn-small" onClick={() => update({ skipped: false, touched: true })}>
                 {t("undoSkip")}
               </button>
             </span>
@@ -465,7 +487,7 @@ export function IngredientReviewRow({
             <strong>{t("unmatched")}</strong>
             <span className="dish-toggles">
               {previous && (
-                <button type="button" onClick={() => {
+                <button type="button" className="btn-small" onClick={() => {
                     update({
                       ingredient_id: previous.id,
                       linkedName: previous.name,
@@ -482,6 +504,7 @@ export function IngredientReviewRow({
               )}
               <button
                 type="button"
+                className="btn-small"
                 aria-expanded={mode === "link"}
                 onClick={() => setMode(mode === "link" ? "idle" : "link")}
               >
@@ -489,6 +512,7 @@ export function IngredientReviewRow({
               </button>
               <button
                 type="button"
+                className="btn-small"
                 aria-expanded={mode === "create"}
                 onClick={() => setMode(mode === "create" ? "idle" : "create")}
               >
@@ -496,6 +520,7 @@ export function IngredientReviewRow({
               </button>
               <button
                 type="button"
+                className="btn-small"
                 onClick={() => {
                   setPrevious(null);
                   update({ skipped: true, touched: true });
@@ -508,21 +533,23 @@ export function IngredientReviewRow({
         )}
       </div>
       {conflict && (
-        <div className="notice notice-warning actions">
-          <span>
+        <Notice kind="warning" inline>
+          <p>
             {t("nameConflict", {
               name: line.name,
               entry: conflict.entry,
               linked: line.linkedName ?? line.name,
             })}
-          </span>
-          <button type="button" onClick={() => link(conflict.id, conflict.entry)}>
-            {t("relinkTo", { entry: conflict.entry })}
-          </button>
-          <button type="button" onClick={() => setKept(line.name)}>
-            {t("keepLink", { linked: line.linkedName ?? line.name })}
-          </button>
-        </div>
+          </p>
+          <div className="actions">
+            <button type="button" className="btn-small" onClick={() => link(conflict.id, conflict.entry)}>
+              {t("relinkTo", { entry: conflict.entry })}
+            </button>
+            <button type="button" className="btn-small" onClick={() => setKept(line.name)}>
+              {t("keepLink", { linked: line.linkedName ?? line.name })}
+            </button>
+          </div>
+        </Notice>
       )}
       {mode === "link" && line.ingredient_id === null && (
         <div className="line-panel">

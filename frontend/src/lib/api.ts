@@ -255,22 +255,62 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit): Promise<T> {
+/** The text the Next.js rewrite proxy (and the backend, as text/plain) sends with a bare 500. */
+const PROXY_FAILURE_TEXT = "Internal Server Error";
+
+/**
+ * True when a response without an API code means the request never reached the backend.
+ * The Next.js rewrite proxy answers a request it could not pass on (backend down, connection
+ * reset, its `proxyTimeout` of 180 s in next.config.ts) with a 500 whose body is "Internal Server Error" and which has no
+ * Content-Type (`next/dist/server/lib/router-utils/proxy-request.js`). The backend's own 500
+ * (Starlette's `ServerErrorMiddleware`, or uvicorn) has the same text but always says
+ * text/plain, so it keeps the generic error. A 502, 503 or 504 without a code comes from
+ * another proxy in front of the app.
+ */
+function neverReached(response: Response, text: string): boolean {
+  if (response.status === 502 || response.status === 503 || response.status === 504) return true;
+  return (
+    response.status === 500 && !response.headers.has("content-type") && text.trim() === PROXY_FAILURE_TEXT
+  );
+}
+
+/** The error a failed response stands for; shared by every helper that calls the backend. */
+export async function responseError(response: Response): Promise<ApiError> {
+  const text = await response.text().catch(() => "");
+  let body: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      body = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Not JSON: no API code.
+  }
+  if (typeof body.code === "string") {
+    return new ApiError(response.status, body.code, body.suggest_paste === true, body);
+  }
+  if (neverReached(response, text)) return new ApiError(0, "network");
+  return new ApiError(response.status, "unknown", false, body);
+}
+
+/** `fetch`, with a request that never reaches the backend thrown as `ApiError(0, "network")`. */
+export async function fetchOrFail(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, init);
   } catch {
     throw new ApiError(0, "network");
   }
+  if (!response.ok) throw await responseError(response);
+  return response;
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetchOrFail(path, init);
   if (response.status === 204) {
     return undefined as T;
   }
-  if (response.ok) {
-    return (await response.json()) as T;
-  }
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  const code = typeof body.code === "string" ? body.code : "unknown";
-  throw new ApiError(response.status, code, body.suggest_paste === true, body);
+  return (await response.json()) as T;
 }
 
 function postJson<T>(path: string, data: unknown): Promise<T> {

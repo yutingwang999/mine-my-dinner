@@ -13,6 +13,7 @@ import {
   STOCK_MODES,
   type StockMode,
 } from "@/lib/api";
+import { Notice } from "@/components/Notice";
 import { useErrorText } from "@/lib/errors";
 
 type AllergenState = "unknown" | "none" | "contains";
@@ -129,7 +130,7 @@ export function EditIngredient({
         <legend>{tDictionary("allergensLabel")}</legend>
         <div>
           {states.map(([value, label]) => (
-            <label key={value} style={{ marginRight: "0.75rem" }}>
+            <label key={value} className="radio-option">
               <input
                 type="radio"
                 name={`allergens-${entry.id}`}
@@ -171,7 +172,7 @@ export function EditIngredient({
           {tCommon("cancel")}
         </button>
       </div>
-      {error !== null && <p role="alert">{errorText(error)}</p>}
+      {error !== null && <Notice kind="error" inline>{errorText(error)}</Notice>}
     </div>
   );
 }

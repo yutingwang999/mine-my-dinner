@@ -20,7 +20,12 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.edits import EditError, newest_reply_id, recheck
 from minemydinner.agent.plan_card import meal_constraints
-from minemydinner.agent.saving import card_fingerprint, list_view, write_saved_plan
+from minemydinner.agent.saving import (
+    card_fingerprint,
+    list_view,
+    same_people,
+    write_saved_plan,
+)
 from minemydinner.models import ShoppingList
 from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.shopping import ShoppingDraft, build_list, carry_over
@@ -70,14 +75,14 @@ def locked_row(session: Session, plan_id: int) -> ShoppingList | None:
     )
 
 
-def _is_saved(values: dict, reply_id: str, card: dict) -> bool:
-    """Whether the thread's saved plan is this reply's card as it now is."""
+def _is_saved(values: dict, card: dict) -> bool:
+    """Whether the thread's saved plan is this card as it now is, whichever reply saved it:
+    the same dishes for the same people as the reply that saved it."""
     entry = (values.get("saved_plans") or {}).get(str(values.get("saved_plan_id")))
-    return (
-        entry is not None
-        and entry["reply_id"] == reply_id
-        and entry["fingerprint"] == card_fingerprint(card)
-    )
+    if entry is None or entry["fingerprint"] != card_fingerprint(card):
+        return False
+    saved_card = (values.get("reply_plans") or {}).get(entry["reply_id"])
+    return saved_card is not None and same_people(saved_card, card)
 
 
 def save_newest(
@@ -108,7 +113,7 @@ def save_newest(
             return SaveOutcome("blocked", update=update, card=card, rewritten=True)
         if not card["recipes"]:
             return SaveOutcome("nothing", update=update, card=card, rewritten=True)
-    if skip_saved and _is_saved(values, reply_id, card):
+    if skip_saved and _is_saved(values, card):
         return SaveOutcome("already", card=card)
 
     plan_id = write_saved_plan(session, thread_id, values, card, values.get("saved_plan_id"))
@@ -120,6 +125,8 @@ def save_newest(
     else:
         row.items = draft
         row.confirmed = False
+        # A list rebuilt from another card is a new list.
+        row.ever_confirmed = False
         touch(row)
     session.flush()
     saved_plans = {

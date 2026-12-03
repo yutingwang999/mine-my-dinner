@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type FormEvent, type Ref, useEffect, useId, useRef, useState } from "react";
 
 import { ResolveUnknownName } from "@/components/AllergenResolvePanels";
+import { Notice } from "@/components/Notice";
 import { ApiError } from "@/lib/api";
 import type { ChatPlan, Locale } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
@@ -141,8 +142,13 @@ export function usePlanEdit({
     saving,
     error,
     asking,
-    /** Tells the page the thread refused an edit as busy. */
-    refused: (code: string) => onRefused?.(code),
+    /**
+     * A search refused as busy or as a stale card: told as the card's edit error (which outlives
+     * the search row) and passed on to the page, which reads the thread again.
+     */
+    refused: (caught: ApiError) => fail(caught),
+    /** Drops the edit error (a busy refusal on a card that no longer takes edits). */
+    clearError: () => setError(null),
     remove: (recipeId: number) => run(() => removeDish(threadId, card, recipeId, locale)),
     add,
     keep,
@@ -161,42 +167,45 @@ export function usePlanEdit({
 export type PlanEdit = ReturnType<typeof usePlanEdit>;
 
 /**
- * The confirmation for a conflicting dish: each diner and rule, or the ingredient of unknown
- * allergens. When adding, an unknown-allergen ingredient can be confirmed on the spot, and the
- * add is asked again (`onRecheck`).
+ * The question under a conflicting dish's lines (the search result's conflict lines, or the
+ * dish's reasons), when adding or keeping it needs a confirmation. A conflict the backend named
+ * that is not among the lines above gets its own warning line first, so the question never
+ * points at something not shown. When an ingredient's allergens are unknown, it can be
+ * confirmed on the spot, and the add or keep is asked again (`onRecheck`).
  */
-export function ConfirmConflicts({
+export function ConflictQuestion({
   asking,
-  disabled,
-  onConfirm,
-  onCancel,
+  shown,
+  questionId,
   onRecheck,
 }: {
   asking: Asking;
-  disabled: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
+  /** The conflicts listed right above the question. */
+  shown: Conflict[];
+  /** Names the confirmation buttons' group. */
+  questionId: string;
   onRecheck?: () => void;
 }) {
   const t = useTranslations("chat.edit");
   const text = useConflictText();
-  const titleId = useId();
-  const first = useRef<HTMLButtonElement | null>(null);
-  // An inline panel, not a modal: focus moves to its first button when it opens.
-  useEffect(() => first.current?.focus(), []);
+  const above = new Set(shown.map((conflict) => text.line(conflict)));
+  const missing = asking.conflicts.filter((conflict) => !above.has(text.line(conflict)));
   const unknownLines = [
     ...new Set(asking.conflicts.filter((c) => c.kind === "unknown_allergens").flatMap((c) => c.lines)),
   ];
+  const count = asking.conflicts.length;
   return (
-    <div role="group" aria-labelledby={titleId} className="plan-confirm">
-      <h3 id={titleId}>{t("confirmTitle")}</h3>
-      <ul>
-        {asking.conflicts.map((conflict, index) => (
-          <li key={index}>{text.line(conflict)}</li>
-        ))}
-      </ul>
+    <>
+      {missing.map((conflict, index) => (
+        <Notice key={index} kind="warning" inline>
+          {text.line(conflict)}
+        </Notice>
+      ))}
+      <p id={questionId} className="plan-confirm-question">
+        {t(asking.action === "add" ? "askAdd" : "askKeep", { count })}
+      </p>
       {onRecheck && unknownLines.length > 0 && (
-        <>
+        <div className="plan-confirm-unknown">
           <p className="hint">{t("confirmUnknownHint")}</p>
           <ul className="left-out-list">
             {unknownLines.map((name) => (
@@ -206,16 +215,51 @@ export function ConfirmConflicts({
               </li>
             ))}
           </ul>
-        </>
+        </div>
       )}
-      <div className="actions">
-        <button type="button" ref={first} disabled={disabled} onClick={onCancel}>
-          {t("cancel")}
-        </button>
-        <button type="button" className="btn-primary" disabled={disabled} onClick={onConfirm}>
-          {asking.action === "add" ? t("confirmAdd") : t("confirmKeep")}
-        </button>
-      </div>
+    </>
+  );
+}
+
+/**
+ * The two small buttons that take the place of "Add" or "Keep it" while the question is
+ * asked: cancel, and add or keep anyway. A group named by the question, which takes focus
+ * when it appears, so a screen reader reads the question.
+ */
+export function ConfirmButtons({
+  asking,
+  questionId,
+  disabled,
+  onConfirm,
+  onCancel,
+  className,
+}: {
+  asking: Asking;
+  questionId: string;
+  disabled: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  /** For layout only. */
+  className?: string;
+}) {
+  const t = useTranslations("chat.edit");
+  const group = useRef<HTMLDivElement | null>(null);
+  // An inline confirmation, not a modal: focus moves to it when it opens.
+  useEffect(() => group.current?.focus(), []);
+  return (
+    <div
+      ref={group}
+      role="group"
+      tabIndex={-1}
+      aria-labelledby={questionId}
+      className={className ? `plan-confirm-actions ${className}` : "plan-confirm-actions"}
+    >
+      <button type="button" className="btn-small" disabled={disabled} onClick={onCancel}>
+        {t("cancel")}
+      </button>
+      <button type="button" className="btn-primary btn-small" disabled={disabled} onClick={onConfirm}>
+        {asking.action === "add" ? t("confirmAdd") : t("confirmKeep")}
+      </button>
     </div>
   );
 }
@@ -257,6 +301,8 @@ export function AddDish({
   const [showAll, setShowAll] = useState(false);
   const input = useRef<HTMLInputElement | null>(null);
   const row = useRef<HTMLDivElement | null>(null);
+  // The question of the result being confirmed (one at a time), which names its buttons.
+  const questionId = useId();
   // Closing puts focus back on "+ Add a dish", which takes the search's place again.
   const refocus = useRef(false);
   // Typing goes to the search box, not the chat composer, as soon as the search opens.
@@ -268,6 +314,8 @@ export function AddDish({
     }
   }, [open]);
   const busy = disabled || edit.saving;
+  // Only an add is asked here; a keep is asked on its dish in the card.
+  const asking = edit.asking?.action === "add" ? edit.asking : null;
 
   function close() {
     refocus.current = true;
@@ -288,9 +336,11 @@ export function AddDish({
       setResult({ ...(await searchPlan(threadId, replyId, q, locale)), query: q });
       setShowAll(false);
     } catch (caught) {
-      setError(caught);
       if (caught instanceof ApiError && (caught.code === "thread_busy" || caught.code === "stale_card")) {
-        edit.refused(caught.code);
+        // Told once, by the card, which keeps it after the thread is read again.
+        edit.refused(caught);
+      } else {
+        setError(caught);
       }
     } finally {
       setSearching(false);
@@ -306,7 +356,7 @@ export function AddDish({
     // The last row of the dish list: "+ Add a dish", which turns into the search in place.
     <div className="plan-add" ref={row}>
       {!open && (
-        <button type="button" ref={buttonRef} className="plan-add-open" disabled={busy} onClick={() => setOpen(true)}>
+        <button type="button" ref={buttonRef} className="btn-text plan-add-open" disabled={busy} onClick={() => setOpen(true)}>
           {t("addDish")}
         </button>
       )}
@@ -330,16 +380,12 @@ export function AddDish({
             <button type="submit" disabled={busy || searching}>
               {t("search")}
             </button>
-            <button type="button" className="plan-search-close" aria-label={t("closeSearch")} onClick={close}>
+            <button type="button" className="btn-text plan-search-close" aria-label={t("closeSearch")} onClick={close}>
               <span aria-hidden="true">×</span>
             </button>
           </form>
           {searching && <p className="hint">{t("searching")}</p>}
-          {error !== null && (
-            <p role="alert" className="notice notice-warning">
-              {errorText(error)}
-            </p>
-          )}
+          {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
           {result !== null && result.hits.length === 0 && <p className="hint">{t("noResults", { query: result.query })}</p>}
           {result !== null && result.hits.length > 0 && (
             <ul aria-label={t("results")} className="plan-search-results">
@@ -360,19 +406,35 @@ export function AddDish({
                       </span>
                     )}
                     {hit.conflicts.map((conflict, index) => (
-                      <span key={`c${index}`} className="plan-search-conflict">
-                        <span aria-hidden="true">⚠ </span>
-                        <span>{text.line(conflict)}</span>
-                      </span>
+                      <Notice key={`c${index}`} kind="warning" inline>
+                        {text.line(conflict)}
+                      </Notice>
                     ))}
                     {hit.dislikes.map((dislike, index) => (
                       <span key={`d${index}`} className="hint">
                         {text.dislike(dislike)}
                       </span>
                     ))}
+                    {asking !== null && asking.recipeId === hit.id && (
+                      <ConflictQuestion
+                        asking={asking}
+                        shown={hit.conflicts}
+                        questionId={questionId}
+                        onRecheck={() => void edit.add(hit.id).then(done)}
+                      />
+                    )}
                   </div>
                   {planIds.includes(hit.id) ? (
                     <span className="hint plan-search-in">{t("inPlan")}</span>
+                  ) : asking !== null && asking.recipeId === hit.id ? (
+                    <ConfirmButtons
+                      asking={asking}
+                      questionId={questionId}
+                      disabled={busy}
+                      onConfirm={() => void edit.confirm().then(done)}
+                      onCancel={edit.cancel}
+                      className="plan-search-add"
+                    />
                   ) : (
                     <button
                       type="button"
@@ -383,21 +445,12 @@ export function AddDish({
                       {t("add")}
                     </button>
                   )}
-                  {edit.asking?.action === "add" && edit.asking.recipeId === hit.id && (
-                    <ConfirmConflicts
-                      asking={edit.asking}
-                      disabled={busy}
-                      onConfirm={() => void edit.confirm().then(done)}
-                      onCancel={edit.cancel}
-                      onRecheck={() => void edit.add(hit.id).then(done)}
-                    />
-                  )}
                 </li>
               ))}
             </ul>
           )}
           {result !== null && !showAll && result.hits.length > FIRST_RESULTS && (
-            <button type="button" className="btn-text" onClick={() => setShowAll(true)}>
+            <button type="button" className="btn-text btn-small plan-search-more" onClick={() => setShowAll(true)}>
               {t("showMore")}
             </button>
           )}

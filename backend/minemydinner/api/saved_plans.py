@@ -154,7 +154,12 @@ def _merged(stored: ShoppingDraft, body: ListBody) -> ShoppingDraft:
         if base is not None:
             if item.key in sent:
                 raise ApiError(422, "duplicate_key")
-            edited = item.edited or item.names != base.names or item.note != base.note
+            if item.note is None and base.note is not None:
+                # An emptied amount returns the line to its generated amount: not an edit
+                # (T1.9b spec 6.6 item 4); a name changed in the same write still is.
+                edited = item.names != base.names
+            else:
+                edited = item.edited or item.names != base.names or item.note != base.note
             sent[item.key] = base.model_copy(
                 update={"names": item.names, "note": item.note, "edited": edited}
             )
@@ -193,6 +198,8 @@ def _write_list(
     draft = _merged(ShoppingDraft.model_validate(row.items), body)
     row.items = draft.model_dump(mode="json")
     row.confirmed = confirmed
+    if confirmed:
+        row.ever_confirmed = True
     touch(row)
     record_activity(session, thread_id)
     session.commit()

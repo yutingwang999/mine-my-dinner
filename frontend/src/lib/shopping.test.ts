@@ -29,12 +29,12 @@ describe("shoppingText", () => {
         "Shopping list · Nov 29 (番茄炒蛋, 葱爆羊肉)",
         "",
         "Vegetables",
-        "- 番茄 (番茄炒蛋: 2 piece)",
+        "- 番茄 (番茄炒蛋: 2 pieces)",
         "- 大葱 (葱爆羊肉: 1 stalk)",
         "Meat",
         "- 羊肉片 (葱爆羊肉: 300 g)",
         "Eggs and dairy",
-        "- 鸡蛋 1 piece more (番茄炒蛋: 3 piece, have 2 piece)",
+        "- 鸡蛋 1 piece more (番茄炒蛋: 3 pieces, have 2 pieces)",
       ].join("\n"),
     );
   });
@@ -120,6 +120,25 @@ describe("shoppingText", () => {
       ],
     });
     expect(shoppingText(list, tZh, "zh")).toContain("- 五花肉 还差 100 克（红烧肉：200 克，库存 100 克；另外 肉包：2 个）");
-    expect(shoppingText(list, tEn, "en")).toContain("- 五花肉 100 g more (红烧肉: 200 g, have 100 g; also 肉包: 2 piece)");
+    expect(shoppingText(list, tEn, "en")).toContain("- 五花肉 100 g more (红烧肉: 200 g, have 100 g; also 肉包: 2 pieces)");
+  });
+});
+
+describe("English units", () => {
+  const amounts = (parts: ReturnType<typeof part>[]) => lineDetail(tEn, item({ names: ["x"], parts }));
+
+  it("follow the count; abbreviations stay as they are", () => {
+    expect(amounts([part({ amount: 1, unit: "piece" })])).toBe("番茄炒蛋: 1 piece");
+    expect(amounts([part({ amount: 2, unit: "piece" })])).toBe("番茄炒蛋: 2 pieces");
+    expect(amounts([part({ amount: 2, unit: "stalk" })])).toBe("番茄炒蛋: 2 stalks");
+    expect(amounts([part({ amount: 1, unit: "tablespoon" })])).toBe("番茄炒蛋: 1 tbsp");
+    expect(amounts([part({ amount: 2, unit: "tablespoon" })])).toBe("番茄炒蛋: 2 tbsp");
+    expect(amounts([part({ amount: 2, unit: "spoon" })])).toBe("番茄炒蛋: 2 spoons");
+    expect(amounts([part({ amount: 1.5, unit: "piece" })])).toBe("番茄炒蛋: 1.5 pieces");
+    expect(amounts([part({ amount: 200, unit: "g" })])).toBe("番茄炒蛋: 200 g");
+  });
+
+  it("leave Chinese unchanged", () => {
+    expect(lineDetail(tZh, item({ names: ["x"], parts: [part({ amount: 2, unit: "piece" })] }))).toBe("番茄炒蛋：2 个");
   });
 });

@@ -182,7 +182,12 @@ describe("PlanEditor search", () => {
     expect(screen.getAllByText("小白菜豆腐汤").length).toBeGreaterThan(0);
   });
 
-  it("asks before adding a conflicting dish and sends the confirmed conflicts", async () => {
+  /** The search result's row: its lines on the left, its button (or the confirmation) on the right. */
+  function hitRow() {
+    return screen.getByText("小白菜豆腐汤").closest("li") as HTMLElement;
+  }
+
+  it("turns Add into Cancel and Add anyway in place, with one question under the conflict lines", async () => {
     const asked = [conflict(), conflict({ diner_key: "self", diner_name: null, is_self: true, kind: "allergen", allergen: "soy", ingredient_id: null, ingredient_name: null, rule_type: "allergy" })];
     const calls = mockFetch({
       [`POST ${BASE}/search`]: () => ({ hits: [hit({ conflicts: asked })] }),
@@ -194,20 +199,67 @@ describe("PlanEditor search", () => {
     renderWithProviders(<Editable initial={plan()} />);
     await searchFor("豆腐");
     await userEvent.click(await screen.findByRole("button", { name: "Add" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    expect(within(dialog).getByText("小王 avoids 豆腐")).toBeInTheDocument();
-    expect(within(dialog).getByText("you are allergic to Soy")).toBeInTheDocument();
-    // Focus moves into the confirmation, on its first button.
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus());
+    // Several conflicts: one plural question; the buttons are a group named by it.
+    const question = "Add it anyway, with the conflicts above?";
+    const group = await screen.findByRole("group", { name: question });
+    const row = hitRow();
+    expect(row).toContainElement(group);
+    expect(within(row).queryByRole("button", { name: "Add" })).toBeNull();
+    const cancel = within(group).getByRole("button", { name: "Cancel" });
+    const add = within(group).getByRole("button", { name: "Add anyway" });
+    expect(cancel).toHaveClass("btn-small");
+    expect(cancel).not.toHaveClass("btn-primary");
+    expect(add).toHaveClass("btn-primary", "btn-small");
+    // The question is a small line under the conflict lines: no box, no heading, no list again.
+    const line = within(row).getByText(question);
+    expect(line).toHaveClass("plan-confirm-question");
+    expect(screen.getByText("you are allergic to Soy").compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.querySelector(".notice:not(.notice-inline)")).toBeNull();
+    expect(within(row).queryByRole("heading")).toBeNull();
+    expect(within(row).getAllByText("小王 avoids 豆腐")).toHaveLength(1);
+    // Focus moves to the confirmation, which announces the question.
+    await waitFor(() => expect(group).toHaveFocus());
     expect(screen.queryByRole("alert")).toBeNull();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Add anyway" }));
+    await userEvent.click(add);
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(2));
     expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: asked, reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull();
+    expect(screen.queryByRole("group", { name: question })).toBeNull();
   });
 
-  it("closes the confirmation on cancel without adding", async () => {
+  it("asks about one conflict in the singular", async () => {
+    mockFetch({
+      [`POST ${BASE}/search`]: () => ({ hits: [hit({ conflicts: [conflict()] })] }),
+      [`POST ${BASE}/add`]: () =>
+        reply(409, { code: "needs_confirmation", suggest_paste: false, conflicts: [conflict()] }),
+    });
+    renderWithProviders(<Editable initial={plan()} />);
+    await searchFor("豆腐");
+    await userEvent.click(await screen.findByRole("button", { name: "Add" }));
+    const group = await screen.findByRole("group", { name: "Add it anyway, with the conflict above?" });
+    expect(within(group).getByRole("button", { name: "Add anyway" })).toBeInTheDocument();
+  });
+
+  it("asks in Chinese with 取消 and 仍然加入", async () => {
+    mockFetch({
+      [`POST ${BASE}/search`]: () => ({ hits: [hit({ conflicts: [conflict()] })] }),
+      [`POST ${BASE}/add`]: () =>
+        reply(409, { code: "needs_confirmation", suggest_paste: false, conflicts: [conflict()] }),
+    });
+    render(
+      <NextIntlClientProvider locale="zh" messages={zh}>
+        <Editable initial={plan()} />
+      </NextIntlClientProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "+ 加一道菜" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "搜索菜名或食材" }), "豆腐");
+    await userEvent.click(screen.getByRole("button", { name: "搜索" }));
+    await userEvent.click(await screen.findByRole("button", { name: "加入" }));
+    const group = await screen.findByRole("group", { name: "有上面的冲突，仍然加入吗？" });
+    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["取消", "仍然加入"]);
+  });
+
+  it("puts Add back on cancel without adding", async () => {
     const calls = mockFetch({
       [`POST ${BASE}/search`]: () => ({ hits: [hit({ conflicts: [conflict()] })] }),
       [`POST ${BASE}/add`]: () =>
@@ -216,10 +268,34 @@ describe("PlanEditor search", () => {
     renderWithProviders(<Editable initial={plan()} />);
     await searchFor("豆腐");
     await userEvent.click(await screen.findByRole("button", { name: "Add" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull();
+    const group = await screen.findByRole("group", { name: /^Add it anyway/ });
+    await userEvent.click(within(group).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: /^Add it anyway/ })).toBeNull();
+    expect(within(hitRow()).getByRole("button", { name: "Add" })).toBeEnabled();
+    expect(within(hitRow()).queryByText(/^Add it anyway/)).toBeNull();
     expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(1);
+  });
+
+  it("lists a conflict the result did not show as one more warning line before the question", async () => {
+    const extra = conflict({ diner_key: "diner:3", diner_name: "小李" });
+    mockFetch({
+      [`POST ${BASE}/search`]: () => ({ hits: [hit({ conflicts: [conflict()] })] }),
+      [`POST ${BASE}/add`]: () =>
+        reply(409, { code: "needs_confirmation", suggest_paste: false, conflicts: [conflict(), extra] }),
+    });
+    renderWithProviders(<Editable initial={plan()} />);
+    await searchFor("豆腐");
+    expect(screen.queryByText("小李 avoids 豆腐")).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Add" }));
+    const question = "Add it anyway, with the conflicts above?";
+    await screen.findByRole("group", { name: question });
+    const row = hitRow();
+    const missing = within(row).getByText("小李 avoids 豆腐");
+    // The same inline warning look as the result's own conflict lines, and above the question.
+    expect(missing.closest(".notice")).toHaveClass("notice-warning", "notice-inline");
+    expect(missing.compareDocumentPosition(within(row).getByText(question)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The line the result already showed is not repeated.
+    expect(within(row).getAllByText("小王 avoids 豆腐")).toHaveLength(1);
   });
 
   it("offers the allergen panel for an unknown-allergen ingredient, then asks again", async () => {
@@ -245,10 +321,10 @@ describe("PlanEditor search", () => {
     await searchFor("花椒");
     expect(await screen.findByText("花椒油: allergens unknown")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm allergens" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Confirm it contains none" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save allergens" }));
+    await screen.findByRole("group", { name: /^Add it anyway/ });
+    const row = within(hitRow());
+    await userEvent.click(row.getByRole("button", { name: "Confirm allergens" }));
+    await userEvent.click(await row.findByRole("button", { name: "Save as containing none" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/add`)).toHaveLength(2));
     expect(callsTo(calls, "POST", `${BASE}/add`)[1].body).toEqual({ recipe_id: 7, confirm: [], reply_id: "r1", card_version: "v1", locale: "en" });
     expect(await screen.findByText("Edited by hand")).toBeInTheDocument();

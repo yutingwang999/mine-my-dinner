@@ -1,0 +1,88 @@
+/* The dictionary browser, list filters and the form inside resolve panels. */
+
+/* Dictionary browser: one entry per row, details in a muted line below the name. */
+.dictionary-browser h2 {
+  margin-top: var(--sp-5);
+}
+
+.browse-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  align-items: center;
+  margin: var(--sp-2) 0;
+}
+
+.browse-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.browse-list li {
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.browse-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.browse-filters label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* A radio of the allergen state in the ingredient editor, with room before the next. */
+.radio-option {
+  margin-inline-end: var(--sp-3);
+}
+
+/* A form inside the dish panel frame: fields stacked, label left and input right, actions at the bottom right. */
+.form-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.row-list > li > .form-panel {
+  flex-basis: 100%;
+}
+
+.panel-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.panel-row input,
+.panel-row select {
+  width: 100%;
+  min-width: 0;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+.form-panel > .hint,
+.form-panel > p {
+  margin: 0;
+}
+
+@media (max-width: 30rem) {
+  .panel-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-1);
+  }
+}

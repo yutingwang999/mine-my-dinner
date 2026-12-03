@@ -78,9 +78,6 @@ export function EntryTypeFields({ type, fieldClass }: Props) {
 
   return (
     <>
-      {(type.categorySuggested || type.stockSuggested) && (
-        <p className="hint">{tDictionary("suggestedNote")}</p>
-      )}
       <label className={fieldClass}>
         <span className="field-label">
           {t("category")}
@@ -117,6 +114,9 @@ export function EntryTypeFields({ type, fieldClass }: Props) {
           ))}
         </select>
       </label>
+      {(type.categorySuggested || type.stockSuggested) && (
+        <p className="hint entry-fields-note">{tDictionary("suggestedNote")}</p>
+      )}
     </>
   );
 }

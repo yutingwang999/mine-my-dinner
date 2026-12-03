@@ -1,0 +1,500 @@
+/* Shared components. Every size, space and colour here comes from tokens.css. */
+
+/* ===== Buttons: five kinds, two sizes (spec 6.2). =====
+   Every button element is the secondary kind. A class picks another kind: btn-primary,
+   btn-text, btn-danger (solid, for the final "yes, delete") or btn-danger-text (the first
+   click of a delete that opens a confirmation); btn-remove is the text kind for a button that
+   removes an item from a list at once (muted, red on hover and focus); btn-small picks the
+   small size. The btn class gives a link the same look and lays out an icon beside the text.
+   Area files and one-off button classes add only layout (position, width, margin), never
+   their own look. */
+button,
+.btn {
+  min-height: var(--control-height);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--control);
+  cursor: pointer;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--fs-md);
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+button:hover:not(:disabled),
+.btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+button:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled,
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+:is(button, .btn).btn-small {
+  min-height: var(--control-height-small);
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+:is(button, .btn).btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+:is(button, .btn).btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--foreground));
+  border-color: color-mix(in srgb, var(--accent) 88%, var(--foreground));
+}
+
+:is(button, .btn).btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+:is(button, .btn).btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, var(--foreground));
+  border-color: color-mix(in srgb, var(--danger) 88%, var(--foreground));
+}
+
+:is(button, .btn):is(.btn-text, .btn-danger-text) {
+  padding-inline: var(--sp-2);
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+}
+
+:is(button, .btn).btn-danger-text {
+  color: var(--danger);
+}
+
+:is(button, .btn).btn-text:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+:is(button, .btn).btn-danger-text:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+/* Remove at once (× on a dish, a shopping line, a guest, a rule): muted until hover or focus. */
+:is(button, .btn).btn-remove {
+  padding-inline: var(--sp-2);
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+:is(button, .btn).btn-remove:is(:hover, :focus-visible):not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+
+/* ===== Older shared rules, now on the tokens. ===== */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.card > h2 {
+  margin-bottom: 0;
+}
+
+.hint {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+/* A label above a full-width control. */
+.stack-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-weight: 600;
+}
+
+.stack-field > input,
+.stack-field > select,
+.stack-field > textarea {
+  font-weight: normal;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+/* A list of entries, one per row, with actions on the right. */
+.row-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.row-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.row-list > li:last-child {
+  border-bottom: none;
+}
+
+.row-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  align-items: baseline;
+}
+
+.row-list > li > .line-panel {
+  flex-basis: 100%;
+}
+
+/* The base of every notice box; the look comes from the icon rules further down. */
+.notice {
+  border-radius: var(--radius-notice);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.notice ul {
+  margin-left: var(--sp-5);
+}
+
+/* A boxed notice keeps equal space above and below: no outer margin on its first and last
+   children (a heading's top margin would otherwise add to the padding at the top only). */
+.notice > :first-child,
+.left-out-box > :first-child {
+  margin-top: 0;
+}
+
+.notice > :last-child,
+.left-out-box > :last-child {
+  margin-bottom: 0;
+}
+
+.badge {
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-xs);
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--sp-2) 0;
+}
+
+.pager-bottom {
+  justify-content: center;
+}
+
+.pager-nav,
+.pager-size {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+/* The in-place confirmation of an action that loses data (InlineConfirm: a delete, a
+   discard, a language switch with unsaved drafts): no box. The question is
+   grey secondary text; the solid danger button and the text cancel follow it, and the whole
+   wraps cleanly (text, then the buttons) from the trigger's left edge. */
+.inline-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+
+.inline-confirm-text {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.inline-confirm-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.inline-confirm-error {
+  flex-basis: 100%;
+}
+
+/* ===== Token-based components (T1.9b). =====
+   Pages move their cards, fields and notices onto these area by area. Until an area moves,
+   its older rules keep their look: every rule here needs the new class (ui-card, ui-field,
+   ui-input) or, for notices, the drawn icon only <Notice> renders. */
+
+/* Cards: one border, radius and padding. */
+.ui-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.ui-card > :is(h2, h3) {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+
+.ui-card > p {
+  margin: 0;
+}
+
+/* A label above its control, with an optional grey hint below. */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.ui-field > .ui-input {
+  width: 100%;
+  font-weight: 400;
+}
+
+.ui-field-hint {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+/* Inputs and selects: one height and padding. The input selector repeats the base input
+   rule's :not() terms so it outranks it. */
+input.ui-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+select.ui-input,
+textarea.ui-input {
+  height: var(--control-height);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-control);
+  background: var(--control);
+  color: var(--foreground);
+  font-size: var(--fs-md);
+}
+
+textarea.ui-input {
+  height: auto;
+  min-height: calc(var(--control-height) * 2);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.ui-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Notices: a neutral box with the kind's colour on the left bar, the icon and the leading
+   word. The kind classes only set the colour. */
+.notice-info {
+  --notice-color: var(--info);
+}
+
+.notice-warning {
+  --notice-color: var(--warning);
+}
+
+.notice-error {
+  --notice-color: var(--danger);
+}
+
+.notice-success {
+  --notice-color: var(--success);
+}
+
+.notice:has(> .notice-icon) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--notice-color);
+  border-radius: var(--radius-notice);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+/* Inside a card the notice takes the page background, so it stands apart from the card. */
+:is(.card, .ui-card) .notice:has(> .notice-icon) {
+  background: var(--background);
+}
+
+/* A line tied to one field or one person: the same icon, colour and word, no box. */
+.notice.notice-inline:has(> .notice-icon) {
+  gap: var(--sp-1);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: var(--fs-sm);
+}
+
+/* The icon is as tall as the first line, so it stays centred on it. */
+.notice-icon {
+  flex: none;
+  width: 1.125rem;
+  height: 1.5em;
+  color: var(--notice-color);
+}
+
+.notice-inline > .notice-icon {
+  width: 1rem;
+}
+
+.notice-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.notice-body > :first-child {
+  margin-top: 0;
+}
+
+.notice-body > :last-child {
+  margin-bottom: 0;
+}
+
+.notice-lead {
+  margin-inline-end: var(--sp-2);
+  color: var(--notice-color);
+  font-weight: 600;
+}
+
+/* A notice whose text starts with a paragraph or a heading keeps the leading word on the
+   same line as it; the parts after it stay blocks. */
+.notice-lead + .sr-only + :is(p, h3, h4) {
+  display: inline;
+}
+
+/* The style overview page (development only). */
+.style-overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.style-section,
+.style-group,
+.style-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+:is(.style-section, .style-group) > :is(h2, h3) {
+  margin: 0;
+}
+
+.style-row,
+.style-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.style-fields {
+  align-items: flex-start;
+}
+
+.style-fields > .ui-field {
+  flex: 1 1 14rem;
+}
+
+.style-row > code {
+  min-width: 12rem;
+  font-size: var(--fs-sm);
+}
+
+.style-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+}
+
+.style-bar {
+  display: inline-block;
+  height: var(--sp-4);
+  background: var(--accent);
+}
+
+.style-box,
+.style-swatch {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid var(--control-border);
+  background: var(--card);
+}
+
+.style-swatch {
+  border-radius: var(--radius-control);
+}
+
+/* A visible label above one control (a dictionary search, a list filter). */
+.labelled-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.control-label {
+  font-size: var(--fs-xs);
+}

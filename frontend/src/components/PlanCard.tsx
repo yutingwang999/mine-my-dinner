@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { AllergenNotice } from "@/components/AllergenNotice";
 import { ResolveUnknownName } from "@/components/AllergenResolvePanels";
-import { AddDish, ConfirmConflicts, type PlanEdit, useConflictText, usePlanEdit } from "@/components/PlanEditor";
+import { Notice } from "@/components/Notice";
+import {
+  AddDish,
+  ConfirmButtons,
+  ConflictQuestion,
+  type PlanEdit,
+  useConflictText,
+  usePlanEdit,
+} from "@/components/PlanEditor";
 import { RecipeToggles } from "@/components/RecipeToggles";
 import { ApiError } from "@/lib/api";
 import {
@@ -46,6 +54,8 @@ type Props = {
   saved?: SavedMark | null;
   /** The saved plan of the thread's current meal: another reply's card, when this has none. */
   savedPlanId?: number | null;
+  /** The dish titles of the saved plan, from its list view: named when this card differs from it. */
+  savedTitles?: string[];
   /** Gets the save result; saving is offered only when this is given. */
   onSaved?: (replyId: string, result: SaveResult) => void;
 };
@@ -141,8 +151,9 @@ function Assumed({ plan }: { plan: ChatPlan }) {
   return <p className="hint">{t("assumed", { list: parts.join(t("listSeparator")) })}</p>;
 }
 
-function unitLabel(tUnit: ReturnType<typeof useTranslations>, unit: string): string {
-  return tUnit.has(unit) ? tUnit(unit) : unit;
+/** The unit's name for a count (English inflects it). */
+function unitLabel(tUnit: ReturnType<typeof useTranslations>, unit: string, count: number): string {
+  return tUnit.has(unit) ? tUnit(unit, { count }) : unit;
 }
 
 function warningText(
@@ -165,8 +176,11 @@ function warningText(
         ? (d.parts as { recipe_id: number; amount: number }[])
         : [{ recipe_id: finding.recipe_id ?? -1, amount: Number(d.needed) }];
       const list = parts.map((part) => `${titles.get(part.recipe_id) ?? ""} ${part.amount}`.trim()).join(" + ");
-      const unit = unitLabel(tUnit, String(d.unit));
-      return [text("S1", { name: String(d.name), parts: list, needed: Number(d.needed), have: Number(d.have), unit })];
+      const needed = Number(d.needed);
+      const have = Number(d.have);
+      const neededUnit = unitLabel(tUnit, String(d.unit), needed);
+      const haveUnit = unitLabel(tUnit, String(d.unit), have);
+      return [text("S1", { name: String(d.name), parts: list, needed, have, neededUnit, haveUnit })];
     }
     case "S2":
       return [text("S2", { line: String(d.line) })];
@@ -342,26 +356,40 @@ function DishConflicts({
 }) {
   const t = useTranslations("chat.edit");
   const text = useConflictText();
+  const questionId = useId();
+  // Keeping asks under the reasons; "Keep it" turns into cancel and keep anyway in place.
+  const asking = controls && edit.asking?.action === "keep" && edit.asking.recipeId === recipeId ? edit.asking : null;
   return (
     <div className="plan-dish-reasons">
-      {conflicts.map((conflict, index) => (
-        <p key={index}>{text.reason(conflict)}</p>
-      ))}
-      {controls && (
-        <div className="actions">
-          <button type="button" disabled={disabled} onClick={() => void edit.keep(recipeId, conflicts)}>
-            {t("keep")}
-          </button>
-        </div>
-      )}
-      {controls && edit.asking?.action === "keep" && edit.asking.recipeId === recipeId && (
-        <ConfirmConflicts
-          asking={edit.asking}
-          disabled={disabled}
-          onConfirm={() => void edit.confirm()}
-          onCancel={edit.cancel}
+      <Notice kind="warning" inline>
+        {conflicts.map((conflict, index) => (
+          <p key={index}>{text.reason(conflict)}</p>
+        ))}
+      </Notice>
+      {asking !== null && (
+        <ConflictQuestion
+          asking={asking}
+          shown={conflicts}
+          questionId={questionId}
           onRecheck={() => void edit.keep(recipeId, [])}
         />
+      )}
+      {controls && (
+        <div className="actions">
+          {asking !== null ? (
+            <ConfirmButtons
+              asking={asking}
+              questionId={questionId}
+              disabled={disabled}
+              onConfirm={() => void edit.confirm()}
+              onCancel={edit.cancel}
+            />
+          ) : (
+            <button type="button" disabled={disabled} onClick={() => void edit.keep(recipeId, conflicts)}>
+              {t("keep")}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -381,6 +409,7 @@ export function PlanCard({
   onEditing,
   saved = null,
   savedPlanId = null,
+  savedTitles,
   onSaved,
 }: Props) {
   const t = useTranslations("chat.plan");
@@ -399,6 +428,11 @@ export function PlanCard({
     onRefused: onEditRefused,
     onEditing,
   });
+  // Once a newer card took over, "busy, try again" on this one can never be acted on or
+  // cleared by a next try: it goes. A stale-card refusal stays, saying why the card changed.
+  const busyRefusal = (error: unknown) => error instanceof ApiError && error.code === "thread_busy";
+  if (!actionable && busyRefusal(edit.error)) edit.clearError();
+  if (!actionable && busyRefusal(saveError)) setSaveError(null);
   // Edit controls show on the newest card of a thread that takes edits; busy disables them.
   const controls = editable && threadId !== null && replyId !== null && onEdited !== undefined;
   // A dish edit and a save of the card never overlap: each waits for the other.
@@ -466,23 +500,24 @@ export function PlanCard({
   const showNoDishes = plan.recipes.length === 0 && redBoxes.length === 0;
   // "+ Add a dish" is the last row of the dish list; with no dishes it follows the reasons,
   // so a reply without a plan explains first, then offers building one.
-  const addRow = controls ? (
-    <>
-      <AddDish
-        threadId={threadId as string}
-        replyId={replyId as string}
-        edit={edit}
-        disabled={busy || savingPlan}
-        planIds={plan.recipes.map((recipe) => recipe.id)}
-        buttonRef={addRef}
-      />
-      {edit.error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(edit.error)}
-        </p>
-      )}
-    </>
-  ) : null;
+  // A refused edit stays told on its card after the thread is read again, also when the card
+  // no longer takes edits (a newer card arrived).
+  const addRow =
+    controls || edit.error !== null ? (
+      <>
+        {controls && (
+          <AddDish
+            threadId={threadId as string}
+            replyId={replyId as string}
+            edit={edit}
+            disabled={busy || savingPlan}
+            planIds={plan.recipes.map((recipe) => recipe.id)}
+            buttonRef={addRef}
+          />
+        )}
+        {edit.error !== null && <Notice kind="error">{errorText(edit.error)}</Notice>}
+      </>
+    ) : null;
   const hasDishes = plan.recipes.length > 0;
 
   // Saving: only the newest card with dishes offers it; the saved state shows on any card.
@@ -501,23 +536,30 @@ export function PlanCard({
         // The save found a new conflict: the card comes back with the dish marked red.
         onEdited?.(caught.body.plan as ChatPlan);
       } else if (caught instanceof ApiError && (caught.code === "thread_busy" || caught.code === "stale_card")) {
+        // The page reads the thread again; the refusal is told here, in this card only.
         onEditRefused?.(caught.code);
       }
-      // These two refusals are already told on the page; no second message here.
-      const told =
-        caught instanceof ApiError &&
-        (caught.code === "stale_card" || (caught.code === "unresolved_conflicts" && Boolean(caught.body.plan)));
+      // A conflict that came back with the card shows on its dish; no second message here.
+      const told = caught instanceof ApiError && caught.code === "unresolved_conflicts" && Boolean(caught.body.plan);
       if (!told) setSaveError(caught);
     } finally {
       setSavingPlan(false);
       onEditing?.(false);
     }
   }
+  // A refused save stays told on its card after the thread is read again, even once a newer
+  // card took over saving.
   const saveRow =
-    saved !== null || canSave ? (
+    saved !== null || canSave || saveError !== null ? (
       <div className="plan-save">
         {savedCurrent && <p className="hint">{tShopping("saved")}</p>}
-        {!savedCurrent && savedEarlier && <p className="hint">{tShopping("savedEarlier")}</p>}
+        {!savedCurrent && savedEarlier && (
+          <p className="hint">
+            {saved !== null && savedTitles !== undefined && savedTitles.length > 0
+              ? tShopping("savedBefore", { dishes: savedTitles.join(tShopping("savedBeforeJoin")) })
+              : tShopping("savedEarlier")}
+          </p>
+        )}
         {canSave && !savedCurrent && (
           <div className="actions">
             <button
@@ -531,11 +573,7 @@ export function PlanCard({
           </div>
         )}
         {canSave && saveBlocked && <p className="hint">{tShopping("blocked")}</p>}
-        {saveError !== null && (
-          <p role="alert" className="notice notice-warning">
-            {errorText(saveError)}
-          </p>
-        )}
+        {saveError !== null && <Notice kind="error">{errorText(saveError)}</Notice>}
       </div>
     ) : null;
 
@@ -570,7 +608,7 @@ export function PlanCard({
                     controls ? (
                       <button
                         type="button"
-                        className="plan-remove"
+                        className="btn-remove btn-small plan-remove"
                         aria-label={tEdit("removeDish", { title: recipe.title })}
                         disabled={editDisabled}
                         onClick={() => void removeFromRow(recipe.id)}
@@ -613,11 +651,11 @@ export function PlanCard({
       )}
       {hasDishes && addRow}
       {showNoDishes && <p className="hint">{t("noDishes")}</p>}
-      {conflicts.length > 0 && <p className="notice notice-warning">{tEdit("unresolved")}</p>}
+      {conflicts.length > 0 && <Notice kind="warning">{tEdit("unresolved")}</Notice>}
       {saveRow}
       <EditNotes plan={plan} />
       {reasonTexts.length > 0 && (
-        <div className="notice notice-warning">
+        <Notice kind="warning">
           <h3>{t("reasons")}</h3>
           <ul>
             {reasonTexts.map((text) => (
@@ -625,10 +663,10 @@ export function PlanCard({
             ))}
           </ul>
           {lastRed === "reasons" && actionsRow}
-        </div>
+        </Notice>
       )}
       {plan.unmet.length > 0 && (
-        <div className="notice notice-warning">
+        <Notice kind="warning">
           <h3>{t("unmet")}</h3>
           <ul>
             {plan.unmet.map((item, index) => (
@@ -636,7 +674,7 @@ export function PlanCard({
             ))}
           </ul>
           {lastRed === "unmet" && actionsRow}
-        </div>
+        </Notice>
       )}
       {lastRed === undefined && actionsRow}
       {!hasDishes && addRow}

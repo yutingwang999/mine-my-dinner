@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { ConfirmDelete } from "@/components/ConfirmDelete";
+import { Notice } from "@/components/Notice";
 import { RecipeDetail } from "@/components/RecipeDetail";
 import { ReviewForm } from "@/components/ReviewForm";
 import { SourcePanel } from "@/components/SourcePanel";
@@ -34,9 +35,9 @@ export function RecipePage({ id }: { id: number }) {
     const notFound = error instanceof ApiError && error.status === 404;
     return (
       <section className="recipe-page">
-        <p role="alert" className="notice notice-warning">
-          {notFound ? t("notFound") : t("loadFailed")}
-        </p>
+        <Notice kind="error">
+          <p>{notFound ? t("notFound") : t("loadFailed")}</p>
+        </Notice>
         <div className="recipe-page-links">{back}</div>
       </section>
     );
@@ -71,12 +72,13 @@ export function RecipePage({ id }: { id: number }) {
       <div className="recipe-page-header">
         <h1>{data.title}</h1>
         <span className="actions recipe-page-actions">
-          <button type="button" onClick={() => setEditing(true)}>
+          <button type="button" className="btn-small" onClick={() => setEditing(true)}>
             {tCommon("edit")}
           </button>
           <ConfirmDelete
             name={data.title}
             notice={t("deleteNotice")}
+            className="btn-danger-text btn-small"
             onDelete={async () => {
               await api.deleteRecipe(data.id);
               router.push(libraryHref);

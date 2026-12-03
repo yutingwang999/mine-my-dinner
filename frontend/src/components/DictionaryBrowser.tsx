@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { useErrorText } from "@/lib/errors";
 
+import { Notice } from "@/components/Notice";
 import { Pager, PagerBottom } from "@/components/Pager";
 import { api, CATEGORIES, type DictionaryEntry, entryName, type IngredientEntry } from "@/lib/api";
 import { paginate, usePageSize } from "@/lib/pageSize";
@@ -43,7 +44,7 @@ function PersonalAliasToggle({ open, onToggle }: { open: boolean; onToggle: () =
   const t = useTranslations("dictionary");
   return (
     <span className="dish-toggles">
-      <button type="button" aria-expanded={open} onClick={onToggle}>
+      <button type="button" className="btn-small" aria-expanded={open} onClick={onToggle}>
         {t("personalAliases")}
         <span aria-hidden="true"> {open ? "▴" : "▾"}</span>
       </button>
@@ -93,9 +94,9 @@ function PersonalAliasPanel({
         <input value={en} onChange={(event) => setEn(event.target.value)} />
       </label>
       {error !== null && (
-        <p role="alert" className="notice notice-warning">
+        <Notice kind="error" inline>
           {errorText(error)}
-        </p>
+        </Notice>
       )}
       <div className="panel-actions">
         <button type="button" disabled={busy} onClick={onClose}>

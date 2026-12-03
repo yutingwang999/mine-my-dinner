@@ -2,8 +2,9 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
+import { InlineConfirm } from "@/components/InlineConfirm";
 import { Link, usePathname, useRouter } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
 import { useDrafts } from "@/lib/drafts";
@@ -31,7 +32,6 @@ function SwitcherWithQuery() {
 
 function Switcher({ search }: { search: string }) {
   const t = useTranslations("language");
-  const common = useTranslations("common");
   const locale = useLocale();
   const pathname = usePathname();
   const router = useRouter();
@@ -39,12 +39,30 @@ function Switcher({ search }: { search: string }) {
   const hrefWithQuery = search ? `${pathname}?${search}` : pathname;
   const { drafts } = useDrafts();
   const [confirming, setConfirming] = useState<Target | null>(null);
+  const links = useRef<Partial<Record<Target, HTMLAnchorElement | null>>>({});
+  // The link whose switch was cancelled gets the focus back once the question closes.
+  const refocus = useRef<Target | null>(null);
+
+  useEffect(() => {
+    if (confirming === null && refocus.current !== null) {
+      links.current[refocus.current]?.focus();
+      refocus.current = null;
+    }
+  }, [confirming]);
+
+  function cancel() {
+    refocus.current = confirming;
+    setConfirming(null);
+  }
 
   return (
     <nav aria-label={t("label")}>
       {routing.locales.map((target) => (
         <Link
           key={target}
+          ref={(element: HTMLAnchorElement | null) => {
+            links.current[target] = element;
+          }}
           href={hrefWithQuery}
           locale={target}
           aria-current={target === locale ? "true" : undefined}
@@ -59,19 +77,13 @@ function Switcher({ search }: { search: string }) {
         </Link>
       ))}
       {confirming !== null && (
-        <span role="group" className="confirm-box">
-          <span>{t("switchWarning", { count: drafts.length })}</span>{" "}
-          <button
-            type="button"
-            className="btn-danger-solid"
-            onClick={() => router.push(hrefWithQuery, { locale: confirming })}
-          >
-            {t("switchAnyway")}
-          </button>
-          <button type="button" onClick={() => setConfirming(null)}>
-            {common("cancel")}
-          </button>
-        </span>
+        <InlineConfirm
+          className="language-confirm"
+          text={t("switchWarning", { count: drafts.length })}
+          confirmLabel={t("switchAnyway")}
+          onConfirm={() => router.push(hrefWithQuery, { locale: confirming })}
+          onCancel={cancel}
+        />
       )}
     </nav>
   );

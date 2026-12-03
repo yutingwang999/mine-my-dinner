@@ -45,6 +45,8 @@ export type ServingsNote = { recipe_id: number; title: string; servings: number;
 export type ListView = {
   plan_id: number;
   confirmed: boolean;
+  /** Whether this list was ever confirmed; a re-save that rebuilds the list resets it, an edit never does. */
+  ever_confirmed: boolean;
   /** The list's revision: a write sends the one it was built on, refused as 409 `stale_list` once the list moved on. */
   rev: number;
   /** The save date. */
@@ -102,15 +104,16 @@ function num(value: number): string {
   return String(Number(value.toFixed(2)));
 }
 
-function unitName(t: Translate, unit: string): string {
-  return t.has(`unit.${unit}`) ? t(`unit.${unit}`) : unit;
+/** The unit's name for a count: English inflects it ("1 piece", "2 pieces"); Chinese does not. */
+function unitName(t: Translate, unit: string, count: number): string {
+  return t.has(`unit.${unit}`) ? t(`unit.${unit}`, { count }) : unit;
 }
 
 /** A part's amount as the recipe states it: its text, else number and unit, else nothing. */
 function partAmount(t: Translate, part: ListPart): string {
   if (part.text) return part.text;
   if (part.amount === null) return "";
-  return part.unit ? `${num(part.amount)} ${unitName(t, part.unit)}` : num(part.amount);
+  return part.unit ? `${num(part.amount)} ${unitName(t, part.unit, part.amount)}` : num(part.amount);
 }
 
 /** The line's name: an either line reads "A 或 B". */
@@ -122,7 +125,7 @@ export function lineName(t: Translate, item: ListItem): string {
 export function lineAmount(t: Translate, item: ListItem): string {
   if (item.note) return item.note;
   if (!item.shortfall) return "";
-  return t("shopping.text.shortfall", { n: num(item.shortfall.amount), unit: unitName(t, item.shortfall.unit) });
+  return t("shopping.text.shortfall", { n: num(item.shortfall.amount), unit: unitName(t, item.shortfall.unit, item.shortfall.amount) });
 }
 
 /**
@@ -141,7 +144,7 @@ export function lineDetail(t: Translate, item: ListItem): string {
   if (!item.shortfall) return item.parts.map(text).join(join);
   // The shortfall and the stock concern the summed parts only; the others follow, labelled.
   const summed = item.parts.filter((part) => part.in_sum).map(text);
-  summed.push(t("shopping.text.stock", { have: num(item.shortfall.have), unit: unitName(t, item.shortfall.unit) }));
+  summed.push(t("shopping.text.stock", { have: num(item.shortfall.have), unit: unitName(t, item.shortfall.unit, item.shortfall.have) }));
   const others = item.parts.filter((part) => !part.in_sum).map(text);
   const head = summed.join(join);
   return others.length > 0 ? `${head}${t("shopping.text.also")}${others.join(join)}` : head;

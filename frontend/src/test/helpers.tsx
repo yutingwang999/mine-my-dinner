@@ -19,6 +19,22 @@ export function reply(status: number, body: unknown): Response {
 }
 
 /**
+ * What the Next.js rewrite proxy answers when it cannot reach the backend: a bare 500
+ * "Internal Server Error" with no Content-Type (a byte body, so Response adds none).
+ */
+export function proxyFailure(): Response {
+  return new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 });
+}
+
+/** What FastAPI (Starlette) answers for an unhandled exception: the same text, as text/plain. */
+export function backendCrash(): Response {
+  return new Response("Internal Server Error", {
+    status: 500,
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+}
+
+/**
  * Replace fetch with handlers keyed by "METHOD /path". A handler returns a body for
  * a 200 response, or a Response. Every call is recorded.
  */

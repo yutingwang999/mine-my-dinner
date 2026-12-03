@@ -57,10 +57,10 @@ describe("review", () => {
     expect(within(row("葱花")).getByText("Linked to scallion")).toBeInTheDocument();
   });
 
-  it("uses the shared button classes: Save recipe primary, Remove danger", () => {
+  it("uses the shared button classes: Save recipe primary, Remove remove-at-once", () => {
     setup();
     expect(screen.getByRole("button", { name: "Save recipe" })).toHaveClass("btn-primary");
-    expect(within(row("葱花")).getByRole("button", { name: "Remove" })).toHaveClass("btn-danger");
+    expect(within(row("葱花")).getByRole("button", { name: "Remove" })).toHaveClass("btn-remove");
   });
 
   it("shows the three unmatched-line actions as one compact group, and the toggles close on a second click", async () => {
@@ -187,24 +187,60 @@ describe("review", () => {
     expect(within(row("葱花")).queryByRole("button", { name: "Create entry" })).toBeNull();
   });
 
-  it("keeps allergens unknown until the user confirms a suggestion", async () => {
+  it("saves the pre-ticked suggestion unless the user changes it", async () => {
     setup();
     await userEvent.click(within(row("秘制酱")).getByRole("button", { name: "Create entry" }));
-    expect(await screen.findByText(/A model suggested these/)).toBeInTheDocument();
+    expect(await screen.findByText(/Ticked from the model's suggestion: Soy/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Soy" })).toBeChecked();
-    expect(screen.getByText("Not confirmed: allergens stay unknown.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Create and link" }));
     await waitFor(() => expect(callsTo(calls, "POST", "/api/ingredients")).toHaveLength(1));
-    expect(lastBody("/api/ingredients").allergens).toBeNull();
+    expect(lastBody("/api/ingredients").allergens).toEqual(["soy"]);
     expect(await within(row("秘制酱")).findByText(/Linked to/)).toBeInTheDocument();
   });
 
-  it("sends confirmed allergens after the user confirms", async () => {
+  it("keeps allergens unknown when the user unticks the suggestion", async () => {
     setup();
     await userEvent.click(within(row("秘制酱")).getByRole("button", { name: "Create entry" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Confirm selected allergens" }));
+    await screen.findByText(/Ticked from the model's suggestion/);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Soy" }));
+    expect(screen.getByText("Nothing ticked: allergens stay unknown.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Create and link" }));
-    await waitFor(() => expect(lastBody("/api/ingredients").allergens).toEqual(["soy"]));
+    await waitFor(() => expect(callsTo(calls, "POST", "/api/ingredients")).toHaveLength(1));
+    expect(lastBody("/api/ingredients").allergens).toBeNull();
+  });
+
+  it("lays out the create panel: names and type fields in one two-column block, the hint under them, a plain allergen block", async () => {
+    setup({
+      "POST /api/allergen-suggestions": () => ({ suggested: ["soy"], category: "soy product", stock_mode: "count" }),
+    });
+    await userEvent.click(within(row("秘制酱")).getByRole("button", { name: "Create entry" }));
+    const line = within(row("秘制酱"));
+    const fields = line.getByRole("textbox", { name: "Chinese name" }).closest(".entry-fields") as HTMLElement;
+    expect(fields).not.toBeNull();
+    for (const field of [
+      line.getByRole("textbox", { name: "English name" }),
+      line.getByRole("combobox", { name: "Category" }),
+      line.getByRole("combobox", { name: "Stock mode" }),
+    ]) {
+      expect(fields).toContainElement(field);
+    }
+    const hint = await line.findByText("Category and stock mode are suggested from the name; you can change them.");
+    expect(hint.closest(".entry-fields")).toBe(fields);
+    // The hint follows the fields it explains.
+    expect(line.getByRole("combobox", { name: "Stock mode" }).compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.getByRole("group", { name: "Allergens" })).toHaveClass("allergen-picker-bare");
+    // One primary button in the panel.
+    expect(line.getByRole("button", { name: "Create and link" })).toHaveClass("btn-primary");
+    expect(fields.closest(".line-panel")?.querySelectorAll(".btn-primary")).toHaveLength(1);
+  });
+
+  it("sends the allergens as the user changed them", async () => {
+    setup();
+    await userEvent.click(within(row("秘制酱")).getByRole("button", { name: "Create entry" }));
+    await screen.findByText(/Ticked from the model's suggestion/);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Peanut" }));
+    await userEvent.click(screen.getByRole("button", { name: "Create and link" }));
+    await waitFor(() => expect(lastBody("/api/ingredients").allergens).toEqual(["peanut", "soy"]));
   });
 
   it("does not treat an empty suggestion as confirmed none", async () => {
@@ -212,7 +248,7 @@ describe("review", () => {
     await userEvent.click(within(row("秘制酱")).getByRole("button", { name: "Create entry" }));
     expect(await screen.findByText(/The model suggested none/)).toBeInTheDocument();
     expect(screen.queryByText("Confirmed: contains none")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Confirm it contains none" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Confirm: contains none" }));
     expect(screen.getByText("Confirmed: contains none")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Create and link" }));
     await waitFor(() => expect(lastBody("/api/ingredients").allergens).toEqual([]));
@@ -591,14 +627,55 @@ describe("review", () => {
         unknown: [],
       }),
     });
-    expect(await screen.findByText(/Allergy warning/)).toBeInTheDocument();
-    expect(screen.getByText("葱花 contains Soy, which you are allergic to.")).toBeInTheDocument();
+    expect(await screen.findByText("葱花 contains Soy, which you are allergic to.")).toBeInTheDocument();
+    expect(screen.getByText("The recipe can still be saved.")).toBeInTheDocument();
     await save();
   });
 
   it("lists ingredients with unknown allergens", async () => {
     setup();
     expect(await screen.findByText("Allergens unknown for: 秘制酱")).toBeInTheDocument();
+  });
+
+  it("shows the allergy check as one section of inline lines, without boxes or bullets", async () => {
+    setup({
+      "POST /api/recipes/allergy-check": () => ({
+        conflicts: [
+          { line_name: "葱花", allergen: "soy", ingredient_id: null },
+          { line_name: "秘制酱", allergen: null, ingredient_id: null },
+        ],
+        unknown: ["秘制酱", "鸡蛋"],
+      }),
+    });
+    const section = await screen.findByRole("region", { name: "Allergy check" });
+    const conflict = within(section).getByText("葱花 contains Soy, which you are allergic to.");
+    expect(conflict.closest(".notice")).toHaveClass("notice-warning", "notice-inline");
+    expect(within(section).getByText("秘制酱 matches one of your allergy rules.").closest(".notice")).toHaveClass(
+      "notice-warning",
+      "notice-inline",
+    );
+    const unknown = within(section).getByText("Allergens unknown for: 秘制酱, 鸡蛋");
+    expect(unknown.closest(".notice")).toHaveClass("notice-info", "notice-inline");
+    expect(section.querySelectorAll(".notice:not(.notice-inline)")).toHaveLength(0);
+    expect(section.querySelector("ul, li")).toBeNull();
+    // The lines show when the form opens, so they are not a burst of alerts.
+    expect(within(section).queryAllByRole("alert")).toHaveLength(0);
+    expect(within(section).getByText("The recipe can still be saved.")).toHaveClass("allergy-note");
+    expect(within(section).getByText(/Allergen information comes from the dictionary/)).toHaveClass("allergy-note");
+  });
+
+  it("says the recipe can still be saved only when there are conflicts", async () => {
+    setup();
+    const section = await screen.findByRole("region", { name: "Allergy check" });
+    expect(within(section).getByText("Allergens unknown for: 秘制酱")).toBeInTheDocument();
+    expect(within(section).queryByText("The recipe can still be saved.")).toBeNull();
+  });
+
+  it("keeps only the disclaimer when the allergy check has nothing to say", async () => {
+    setup({ "POST /api/recipes/allergy-check": () => ({ conflicts: [], unknown: [] }) });
+    await waitFor(() => expect(callsTo(calls, "POST", "/api/recipes/allergy-check").length).toBeGreaterThan(0));
+    expect(screen.queryByRole("region", { name: "Allergy check" })).toBeNull();
+    expect(screen.getByText(/Allergen information comes from the dictionary/)).toHaveClass("allergy-note");
   });
 
   it("posts one recipe when save is double-clicked", async () => {

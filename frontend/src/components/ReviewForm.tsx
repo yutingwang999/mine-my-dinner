@@ -6,6 +6,7 @@ import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { CookwareReviewRow, type ReviewCookware } from "@/components/CookwareReviewRow";
 import { DictionarySearch, namesEntry } from "@/components/DictionarySearch";
 import { IngredientReviewRow, type ReviewLine } from "@/components/IngredientReviewRow";
+import { Notice } from "@/components/Notice";
 import {
   type AllergyCheck,
   api,
@@ -464,9 +465,9 @@ export function ReviewForm({
       }}
     >
       {(draft.recipe_count ?? 1) > 1 && (
-        <p role="alert" className="notice notice-warning">
-          {t("severalRecipes", { count: draft.recipe_count ?? 1 })}
-        </p>
+        <Notice kind="warning" role="alert">
+          <p>{t("severalRecipes", { count: draft.recipe_count ?? 1 })}</p>
+        </Notice>
       )}
       <label className="field">
         {t("recipeTitle")}
@@ -706,7 +707,7 @@ export function ReviewForm({
               <span>{name}</span>
               <button
                 type="button"
-                className="btn-danger"
+                className="btn-remove btn-small"
                 aria-label={t("removeSupply", { name })}
                 onClick={() => setSupplies((current) => current.filter((item) => item !== name))}
               >
@@ -734,48 +735,55 @@ export function ReviewForm({
         </span>
       </fieldset>
 
-      {conflicts.length > 0 && (
-        <div role="alert" className="notice notice-warning">
-          <p>{t("allergyWarning")}</p>
-          <ul>
-            {conflicts.map((conflict, index) => (
-              <li key={index}>
-                {conflict.allergen
-                  ? t("allergenConflict", {
-                      name: conflict.line_name,
-                      allergen: tAllergen(conflict.allergen),
-                    })
-                  : t("ruleConflict", { name: conflict.line_name })}
-              </li>
-            ))}
-          </ul>
-        </div>
+      {conflicts.length > 0 || unknown.length > 0 ? (
+        // One section of inline lines. They show as the form opens, so the conflicts are
+        // status lines rather than a burst of alerts.
+        <section className="allergy-check" aria-labelledby="allergy-check-heading">
+          <h2 id="allergy-check-heading">{t("allergyCheck")}</h2>
+          {conflicts.map((conflict, index) => (
+            <Notice key={index} kind="warning" inline role="status">
+              {conflict.allergen
+                ? t("allergenConflict", {
+                    name: conflict.line_name,
+                    allergen: tAllergen(conflict.allergen),
+                  })
+                : t("ruleConflict", { name: conflict.line_name })}
+            </Notice>
+          ))}
+          {unknown.length > 0 && (
+            <Notice kind="info" inline>
+              {t("unknownAllergens", { names: unknown.join(locale === "zh" ? "、" : ", ") })}
+            </Notice>
+          )}
+          {conflicts.length > 0 && <p className="allergy-note">{t("canStillSave")}</p>}
+          <p className="allergy-note">{t("checkYourself")}</p>
+        </section>
+      ) : (
+        <p className="allergy-note">{t("checkYourself")}</p>
       )}
-      {unknown.length > 0 && (
-        <p className="notice notice-info">{t("unknownAllergens", { names: unknown.join(", ") })}</p>
-      )}
-      <p>{t("checkYourself")}</p>
 
       {amountsBlocked && hasAmountProblem && (
-        <p role="alert" className="notice notice-warning">
-          {t("fixAmounts")}
-        </p>
+        <Notice kind="error">
+          <p>{t("fixAmounts")}</p>
+        </Notice>
       )}
       {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {t("saveFailed", { error: errorText(error) })}
-        </p>
+        <Notice kind="error">
+          <p>{t("saveFailed", { error: errorText(error) })}</p>
+        </Notice>
       )}
       {imagesFailed !== null && (
-        <div role="alert" className="notice notice-warning actions">
-          <span>{t("imagesFailed", { error: errorText(imagesFailed.error) })}</span>
-          <button type="button" onClick={() => uploadImages(imagesFailed.created)}>
-            {t("retryImages")}
-          </button>
-          <button type="button" onClick={() => onSaved(savedInfo(imagesFailed.created))}>
-            {t("skipImages")}
-          </button>
-        </div>
+        <Notice kind="error">
+          <p>{t("imagesFailed", { error: errorText(imagesFailed.error) })}</p>
+          <div className="actions">
+            <button type="button" className="btn-small" onClick={() => uploadImages(imagesFailed.created)}>
+              {t("retryImages")}
+            </button>
+            <button type="button" className="btn-small" onClick={() => onSaved(savedInfo(imagesFailed.created))}>
+              {t("skipImages")}
+            </button>
+          </div>
+        </Notice>
       )}
       <div className="form-actions">
         <button type="submit" className="btn-primary" disabled={saving}>

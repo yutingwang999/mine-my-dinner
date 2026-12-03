@@ -94,6 +94,8 @@ describe("ConversationSidebar", () => {
   it("asks before deleting and names what is kept", async () => {
     setup({ "DELETE /api/conversations/t2": () => new Response(null, { status: 204 }) });
     await userEvent.click(screen.getByRole("button", { name: "Actions for Light on Wednesday" }));
+    // A delete that opens a confirmation keeps the red text kind.
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveClass("btn-danger-text");
     await userEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: 'Delete conversation "Light on Wednesday"?' });
     expect(within(dialog).getByText(/saved plans and confirmed lists stay in "Plans and lists"/)).toBeInTheDocument();

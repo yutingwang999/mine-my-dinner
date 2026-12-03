@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 
+import { Notice } from "@/components/Notice";
 import { ApiError } from "@/lib/api";
 import type { Locale } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
@@ -77,7 +78,7 @@ function CommitField({
       <button
         ref={button}
         type="button"
-        className={`shopping-field ${className}`}
+        className={`btn-text btn-small shopping-field ${className}`}
         aria-label={label}
         onClick={() => {
           cancelled.current = false;
@@ -213,14 +214,14 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
   // The text was copied by the last confirm; the box shows it when copying was refused.
   const [copied, setCopied] = useState(false);
   const [fallback, setFallback] = useState<string | null>(null);
-  const [wasConfirmed, setWasConfirmed] = useState(list.confirmed);
-  if (list.confirmed && !wasConfirmed) setWasConfirmed(true);
   const [confirming, setConfirming] = useState(false);
   // The newest list this component holds (a write's result lands here before the parent re-renders),
   // and the write in flight: a confirm waits for it, so one click saves what was typed and confirms.
   const latest = useRef(list);
   const inflight = useRef<Promise<boolean>>(Promise.resolve(true));
   const pending = useRef(0);
+  // Rises on each `stale_list` refusal: a write queued before it was built on the old list and is dropped.
+  const generation = useRef(0);
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
     latest.current = list;
@@ -236,20 +237,28 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
   /**
    * Runs a write after the ones before it, so each builds on the list the last one returned and
    * sends its revision. A write refused as `stale_list` (the list changed in another tab) reads
-   * the list again and says so; what that write would have changed is dropped.
+   * the list again and says so; what that write would have changed is dropped, and so is every
+   * write queued behind it, a confirm included: the user redoes it on the list read again.
    */
   function run(call: () => Promise<boolean | void>): Promise<boolean> {
     const before = inflight.current;
+    const queuedAt = generation.current;
     pending.current += 1;
     setBusy(true);
     const task = (async () => {
       await before;
+      if (generation.current !== queuedAt) {
+        pending.current -= 1;
+        if (pending.current === 0) setBusy(false);
+        return false;
+      }
       setError(null);
       onWrite?.(list.plan_id, true);
       try {
         return (await call()) !== false;
       } catch (caught) {
         if (caught instanceof ApiError && caught.code === "stale_list") {
+          generation.current += 1;
           try {
             accept(await readList(threadId, list.plan_id));
           } catch {
@@ -365,15 +374,19 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
   }
 
   const groups = groupedItems(list.items);
+  // From the list the server holds, so it reads the same after a reload.
   let status: string;
-  if (list.confirmed) status = copied ? t("copied") : t("confirmedOnly");
-  else status = wasConfirmed ? t("unconfirmed") : t("draft");
+  if (list.confirmed) status = t("statusConfirmed");
+  else status = list.ever_confirmed ? t("statusChanged") : t("statusDraft");
 
   return (
     <section className="card shopping-list" aria-label={t("title")}>
       <div className="shopping-head">
         <h3>{t("title")}</h3>
-        <span className="hint" role="status">
+        <span
+          className={`shopping-status ${list.confirmed ? "shopping-status-confirmed" : "shopping-status-pending"}`}
+          role="status"
+        >
           {status}
         </span>
       </div>
@@ -406,7 +419,16 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
                         hint={t("addAmount")}
                         className="shopping-amount"
                         allowEmpty
-                        onCommit={(value) => void change(item.key, { note: value || null })}
+                        // An emptied amount returns the line to its generated amount: not an edit (the server agrees).
+                        onCommit={(value) =>
+                          void (value
+                            ? change(item.key, { note: value })
+                            : commit((items) =>
+                                items.map((other) =>
+                                  other.key === item.key ? { ...other, note: null, edited: false } : other,
+                                ),
+                              ))
+                        }
                       />
                     </span>
                     {(item.added || detail) && (
@@ -430,7 +452,7 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
                   </div>
                   <button
                     type="button"
-                    className="plan-remove"
+                    className="btn-remove btn-small plan-remove"
                     aria-label={t("removeLine", { name: label })}
                     onClick={() => remove(item)}
                   >
@@ -485,14 +507,19 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
               </option>
             ))}
           </select>
-          <button type="submit" disabled={busy || name.trim() === ""}>
+          <button type="submit" className="btn-small" disabled={busy || name.trim() === ""}>
             {t("add")}
           </button>
-          <button type="button" className="btn-text" disabled={busy} onClick={() => setAdding(false)}>
+          <button type="button" className="btn-text btn-small" disabled={busy} onClick={() => setAdding(false)}>
             {t("cancel")}
           </button>
         </form>
       ) : null}
+      {!list.confirmed && (
+        <Notice kind="info" inline className="shopping-confirm-hint">
+          {t("confirmHint")}
+        </Notice>
+      )}
       <div className="actions shopping-actions">
         {!adding && (
           <button type="button" className="btn-text" onClick={() => setAdding(true)}>
@@ -503,11 +530,12 @@ export function ShoppingList({ threadId, list, onChange, onWrite }: Props) {
           {t("confirm")}
         </button>
       </div>
-      {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(error)}
-        </p>
+      {list.confirmed && copied && (
+        <Notice kind="success" inline role="status">
+          {t("copied")}
+        </Notice>
       )}
+      {error !== null && <Notice kind="error">{errorText(error)}</Notice>}
       {fallback !== null && (
         <>
           <p className="hint">{t("copyFailed")}</p>

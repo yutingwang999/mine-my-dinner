@@ -9,7 +9,15 @@ import { ChatPage } from "@/components/ChatPage";
 import { type NextAction, THREAD_KEY } from "@/lib/chat";
 import { plan } from "@/test/chatFixtures";
 import { exampleList } from "@/test/shoppingFixtures";
-import { type Call, callsTo, mockFetch, renderWithProviders, reply } from "@/test/helpers";
+import {
+  backendCrash,
+  type Call,
+  callsTo,
+  mockFetch,
+  proxyFailure,
+  renderWithProviders,
+  reply,
+} from "@/test/helpers";
 
 // The app Link needs the Next router; a plain anchor is enough for these tests.
 vi.mock("@/i18n/navigation", () => ({
@@ -238,8 +246,7 @@ describe("ChatPage", () => {
     });
     await send("dinner");
     await userEvent.click(await screen.findByRole("button", { name: "Confirm allergens" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Confirm it contains none" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save allergens" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Save as containing none" }));
     await userEvent.click(await screen.findByRole("button", { name: "Plan again" }));
     expect(await screen.findByText("Planned again.")).toBeInTheDocument();
     expect(callsTo(calls, "POST", "/api/chat/threads/t1/messages")[1].body).toEqual({
@@ -818,7 +825,126 @@ describe("ChatPage", () => {
     expect(await screen.findByText("Third plan.")).toBeInTheDocument();
     expect(reads).toBe(2);
     expect(callsTo(calls, "POST", "/api/chat/threads/t5/plan/remove")[0].body).toMatchObject({ reply_id: "a2" });
-    expect(await screen.findByText(en.errors.stale_card)).toBeInTheDocument();
+    // Told once, in the card that was edited, not also on the page.
+    const notice = await screen.findByText(en.errors.stale_card);
+    expect(screen.getAllByText(en.errors.stale_card)).toHaveLength(1);
+    expect(notice.closest("li")).toHaveTextContent("Second plan.");
+    expect(notice.closest(".plan-card")).not.toBeNull();
+  });
+
+  it("a search refused as a stale card is told once, in the card, after a newer card arrives", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t5");
+    let reads = 0;
+    const newer = [
+      ...twoPlans.items,
+      { type: "user", text: "again" },
+      { type: "assistant", id: "a3", text: "Third plan.", plan: plan() },
+    ];
+    setup({
+      "GET /api/chat/threads/t5": () => {
+        reads += 1;
+        return { ...twoPlans, items: reads === 1 ? twoPlans.items : newer, editable: true };
+      },
+      "POST /api/chat/threads/t5/plan/search": () => reply(409, { code: "stale_card", suggest_paste: false }),
+    });
+    await screen.findByText("Second plan.");
+    await userEvent.click(screen.getByRole("button", { name: "+ Add a dish" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search by dish name or ingredient" }), "蛋");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Third plan.")).toBeInTheDocument();
+    const notice = await screen.findByText(en.errors.stale_card);
+    expect(screen.getAllByText(en.errors.stale_card)).toHaveLength(1);
+    expect(notice.closest("li")).toHaveTextContent("Second plan.");
+  });
+
+  it("a stream that closes without its done event says the connection was interrupted, once", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(frame("progress", { step: "parse" }), frame("message", { role: "assistant", text: "Half a reply." })),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.stream_interrupted)).toBeInTheDocument();
+    expect(screen.getAllByText(en.errors.stream_interrupted)).toHaveLength(1);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByText("Half a reply.")).toBeInTheDocument();
+    // The run ended as failed: its progress line is gone.
+    await waitFor(() => expect(screen.queryByText(en.chat.progress.parse)).toBeNull());
+    // As a failed run, and the thread is read again for what the backend kept.
+    await waitFor(() => expect(callsTo(calls, "GET", "/api/chat/threads/t1")).toHaveLength(1));
+  });
+
+  it("a stream whose body breaks off while it is read says the connection was interrupted", async () => {
+    const encoder = new TextEncoder();
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode(frame("progress", { step: "parse" })));
+              controller.error(new TypeError("network error"));
+            },
+          }),
+        ),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.stream_interrupted)).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("a stream the proxy ends with its error text after the 200 says the connection was interrupted", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(frame("progress", { step: "parse" }), "Internal Server Error"),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.stream_interrupted)).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("a stream cut after an error event shows only that error", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () => stream(frame("error", { code: "models_unavailable" })),
+    });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.models_unavailable)).toBeInTheDocument();
+    expect(screen.queryByText(en.errors.stream_interrupted)).toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("a stream that ends with done shows no error", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(frame("message", { role: "assistant", text: "All done." }), DONE),
+    });
+    await send("dinner");
+    expect(await screen.findByText("All done.")).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(calls, "GET", "/api/conversations").length).toBeGreaterThan(2));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a resumed stream that closes without done says the connection was interrupted", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () => stream(frame("interrupt", { kind: "request_style" }), DONE),
+      "POST /api/chat/threads/t1/resume": () => stream(frame("progress", { step: "parse" })),
+    });
+    await send("dinner");
+    await userEvent.click(await screen.findByRole("button", { name: "Ask me first" }));
+    expect(await screen.findByText(en.errors.stream_interrupted)).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("a message the proxy could not pass on says the connection failed", async () => {
+    setup({ "POST /api/chat/threads/t1/messages": () => proxyFailure() });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.network)).toBeInTheDocument();
+    expect(screen.queryByText(en.errors.unknown)).toBeNull();
+  });
+
+  it("a message the backend failed on keeps the generic error", async () => {
+    setup({ "POST /api/chat/threads/t1/messages": () => backendCrash() });
+    await send("dinner");
+    expect(await screen.findByText(en.errors.unknown)).toBeInTheDocument();
+    expect(screen.queryByText(en.errors.network)).toBeNull();
   });
 
   it("a busy stream error is shown", async () => {
@@ -920,11 +1046,75 @@ describe("ChatPage saving", () => {
     });
   });
 
+  it("after a save, marks an earlier reply with the same card as saved too, without a second list", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [
+          { type: "assistant", id: "r0", text: "Same plan.", plan: plan(), saved: null },
+          { type: "user", text: "keep it" },
+          { ...unsaved.items[0] },
+        ],
+      }),
+      [`POST ${THREAD}/plan/save`]: () => ({ plan_id: 7, list: exampleList(), plan: null }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getAllByText("Saved")).toHaveLength(2);
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Shopping list" })).toHaveLength(1);
+  });
+
+  it("after a save, an earlier reply with the same dishes for other people is not marked saved", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [
+          {
+            type: "assistant",
+            id: "r0",
+            text: "Same dishes, for two.",
+            plan: plan({ headcount: 2, diners: [{ name: null, is_self: true, guest: false }] }),
+            saved: null,
+          },
+          { type: "user", text: "小王不来了" },
+          { ...unsaved.items[0] },
+        ],
+      }),
+      [`POST ${THREAD}/plan/save`]: () => ({ plan_id: 7, list: exampleList(), plan: null }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getAllByText("Saved")).toHaveLength(1);
+  });
+
+  it("after a save, an earlier reply with another card no longer carries the plan's mark", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [
+          { type: "assistant", id: "r0", text: "Old plan.", plan: plan({ version: "v0" }), saved: { plan_id: 7, current: true, list: true } },
+          { type: "user", text: "change it" },
+          { ...unsaved.items[0] },
+        ],
+        saved_plan_id: 7,
+        lists: { "7": exampleList() },
+      }),
+      [`POST ${THREAD}/plan/save`]: () => ({ plan_id: 7, list: exampleList(), plan: null }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Save this version" }));
+    await waitFor(() => expect(screen.getAllByText("Saved")).toHaveLength(1));
+    // The older card is not this plan's saved version any more: it carries no saved line at all.
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Shopping list" })).toHaveLength(1);
+  });
+
   it("shows the list of a saved plan when the thread is read", async () => {
     setupThread({
       [`GET ${THREAD}`]: () => ({
         ...unsaved,
-        items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true } }],
+        items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true, list: true } }],
         saved_plan_id: 7,
         lists: { "7": exampleList() },
       }),
@@ -932,6 +1122,43 @@ describe("ChatPage saving", () => {
     expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
     expect(screen.getByText("Saved")).toBeInTheDocument();
   });
+
+  it("shows one list for a plan when a second reply carries the same saved plan", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [
+          { ...unsaved.items[0], saved: { plan_id: 7, current: true, list: true } },
+          { ...unsaved.items[0], id: "r2", saved: { plan_id: 7, current: true, list: false } },
+        ],
+        saved_plan_id: 7,
+        lists: { "7": exampleList() },
+      }),
+    });
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { name: "Shopping list" })).toHaveLength(1);
+  });
+
+  it.each(["thread_busy", "stale_card"] as const)(
+    "a save refused as %s is told once, in the card",
+    async (code) => {
+      let reads = 0;
+      setupThread({
+        [`GET ${THREAD}`]: () => {
+          reads += 1;
+          return unsaved;
+        },
+        [`POST ${THREAD}/plan/save`]: () => reply(409, { code, suggest_paste: false }),
+      });
+      await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
+      const notice = await screen.findByText(en.errors[code]);
+      // The thread is read again after the refusal; the notice stays in the card.
+      await waitFor(() => expect(reads).toBe(2));
+      expect(screen.getAllByText(en.errors[code])).toHaveLength(1);
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(notice.closest(".plan-card")).not.toBeNull();
+    },
+  );
 
   it("replaces the card with the marked one when a conflict blocks the save", async () => {
     const marked = plan({
@@ -976,7 +1203,7 @@ describe("ChatPage saving", () => {
         return {
           ...unsaved,
           items: [
-            { ...unsaved.items[0], saved: { plan_id: 7, current: true } },
+            { ...unsaved.items[0], saved: { plan_id: 7, current: true, list: true } },
             { type: "user", text: "Let's go with this" },
             { type: "assistant", id: "r2", text: "Saved. The shopping list is under the plan card.", plan: null, saved: null },
           ],
@@ -1025,7 +1252,7 @@ describe("ChatPage saving", () => {
     });
     const saved = {
       ...unsaved,
-      items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true } }],
+      items: [{ ...unsaved.items[0], saved: { plan_id: 7, current: true, list: true } }],
       saved_plan_id: 7,
       lists: { "7": exampleList() },
     };
@@ -1240,7 +1467,7 @@ describe("ChatPage conversation sidebar", () => {
 
   /** Thread t2: a saved plan with its list, so a leak from t1 would be visible. */
   const savedTwo = {
-    items: [{ type: "assistant", id: "r1", text: "Reply two.", plan: plan(), saved: { plan_id: 7, current: true } }],
+    items: [{ type: "assistant", id: "r1", text: "Reply two.", plan: plan(), saved: { plan_id: 7, current: true, list: true } }],
     pending: null,
     editable: true,
     saved_plan_id: 7,

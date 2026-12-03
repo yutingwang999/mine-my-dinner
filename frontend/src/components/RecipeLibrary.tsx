@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { Notice } from "@/components/Notice";
 import { Pager, PagerBottom } from "@/components/Pager";
 import { RecipeToggles } from "@/components/RecipeToggles";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -114,9 +115,9 @@ export function RecipeLibrary() {
         </label>
       </div>
       {error !== null && (
-        <p role="alert" className="notice notice-warning">
-          {errorText(error)}
-        </p>
+        <Notice kind="error">
+          <p>{errorText(error)}</p>
+        </Notice>
       )}
       {data === null && error === null && <p>{tCommon("loading")}</p>}
       {data?.items.length === 0 && <p className="hint">{t("empty")}</p>}

@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import en from "../../messages/en.json";
 import zh from "../../messages/zh.json";
 
 import { PlanCard } from "@/components/PlanCard";
@@ -322,7 +323,7 @@ describe("PlanCard what was asked, reasons, and links", () => {
     expect(conditions).toContainElement(screen.getByText(/Assumed:/));
     expect(list).not.toContainElement(screen.getByText(/As you asked/));
     const notice = within(card).getByText(/check the actual ingredients for allergens/);
-    expect(notice).toHaveAttribute("role", "note");
+    expect(notice.closest(".notice")).toHaveAttribute("role", "note");
   });
 
   it("joins the asked and assumed lines with a Chinese comma in Chinese", () => {
@@ -382,7 +383,7 @@ describe("PlanCard what was asked, reasons, and links", () => {
         })}
       />,
     );
-    expect(screen.getByText("鸡蛋: 番茄炒蛋 2 + 蛋花汤 2, 4 piece needed, 3 piece in stock.")).toBeInTheDocument();
+    expect(screen.getByText("鸡蛋: 番茄炒蛋 2 + 蛋花汤 2, 4 pieces needed, 3 pieces in stock.")).toBeInTheDocument();
   });
 });
 
@@ -612,14 +613,55 @@ describe("PlanCard diners and left-out dishes", () => {
     renderWithProviders(<PlanCard plan={plan(leftOut)} onReplan={onReplan} />);
     const row = within(screen.getByTestId("left-out-花椒油"));
     await userEvent.click(row.getByRole("button", { name: "Confirm allergens" }));
-    await userEvent.click(await row.findByRole("button", { name: "Confirm it contains none" }));
-    await userEvent.click(row.getByRole("button", { name: "Save allergens" }));
+    await userEvent.click(await row.findByRole("button", { name: "Save as containing none" }));
     await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
     expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({ ingredient_id: 9, allergens: [] });
     expect(callsTo(calls, "POST", "/api/ingredients/match")[0].body).toEqual({ names: ["花椒油"] });
     expect(await row.findByText("Confirmed")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Plan again" }));
     expect(onReplan).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves the ticked allergens from the panel with one click, with no separate save button", async () => {
+    const calls = mockFetch({
+      "POST /api/ingredients/match": () => ({ matches: [{ name: "花椒油", entry: ENTRY }] }),
+      "POST /api/allergen-suggestions": () => ({ suggested: [], category: null, stock_mode: null }),
+      "POST /api/allergens/resolve": () => ENTRY,
+    });
+    zhCard(plan(leftOut));
+    const row = within(screen.getByTestId("left-out-花椒油"));
+    await userEvent.click(row.getByRole("button", { name: "确认过敏原" }));
+    const save = await row.findByRole("button", { name: "保存所选过敏原" });
+    // Nothing ticked yet: only "contains none" can be saved.
+    expect(save).toBeDisabled();
+    expect(save).toHaveClass("btn-primary");
+    expect(row.getByRole("button", { name: "保存为不含过敏原" })).toBeEnabled();
+    expect(row.queryByRole("button", { name: "保存过敏原" })).toBeNull();
+    expect(row.getByRole("button", { name: "取消" })).toBeInTheDocument();
+    await userEvent.click(row.getByRole("checkbox", { name: "花生" }));
+    await userEvent.click(row.getByRole("checkbox", { name: "大豆" }));
+    await userEvent.click(save);
+    await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
+    expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({
+      ingredient_id: 9,
+      allergens: ["peanut", "soy"],
+    });
+    expect(await row.findByText("已确认")).toBeInTheDocument();
+  });
+
+  it("saves an empty allergen list from the panel with 保存为不含过敏原, even with boxes ticked", async () => {
+    const calls = mockFetch({
+      "POST /api/ingredients/match": () => ({ matches: [{ name: "花椒油", entry: ENTRY }] }),
+      "POST /api/allergen-suggestions": () => ({ suggested: ["sesame"], category: null, stock_mode: null }),
+      "POST /api/allergens/resolve": () => ENTRY,
+    });
+    zhCard(plan(leftOut));
+    const row = within(screen.getByTestId("left-out-花椒油"));
+    await userEvent.click(row.getByRole("button", { name: "确认过敏原" }));
+    expect(await row.findByRole("checkbox", { name: "芝麻" })).toBeChecked();
+    await userEvent.click(row.getByRole("button", { name: "保存为不含过敏原" }));
+    await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
+    expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({ ingredient_id: 9, allergens: [] });
   });
 
   it("opens the link panel for a name not in the dictionary, and can create an entry instead", async () => {
@@ -633,8 +675,7 @@ describe("PlanCard diners and left-out dishes", () => {
     await userEvent.click(row.getByRole("button", { name: "Confirm allergens" }));
     expect(await row.findByRole("checkbox", { name: "Remember this link" })).toBeChecked();
     await userEvent.click(row.getByRole("button", { name: "Not listed? Create a new entry" }));
-    await userEvent.click(await row.findByRole("button", { name: "Confirm selected allergens" }));
-    await userEvent.click(row.getByRole("button", { name: "Save allergens" }));
+    await userEvent.click(await row.findByRole("button", { name: "Save the selected allergens" }));
     await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
     expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toMatchObject({
       name: "秘制酱",
@@ -687,10 +728,10 @@ describe("PlanCard diners and left-out dishes", () => {
     const row = within(screen.getByTestId("left-out-秘制酱"));
     await userEvent.click(row.getByRole("button", { name: "Confirm allergens" }));
     await linkTo(row);
-    await userEvent.click(await row.findByRole("button", { name: "Confirm it contains none" }));
+    const none = await row.findByRole("button", { name: "Save as containing none" });
     expect(row.queryByText("Confirmed")).toBeNull();
     expect(screen.queryByRole("button", { name: "Plan again" })).toBeNull();
-    await userEvent.click(row.getByRole("button", { name: "Save allergens" }));
+    await userEvent.click(none);
     await waitFor(() => expect(callsTo(calls, "POST", "/api/allergens/resolve")).toHaveLength(1));
     expect(callsTo(calls, "POST", "/api/allergens/resolve")[0].body).toEqual({ ingredient_id: 20, allergens: [] });
     expect(await screen.findByRole("button", { name: "Plan again" })).toBeInTheDocument();
@@ -893,7 +934,7 @@ describe("PlanCard manual edits", () => {
     await waitFor(() => expect(onEditing).toHaveBeenLastCalledWith(false));
   });
 
-  it("drops an edit error once the card no longer has controls", async () => {
+  it("keeps an edit error once the card no longer has controls (the page does not repeat it)", async () => {
     mockFetch({ [`POST ${BASE}/remove`]: () => reply(409, { code: "thread_busy", suggest_paste: false }) });
     // The same card instance loses its controls (a newer reply, or the thread is no longer editable).
     function Lockable() {
@@ -911,7 +952,32 @@ describe("PlanCard manual edits", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove 牛肉汤" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "lock" }));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove 牛肉汤" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(/This conversation is busy/);
+  });
+
+  it.each([
+    ["thread_busy", false],
+    ["stale_card", true],
+  ] as const)("once a newer card arrives, a %s edit notice is kept: %s", async (code, kept) => {
+    mockFetch({ [`POST ${BASE}/remove`]: () => reply(409, { code, suggest_paste: false }) });
+    function Superseded() {
+      const [newest, setNewest] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setNewest(false)}>
+            newer card
+          </button>
+          <PlanCard plan={TWO} actionable={newest} editable={newest} threadId="t1" replyId="r1" onEdited={vi.fn()} />
+        </>
+      );
+    }
+    renderWithProviders(<Superseded />);
+    await userEvent.click(screen.getByRole("button", { name: "Remove 牛肉汤" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "newer card" }));
+    if (kept) expect(screen.getByRole("alert")).toBeInTheDocument();
+    else expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("marks a dish with a new conflict in red with the reason, and keeps it or removes it with ×", async () => {
@@ -1023,9 +1089,23 @@ describe("PlanCard manual edits", () => {
     });
     renderWithProviders(<Editable initial={withConflict([meatWish])} />);
     await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    expect(within(dialog).getByText("Not this meal: 肉")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/a guest|Diner/)).toBeNull();
+    // "Keep it" turns into Cancel and Keep anyway in place, under one question line.
+    const question = "Keep it anyway, with the conflict above?";
+    const group = await screen.findByRole("group", { name: question });
+    expect(screen.queryByRole("button", { name: "Keep it" })).toBeNull();
+    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cancel", "Keep anyway"]);
+    expect(within(group).getByRole("button", { name: "Keep anyway" })).toHaveClass("btn-primary", "btn-small");
+    // The question names no conflict itself: the reason line right above it does.
+    const line = screen.getByText(question);
+    expect(line).toHaveClass("plan-confirm-question");
+    const reason = screen.getByText(/^Not this meal: 肉; this dish contains/);
+    expect(reason.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("list", { name: /conflict/i })).toBeNull();
+    expect(screen.queryByText(/a guest|Diner/)).toBeNull();
+    // Cancel puts "Keep it" back.
+    await userEvent.click(within(group).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText(question)).toBeNull();
+    expect(screen.getByRole("button", { name: "Keep it" })).toBeEnabled();
   });
 
   it("offers restore only on an edited card, and restores", async () => {
@@ -1226,9 +1306,15 @@ describe("PlanCard manual edits", () => {
     });
     renderWithProviders(<Editable initial={withConflict([beef])} />);
     await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    expect(within(dialog).getByText("小李 avoids 牛肉")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Keep anyway" }));
+    // 小李's conflict is not among the reasons shown above: it gets its own warning line before
+    // the question; the reason already shown is not repeated.
+    const question = "Keep it anyway, with the conflicts above?";
+    const group = await screen.findByRole("group", { name: question });
+    const missing = screen.getByText("小李 avoids 牛肉");
+    expect(missing.closest(".notice")).toHaveClass("notice-warning", "notice-inline");
+    expect(missing.compareDocumentPosition(screen.getByText(question)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("小王 avoids 牛肉")).toBeNull();
+    await userEvent.click(within(group).getByRole("button", { name: "Keep anyway" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/keep`)).toHaveLength(2));
     expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({
       recipe_id: 2,
@@ -1260,13 +1346,12 @@ describe("PlanCard manual edits", () => {
     });
     renderWithProviders(<Editable initial={withConflict([{ ...unknownOil, recipe_id: 2 }])} />);
     await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
-    const dialog = await screen.findByRole("group", { name: "This dish conflicts with" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm allergens" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Confirm it contains none" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save allergens" }));
+    await screen.findByRole("group", { name: /^Keep it anyway/ });
+    await userEvent.click(screen.getByRole("button", { name: "Confirm allergens" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Save as containing none" }));
     await waitFor(() => expect(callsTo(calls, "POST", `${BASE}/keep`)).toHaveLength(2));
     expect(callsTo(calls, "POST", `${BASE}/keep`)[1].body).toEqual({ recipe_id: 2, confirm: [], reply_id: "r1", card_version: "v1", locale: "en" });
-    await waitFor(() => expect(screen.queryByRole("group", { name: "This dish conflicts with" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: /^Keep it anyway/ })).toBeNull());
   });
 });
 
@@ -1341,16 +1426,63 @@ describe("PlanCard saving", () => {
   });
 
   it("shows 已保存 when the card is saved and current", () => {
-    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: true }} savedPlanId={7} />);
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: true, list: true }} savedPlanId={7} />);
     expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
   });
 
+  it("reads a card marked current by fingerprint (not the saving reply) as saved", () => {
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: true, list: false }} savedPlanId={7} />);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
+  });
+
   it("offers 保存这一版 when the saved card changed", () => {
-    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: false }} savedPlanId={7} />);
+    renderWithProviders(<PlanCard plan={plan()} {...props} saved={{ plan_id: 7, current: false, list: true }} savedPlanId={7} />);
     expect(screen.getByText("The saved plan is an earlier version")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save this version" })).toBeEnabled();
+  });
+
+  it("names the saved dishes on an edited older card whose saved version differs", () => {
+    renderWithProviders(
+      <PlanCard
+        plan={plan()}
+        {...props}
+        actionable={false}
+        saved={{ plan_id: 7, current: false, list: true }}
+        savedPlanId={7}
+        savedTitles={["清炒白菜", "番茄炒蛋"]}
+      />,
+    );
+    expect(screen.getByText("Saved: the version before your changes (清炒白菜, 番茄炒蛋)")).toBeInTheDocument();
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
+  });
+
+  it("keeps the plain earlier-version line without the saved titles", () => {
+    renderWithProviders(
+      <PlanCard plan={plan()} {...props} actionable={false} saved={{ plan_id: 7, current: false, list: true }} savedPlanId={7} />,
+    );
+    expect(screen.getByText("The saved plan is an earlier version")).toBeInTheDocument();
+  });
+
+  it("shows no saved line with titles on a current card", () => {
+    renderWithProviders(
+      <PlanCard
+        plan={plan()}
+        {...props}
+        actionable={false}
+        saved={{ plan_id: 7, current: true, list: true }}
+        savedPlanId={7}
+        savedTitles={["清炒白菜"]}
+      />,
+    );
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText(/the version before your changes/)).toBeNull();
+    expect(screen.queryByText("The saved plan is an earlier version")).toBeNull();
   });
 
   it("offers 保存这一版 when the meal saved another card", () => {
@@ -1364,7 +1496,7 @@ describe("PlanCard saving", () => {
     expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
     unmount();
     renderWithProviders(
-      <PlanCard plan={plan()} {...props} actionable={false} saved={{ plan_id: 7, current: true }} savedPlanId={7} />,
+      <PlanCard plan={plan()} {...props} actionable={false} saved={{ plan_id: 7, current: true, list: true }} savedPlanId={7} />,
     );
     expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save this version" })).toBeNull();
@@ -1394,13 +1526,55 @@ describe("PlanCard saving", () => {
     await waitFor(() => expect(onEdited).toHaveBeenCalledWith(marked));
   });
 
-  it("does not repeat a refusal the page already shows", async () => {
+  it("tells a stale card's refused save in the card and tells the page to read the thread again", async () => {
     const onRefused = vi.fn();
     mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "stale_card" }) });
     renderWithProviders(<PlanCard plan={plan()} {...props} onEditRefused={onRefused} />);
     await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
     await waitFor(() => expect(onRefused).toHaveBeenCalledWith("stale_card"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(en.errors.stale_card);
+  });
+
+  it("drops a busy save's notice once a newer card arrives", async () => {
+    mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "thread_busy" }) });
+    function Harness() {
+      const [newest, setNewest] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setNewest(false)}>
+            newer card
+          </button>
+          <PlanCard plan={plan()} {...props} actionable={newest} editable={newest} />
+        </>
+      );
+    }
+    renderWithProviders(<Harness />);
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(en.errors.thread_busy);
+    await userEvent.click(screen.getByRole("button", { name: "newer card" }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps a refused save's notice when the card no longer offers saving", async () => {
+    mockFetch({ [`POST ${SAVE}`]: () => reply(409, { code: "stale_card" }) });
+    function Harness() {
+      const [newest, setNewest] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setNewest(false)}>
+            newer card
+          </button>
+          <PlanCard plan={plan()} {...props} actionable={newest} editable={newest} />
+        </>
+      );
+    }
+    renderWithProviders(<Harness />);
+    await userEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    await screen.findByRole("alert");
+    // A newer card arrived: this one is no longer actionable.
+    await userEvent.click(screen.getByRole("button", { name: "newer card" }));
+    expect(screen.queryByRole("button", { name: "Use this plan" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(en.errors.stale_card);
   });
 
   it("shows its own error when the refusal carries no card", async () => {

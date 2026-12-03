@@ -1,0 +1,164 @@
+/* Inventory and dictionary management: tabs and the segmented control. */
+
+.tabs {
+  display: flex;
+  gap: var(--sp-1);
+  margin: var(--sp-3) 0 var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* Written as button.tab so they beat the shared button rules, including its hover border. */
+.tabs button.tab,
+.tabs button.tab:hover:not(:disabled) {
+  flex: none;
+  min-height: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.tabs button.tab:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.tabs button.tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.tabs button.tab[aria-selected="true"],
+.tabs button.tab[aria-selected="true"]:hover:not(:disabled) {
+  color: var(--accent);
+  font-weight: 600;
+  /* An inset shadow draws the underline inside the tab, so the bar never overflows. */
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.segmented-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--muted);
+}
+
+/* One joined group of buttons; the pressed one is filled with the accent color. */
+.segmented {
+  display: inline-flex;
+}
+
+/* The buttons touch: all but the first drop their left border, and the hover and pressed
+   states draw it back as a shadow, so no negative margin is needed. */
+.segmented button {
+  border-radius: 0;
+}
+
+.segmented button:not(:first-child) {
+  border-left-width: 0;
+}
+
+.segmented button:first-child {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+.segmented button:last-child {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+/* Not pressed: plain control, muted text; hover darkens the border. */
+.segmented button {
+  color: var(--muted);
+}
+
+/* Not pressed, hovered: the border darkens. */
+.segmented button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--foreground) 45%, var(--border));
+}
+
+.segmented button:not(:first-child):hover:not(:disabled) {
+  box-shadow: -1px 0 0 color-mix(in srgb, var(--foreground) 45%, var(--border));
+}
+
+/* Pressed: a light accent tint with accent text and border, so it marks the state without shouting. */
+.segmented button[aria-pressed="true"],
+.segmented button[aria-pressed="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 12%, var(--control));
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+  position: relative;
+}
+
+.segmented button:not(:first-child)[aria-pressed="true"],
+.segmented button:not(:first-child)[aria-pressed="true"]:hover:not(:disabled) {
+  box-shadow: -1px 0 0 var(--accent);
+}
+
+/* The header row of an inventory card: title, the add button, then the sort control. */
+.inventory-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+/* The title sits in the row, so its bottom margin would push the row's buttons off centre. */
+.inventory-head > h2 {
+  margin: 0;
+}
+
+.inventory-head > .segmented-field {
+  margin-inline-start: auto;
+}
+
+/* The add area opened by the header button: page background inside the card. */
+.add-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border-radius: var(--radius-notice);
+  background: var(--background);
+}
+
+.add-area > h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+/* Labels above the controls, all bottom-aligned so the labels sit on one line. */
+.add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.add-row > .hint {
+  align-self: center;
+  margin: 0;
+}
+
+.add-search {
+  width: 22rem;
+  max-width: 100%;
+}
+
+/* The chosen entry: accent border and text on a light accent tint; its x chooses again. */
+.chosen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--control-height);
+  padding: 0 var(--sp-1) 0 var(--sp-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent) 8%, var(--control));
+  color: var(--accent);
+  font-weight: 600;
+}

@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from "next-intl";
 
 import { DinerCard, type DinerDraft } from "@/components/DinerCard";
+import { Notice } from "@/components/Notice";
 import { PlanCard } from "@/components/PlanCard";
 import { RequestStylePrompt } from "@/components/RequestStylePrompt";
 import { ShoppingList } from "@/components/ShoppingList";
@@ -179,10 +180,11 @@ export function MessageList({
                   onEditing={onEditing}
                   saved={item.saved ?? null}
                   savedPlanId={savedPlanId}
+                  savedTitles={item.saved ? lists[String(item.saved.plan_id)]?.titles : undefined}
                   onSaved={onSaved}
                 />
               )}
-              {item.saved && threadId !== null && lists[String(item.saved.plan_id)] && onListChange && (
+              {item.saved?.list && threadId !== null && lists[String(item.saved.plan_id)] && onListChange && (
                 <ShoppingList
                   threadId={threadId}
                   list={lists[String(item.saved.plan_id)]}
@@ -231,9 +233,9 @@ export function MessageList({
         </p>
       )}
       {error !== null && (
-        <p role="alert" className="chat-message chat-assistant notice notice-warning">
+        <Notice kind="error" className="chat-assistant">
           {errorText(error)}
-        </p>
+        </Notice>
       )}
     </div>
   );

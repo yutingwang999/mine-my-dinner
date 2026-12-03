@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecipeLibrary } from "@/components/RecipeLibrary";
 import type { SavedRecipe } from "@/lib/api";
-import { type Call, mockFetch, renderWithProviders, savedRecipe } from "@/test/helpers";
+import { type Call, mockFetch, renderWithProviders, reply, savedRecipe } from "@/test/helpers";
 
 const replace = vi.fn();
 let search = new URLSearchParams();
@@ -85,6 +85,12 @@ describe("library", () => {
     }
   });
 
+  it("gives the row toggles the small button size", async () => {
+    setup();
+    const item = within(await screen.findByTestId("recipe-1"));
+    for (const button of item.getAllByRole("button")) expect(button).toHaveClass("btn-small");
+  });
+
   it("keeps the pager inside the library card", async () => {
     setup();
     const pager = await screen.findByRole("navigation");
@@ -116,6 +122,15 @@ describe("library", () => {
     setup([savedRecipe({ supplies: ["保鲜膜", "锡纸"] })]);
     const item = within(await screen.findByTestId("recipe-1"));
     expect(item.getByText("Have ready: 保鲜膜, 锡纸")).toBeInTheDocument();
+  });
+
+  it("shows a failed load as a boxed error notice", async () => {
+    mockFetch({ "GET /api/recipes": () => reply(500, { detail: "boom" }) });
+    renderWithProviders(<RecipeLibrary />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveClass("notice", "notice-error");
+    expect(alert).not.toHaveClass("notice-inline");
+    expect(alert.querySelector(".notice-lead")).not.toBeNull();
   });
 
   it("shows an empty state", async () => {
