@@ -98,6 +98,41 @@
 
 ---
 
+### Task 2b (added 2026-12-03, done): the extraction sees recent turns
+
+`CONTEXT_TURNS = 3` (at most 6 earlier messages, each cut at `EARLIER_MAX_CHARS = 200`, a card reply as "[plan: …]"), shown for understanding only; `memory_v1` says items come only from the latest message, the conversation dishes are in card order, and a dish named only in earlier messages is given by name.
+
+---
+
+### Task 2c (added 2026-12-03): fuzzy dish matching with a matching model
+
+Runs after Task 3 is committed. Spec 6.4 "Added 2026-12-03".
+
+**Files:**
+- Create: `backend/minemydinner/memory/matching.py`, `backend/minemydinner/memory/prompts/match_v1.md`, `backend/tests/test_memory_matching.py`
+- Modify: `backend/minemydinner/memory/apply.py` (`resolve_dish` and the dish decisions), `backend/minemydinner/memory/turns.py` (pass the matcher), `backend/config/models.yaml` (task `memory_match`, `essential: false`, `requires: [strict_json]`, the same cheap model as `memory`), `backend/tests/fakes.py` (`write_config`), `backend/tests/planningfakes.py` (fakes answer `DishMatch` if ever asked)
+
+**Interfaces:**
+- `similar_recipes(session, name: str) -> list[RecentDish]`: every library title scored against `name` after `normalize_dish_name` (casefold, strip spaces and brackets with their content, then replace each dictionary alias of length ≥ 2 — `aliases_zh`, `user_aliases_zh`, `aliases_en`, `user_aliases_en` — with that ingredient's `name_zh` / `name_en`, longest first); score = Dice over the character sets of the two normalized strings; keep scores ≥ `MATCH_MIN_SCORE = 0.5`, best first, at most `MATCH_TOP_K = 5`.
+- `DishMatch(recipe_id: int | None, sure: bool)` (unique class name); `MATCH_PROMPT_VERSION = "match_v1"`; `match_dish(client, task: str, said: str, candidates: list[RecentDish]) -> StructuredResult[DishMatch]`. The prompt: the user's name for a dish they cooked and the candidate titles with ids; same dish with another wording or a synonym ("烧" / "炖", "番茄" / "西红柿") → sure; a different dish that shares words ("红烧肉" vs "红烧鱼", "红烧牛肉" vs "土豆烧牛肉") → not it; cannot tell between several → recipe_id null, sure false; none of them → recipe_id null, sure true.
+- `Matcher = Callable[[str, list[RecentDish]], DishMatch | None]` (None = the call failed). `resolve_dish(..., matcher: Matcher | None = None)`:
+  1. a listed id → one (unchanged);
+  2. a name: exact title, exactly one → one, no model call; otherwise candidates = the exact or contained matches if any (ranked by the same score, at most `MATCH_TOP_K`), else `similar_recipes`; no candidates → none, no model call;
+  3. with candidates: no matcher → choose; matcher answers sure with an id among the candidates → one, `matched_from = name`; sure with null → none; anything else (unsure, an id not among them, a failed call) → choose with the candidates;
+  4. no usable name → the conversation card or the recent dishes (unchanged, no model call).
+  `DishResolution` gains `matched_from: str | None`; a rating or note decision resolved this way carries `"said": <name>` and `"match": {"prompt_version", "model"}`.
+- `turns.py` builds the matcher from the client with task `memory_match` and catches its errors (→ None).
+
+- [ ] **Step 1: Write failing tests** in `test_memory_matching.py`: `test_alias_normalization` (dictionary 番茄 with alias 西红柿: "西红柿炒鸡蛋" and "番茄炒蛋" normalize to strings scoring ≥ 0.5); `test_similar_recipes_top_k_and_threshold` (6 similar titles → 5, an unrelated title absent); `test_exact_single_skips_matcher` (a matcher that raises if called); `test_sure_match_applies_and_records_said` (library 土豆炖牛肉, said 土豆烧牛肉, matcher sure → rating applied to it, decision `said` "土豆烧牛肉"); `test_unsure_match_asks_user`; `test_rejected_match_not_found`; `test_id_outside_candidates_asks_user`; `test_failed_match_asks_user`; `test_no_candidates_no_model_call`; `test_match_dish_sends_said_and_candidates` (a `ScriptedChatModel` with `structured={"DishMatch": [...]}`).
+- [ ] **Step 2: Run** → FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the memory test files and the full backend suite → pass.
+- [ ] **Step 5: Commit** — `git commit -m "feat: fuzzy dish matching with a matching model"`
+
+Later tasks: Task 5's rating and note lines add `（你说的是“{said}”）` / ` (you said “{said}”)` when `said` is present; Task 7 adds matching cases (said, library, expected recipe id or none / choose) and reports matching accuracy on its own, with the task `memory_eval` for the matching call too.
+
+---
+
 ### Task 3: Chat wiring — run the extraction with the turn, the reply, the items
 
 **Files:**

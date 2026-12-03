@@ -116,6 +116,14 @@ The model names the dish in the user's words, and a recipe id only when the dish
 
 How many saved plans count as recent is left to the builder (suggestion: the last 3, within 14 days).
 
+**Added 2026-12-03 (user):**
+- The extraction also sees the last 3 exchanges of the conversation, for understanding only; when the latest message names no dish but the earlier messages make it clear, the model gives that dish's name.
+- Fuzzy matching with a matching model, after steps 1-3 find no single recipe. Extraction and matching stay separate steps: the extraction prompt never changes for matching.
+  1. Code retrieval: library titles scored by character overlap after replacing ingredient aliases from the dictionary with the ingredient's name (so "番茄炒蛋" finds "西红柿炒鸡蛋"); the top 5 above a threshold. No embeddings in part one.
+  2. A matching model (its own task and versioned prompt) gets the name the user said and the candidates, and answers one recipe it is sure of, unsure, or none of them.
+  3. Code checks the answer is one of the candidates. Sure → written, and the memory line shows what the user said next to the recipe's title, with undo. Unsure → the user chooses (step 4). None → not found (step 5). No candidates → not found without a model call. A failed matching call → the user chooses.
+  The matching accuracy is measured on its own in the extraction evaluation.
+
 ### 6.5 What the user sees in the chat
 
 - **Memory note in the conversation** (controller's call): the result of the extraction is its own item in the conversation, shown right under the user's message it came from, one line per write: "已记下：红烧肉 2 分", "已记下笔记：红烧肉——咸了，减盐", "已记下偏好：最近不太爱吃甜的", "已记下偏好：最近爱吃辣（替换了“不爱吃辣”）", "已记下忌口：香菜", each with "撤销". English copies to match. It is stored apart from the messages the models read (keyed by the user message's id, the way cards are kept in `reply_plans`), so no planning model sees it and part one does not change their inputs. It shows again after a reload.
