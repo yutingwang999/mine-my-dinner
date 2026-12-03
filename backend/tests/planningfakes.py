@@ -197,6 +197,9 @@ class FakePlanningLLM:
         from minemydinner.llm.client import StructuredResult
 
         self.calls.append((task, list(messages)))
+        if schema.__name__ == "MemoryExtraction":
+            # The memory extraction finds nothing; it does not take a scripted intent.
+            return StructuredResult(schema(items=[]), "fake:planning", False)
         intent = self.intents.pop(0) if len(self.intents) > 1 else self.intents[0]
         return StructuredResult(schema(intent=intent), "fake:planning", False)
 

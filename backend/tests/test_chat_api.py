@@ -16,9 +16,11 @@ from langchain_core.messages import AIMessage, HumanMessage
 from minemydinner.agent.checkpoint import open_checkpointer
 from minemydinner.api import chat as chat_module
 from minemydinner.api.chat import ChatRuntime, get_chat_runtime
+from minemydinner.api.deps import get_store
 from minemydinner.api.thread_locks import acquire_thread, release_thread
 from minemydinner.llm.client import AllModelsFailed
 from minemydinner.main import app
+from minemydinner.memory.turns import InlineExecutor, MemoryTurns
 from minemydinner.models import AppPreference, PlanningRun
 from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client, tool_call
 from tests.planningfakes import L, make_recipe, rollback_session_factory, stock
@@ -58,11 +60,22 @@ def install(tmp_path, session, model, style: str | None, saver=None) -> ChatEnv:
     if style is not None:
         set_request_style(session, style)
     factory = rollback_session_factory(session)
+    llm = make_llm_client(tmp_path, factory, model)
+    # The memory jobs run inline, inside the stream before the graph, so the shared test
+    # session is never used from two threads. The Store is the `client` fixture's.
+    turns = MemoryTurns(InlineExecutor())
     graph = build_graph(
-        GraphDeps(factory, make_llm_client(tmp_path, factory, model), PlanningRecorder(factory)),
+        GraphDeps(factory, llm, PlanningRecorder(factory), memory_turns=turns),
         saver or InMemorySaver(),
     )
-    runtime = ChatRuntime(graph, PlanningRecorder(factory))
+    runtime = ChatRuntime(
+        graph,
+        PlanningRecorder(factory),
+        memory_turns=turns,
+        store=app.dependency_overrides[get_store](),
+        client=llm,
+        session_factory=factory,
+    )
     app.dependency_overrides[get_chat_runtime] = lambda: runtime
     return ChatEnv(model, session)
 
@@ -81,6 +94,7 @@ def plan_model(recipe) -> ScriptedChatModel:
             # A follow-up on a plan is read (plan 3b-2); by default it asks for a new meal.
             "FollowUpReading": [{"kind": "new_meal"}],
             "ParsedRequest": [{}],
+            "MemoryExtraction": [{"items": []}],
         },
     )
 
@@ -99,7 +113,13 @@ def chat_env_first_use(client, tmp_path, session, recipe):
 def chat_env_empty_fridge(client, tmp_path, session, seeded):
     # A recipe that needs a fridge item nobody has stocked: the request stops before the planner.
     make_recipe(session, "红烧肉", "meat dish", [L("五花肉", role="main")])
-    model = ScriptedChatModel(structured={"Intent": [{"intent": "plan"}], "ParsedRequest": [{}]})
+    model = ScriptedChatModel(
+        structured={
+            "Intent": [{"intent": "plan"}],
+            "ParsedRequest": [{}],
+            "MemoryExtraction": [{"items": []}],
+        }
+    )
     return install(tmp_path, session, model, "plan_then_adjust")
 
 
@@ -185,7 +205,9 @@ def test_streaming_events_arrive_through_the_origin_middleware(client, chat_env)
 
 
 def test_other_intent_replies_in_the_ui_locale(client, tmp_path, session, recipe):
-    model = ScriptedChatModel(structured={"Intent": [{"intent": "other"}]})
+    model = ScriptedChatModel(
+        structured={"Intent": [{"intent": "other"}], "MemoryExtraction": [{"items": []}]}
+    )
     install(tmp_path, session, model, "plan_then_adjust")
     tid = new_thread(client)
     events = sse(post_message(client, tid, "hello", "en"))
@@ -425,7 +447,11 @@ def test_plan_is_stored_with_its_reply(client, chat_env):
 def test_empty_note_plan_is_a_card_only_item(client, tmp_path, session, recipe):
     model = ScriptedChatModel(
         replies=[tool_call("get_recipe", {"recipe_id": recipe.id}), final_proposal([recipe.id], "")],
-        structured={"Intent": [{"intent": "plan"}], "ParsedRequest": [{}]},
+        structured={
+            "Intent": [{"intent": "plan"}],
+            "ParsedRequest": [{}],
+            "MemoryExtraction": [{"items": []}],
+        },
     )
     install(tmp_path, session, model, "plan_then_adjust")
     tid = new_thread(client)

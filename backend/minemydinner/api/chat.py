@@ -7,7 +7,7 @@ Starlette iterates in a threadpool.
 import json
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
@@ -15,8 +15,10 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 from langgraph.types import Command
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.conversations import record_activity
@@ -25,11 +27,15 @@ from minemydinner.agent.edits import EditError, newest_reply_id
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
+from minemydinner.agent.request import ACTION_MESSAGES, REPLAN_MESSAGE
 from minemydinner.agent.saving import card_fingerprint, list_view, same_people
 from minemydinner.api.deps import ApiError, get_llm_client
 from minemydinner.api.thread_locks import LOCK_WAIT_SECONDS, acquire_thread, release_thread
 from minemydinner.db import SessionFactory, get_session
 from minemydinner.llm.client import AllModelsFailed
+from minemydinner.memory.apply import MemoryTurn, client_memory
+from minemydinner.memory.turns import MemoryTurns, memory_job
+from minemydinner.models import MemoryWrite
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +77,13 @@ TOOL_STEPS = {
 class ChatRuntime:
     graph: CompiledStateGraph
     recorder: PlanningRecorder
+    # The memory extraction beside each typed message (T1.6 spec 6.3): its jobs (shared with
+    # the graph's `other` node), the Store, and the model client and sessions the jobs use.
+    # Without `memory_turns` no message is extracted (tests that do not cover memory).
+    memory_turns: MemoryTurns | None = None
+    store: BaseStore | None = None
+    client: Any = None
+    session_factory: Any = None
 
 
 def get_chat_runtime(request: Request) -> ChatRuntime:
@@ -78,8 +91,18 @@ def get_chat_runtime(request: Request) -> ChatRuntime:
     runtime = getattr(request.app.state, "chat_runtime", None)
     if runtime is None:
         recorder = PlanningRecorder(SessionFactory)
-        deps = GraphDeps(SessionFactory, get_llm_client(), recorder)
-        runtime = ChatRuntime(build_graph(deps, request.app.state.checkpointer), recorder)
+        client = get_llm_client()
+        # Its job pool lives as long as the runtime; a late job may still write its row.
+        turns = MemoryTurns()
+        deps = GraphDeps(SessionFactory, client, recorder, memory_turns=turns)
+        runtime = ChatRuntime(
+            build_graph(deps, request.app.state.checkpointer),
+            recorder,
+            memory_turns=turns,
+            store=request.app.state.store,
+            client=client,
+            session_factory=SessionFactory,
+        )
         request.app.state.chat_runtime = runtime
     return runtime
 
@@ -186,13 +209,18 @@ def _saved_replies(values: dict) -> dict[str, dict[str, Any]]:
     return saved
 
 
-def _items(values: dict) -> list[dict[str, Any]]:
+def _items(values: dict, memory: Sequence[dict[str, Any]] = ()) -> list[dict[str, Any]]:
     """The conversation in order for display: messages, each reply's plan and saved state,
-    and the questions.
+    the questions, and the memory items (`client_memory`), each right after the user message
+    it came from (its `user_index` counts the thread's HumanMessages from 0).
 
     Old checkpoints lack reply_plans and questions, so both read as empty.
     """
     messages = values.get("messages") or []
+    memory_by_user: dict[int, list[dict[str, Any]]] = {}
+    for item in memory:
+        memory_by_user.setdefault(item["user_index"], []).append(item)
+    user_index = 0
     reply_plans = values.get("reply_plans") or {}
     saved = _saved_replies(values)
     questions = list(values.get("questions") or [])
@@ -207,11 +235,15 @@ def _items(values: dict) -> list[dict[str, Any]]:
 
     for index, message in enumerate(messages):
         add_questions_through(index)
+        if isinstance(message, HumanMessage):
+            if isinstance(message.content, str) and message.content:
+                items.append({"type": "user", "text": message.content})
+            items.extend(memory_by_user.get(user_index, []))
+            user_index += 1
+            continue
         if not isinstance(message.content, str):
             continue
-        if isinstance(message, HumanMessage) and message.content:
-            items.append({"type": "user", "text": message.content})
-        elif isinstance(message, AIMessage) and not message.tool_calls:
+        if isinstance(message, AIMessage) and not message.tool_calls:
             plan = client_card(reply_plans.get(message.id)) if message.id else None
             if message.content or plan is not None:
                 items.append(
@@ -285,8 +317,28 @@ def _fail_record(runtime: ChatRuntime, config: dict) -> None:
         logger.exception("Finishing the planning record failed")
 
 
+@dataclass(frozen=True)
+class MessageMemory:
+    """The typed message the memory extraction reads."""
+
+    text: str
+    locale: str
+
+
+def extracts_memory(text: str) -> bool:
+    """Spec 6.3: every message the user typed; not a button's fixed message nor "plan again".
+    (An answer to a pending question goes through `resume`, which never extracts.)"""
+    text = text.strip()
+    fixed = {message for texts in ACTION_MESSAGES.values() for message in texts.values()}
+    return text not in fixed and text not in REPLAN_MESSAGE.values()
+
+
 def _stream(
-    runtime: ChatRuntime, graph_input: Any, config: dict, thread_id: str
+    runtime: ChatRuntime,
+    graph_input: Any,
+    config: dict,
+    thread_id: str,
+    memory: MessageMemory | None = None,
 ) -> Iterator[str]:
     # The thread's lock is held for the whole run, so a card action never lands between two
     # of its checkpoints. It is released in the finally block, also when the client
@@ -296,9 +348,58 @@ def _stream(
         yield event("done", {})
         return
     try:
+        # The extraction starts under the lock, so the thread's messages it counts are the
+        # ones this run adds to, and a message refused as busy is never extracted.
+        if memory is not None:
+            _start_memory(runtime, config, memory)
         yield from _run(runtime, graph_input, config)
     finally:
+        if runtime.memory_turns is not None:
+            runtime.memory_turns.discard(_thread_key(config))
         release_thread(thread_id)
+
+
+def _thread_key(config: dict) -> str:
+    """The thread id as the graph's nodes see it: the memory jobs and rows are keyed by it."""
+    return config["configurable"]["thread_id"]
+
+
+def _start_memory(runtime: ChatRuntime, config: dict, memory: MessageMemory) -> None:
+    parts = (runtime.memory_turns, runtime.store, runtime.client, runtime.session_factory)
+    if any(part is None for part in parts):
+        # Memory is off for this runtime: no job, rather than one bound to fail.
+        return
+    try:
+        values = runtime.graph.get_state(config).values
+    except Exception:
+        logger.exception("Reading the thread for the memory extraction failed")
+        return
+    # The new message's position among the thread's HumanMessages (0-based).
+    user_index = sum(isinstance(m, HumanMessage) for m in values.get("messages") or [])
+    thread_id = _thread_key(config)
+    job = memory_job(
+        runtime.session_factory,
+        runtime.client,
+        runtime.store,
+        thread_id,
+        user_index,
+        memory.text,
+        memory.locale,
+        values,
+    )
+    runtime.memory_turns.start(thread_id, job)
+
+
+def _memory_event(runtime: ChatRuntime, config: dict) -> Iterator[str]:
+    """The memory item of this turn's message, once its extraction is done (also after an
+    interrupt or a failed run: what was written stays written)."""
+    if runtime.memory_turns is None:
+        return
+    turn: MemoryTurn | None = runtime.memory_turns.pop(_thread_key(config))
+    if turn is None:
+        return
+    row = MemoryWrite(id=turn.write_id, user_index=turn.user_index, decisions=turn.decisions)
+    yield event("memory", client_memory(row))
 
 
 def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
@@ -333,6 +434,7 @@ def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
     finally:
         if not settled:
             _fail_record(runtime, config)
+    yield from _memory_event(runtime, config)
     yield event("done", {})
 
 
@@ -359,7 +461,8 @@ def post_message(
     record_activity(session, thread_id, body.text, body.locale)
     session.commit()
     graph_input = {"messages": [HumanMessage(body.text)], "locale": body.locale}
-    return _response(_stream(runtime, graph_input, config, thread_id))
+    memory = MessageMemory(body.text, body.locale) if extracts_memory(body.text) else None
+    return _response(_stream(runtime, graph_input, config, thread_id, memory))
 
 
 @router.post("/threads/{thread_id}/resume")
@@ -401,10 +504,14 @@ def thread_lists(session: Session, values: dict) -> dict[str, dict[str, Any]]:
 def read_thread(
     thread_id: str, runtime: RuntimeDep, session: Annotated[Session, Depends(get_session)]
 ) -> dict[str, Any]:
-    _, state = _snapshot(runtime, thread_id)
+    config, state = _snapshot(runtime, thread_id)
     pending = _pending(state)
+    key = _thread_key(config)
+    rows = session.scalars(
+        select(MemoryWrite).where(MemoryWrite.thread_id == key).order_by(MemoryWrite.id)
+    )
     return {
-        "items": _items(state.values),
+        "items": _items(state.values, [client_memory(row) for row in rows]),
         "messages": _visible_messages(state.values.get("messages") or []),
         # Cards reach the client without their server-only fields (the request's labels).
         "current_plan": client_card(state.values.get("current_plan")),

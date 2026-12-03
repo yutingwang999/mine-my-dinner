@@ -189,6 +189,7 @@ from minemydinner.agent.request import (
 )
 from minemydinner.agent.state import ChatState
 from minemydinner.llm.client import map_strings
+from minemydinner.memory.turns import MEMORY_WAIT_SECONDS, MemoryTurns, memory_reply
 from minemydinner.models import Diner, Recipe
 from minemydinner.planning.composition import composition_gap, count_categories, side_ranges
 from minemydinner.planning.context import MEAL_KEY, diner_codes, load_planning_context
@@ -344,6 +345,9 @@ class GraphDeps:
     # Query embeddings per planning run (by run_id), shared by the shortlist and every
     # attempt's searches. Kept here, not in the checkpointed state; dropped when the run ends.
     run_query_vectors: dict[int, dict[str, list[float]]] = field(default_factory=dict)
+    # The memory extraction jobs of the chat's typed messages (T1.6 spec 6.5): the `other`
+    # node waits for its turn's. None: no extraction (the graph alone, evaluation).
+    memory_turns: MemoryTurns | None = None
 
 
 def load_route_prompt() -> str:
@@ -981,12 +985,18 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             return "save_by_words"
         return "other" if state["intent"] == "other" else "parse_request"
 
-    def other(state: ChatState) -> dict:
+    def other(state: ChatState, config: RunnableConfig) -> dict:
+        """The fixed reply. A message that is only feedback, whose memory extraction wrote or
+        offered something, gets the short `MEMORY_REPLY` instead (T1.6 spec 6.5); the memory
+        item itself reaches the client apart from the messages, so no model reads it."""
+        locale = state.get("locale", "en")
+        turn = None
+        if deps.memory_turns is not None:
+            thread_id = config["configurable"]["thread_id"]
+            turn = deps.memory_turns.wait(thread_id, MEMORY_WAIT_SECONDS)
+        text = memory_reply(locale) if turn is not None and turn.decisions else other_reply(locale)
         # The turn ends without planning, so its route or reader call is not recorded anywhere.
-        return {
-            "messages": [AIMessage(other_reply(state.get("locale", "en")))],
-            "model_calls": [],
-        }
+        return {"messages": [AIMessage(text)], "model_calls": []}
 
     def save_by_words(state: ChatState, config: RunnableConfig) -> dict:
         """Plan 3b-3a spec 5.4: a message read as accepting the plan saves the newest card
