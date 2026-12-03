@@ -234,6 +234,33 @@ Later tasks: Task 5's rating and note lines add `（你说的是“{said}”）`
 
 ---
 
+### Task 6b (added 2026-12-03): messages that only state memory do not re-plan
+
+Found in the Task 5 browser check: after a plan, "第一个菜很咸" and "最近不太爱吃辣的" were read by the follow-up reader as `change` and re-planned. The user chose (2026-12-03) to leave the route and follow-up prompts unchanged and let the memory extraction say whether a message only states memory. Spec 6.3 "Added 2026-12-03".
+
+**Files:**
+- Create: `backend/minemydinner/memory/prompts/memory_v2.md` (memory_v1 plus the `only_memory` section), `backend/minemydinner/memory/prompts/conflict_v1.md`, `backend/minemydinner/memory/conflict.py`, `backend/tests/test_memory_gate.py`
+- Modify: `memory/extraction.py` (`MemoryExtraction.only_memory: bool`; `MEMORY_PROMPT_VERSION = "memory_v2"`), `memory/apply.py` / `memory/turns.py` (`MemoryTurn` gains `only_memory: bool` and `conflicts`), `agent/graph.py` (the gate and the `other` reply), `backend/config/models.yaml` (task `memory_conflict`, same settings as `memory_match`), test fakes, `frontend/messages/{zh,en}.json` and the progress line, `backend/eval_data/memory/cases_dev.yaml` is Task 7's.
+
+**Interfaces and rules:**
+- `only_memory` (memory_v2): true when the message only states things to remember (a dish judgement, cooking advice for next time, the user's own lasting taste) and asks nothing of the current meal or a new one; false when it also asks for a change or a meal ("太咸了，换一个", "最近不爱吃辣，今天来点清淡的"), and false when items is empty. Examples in the prompt: "第一个菜很咸" true, "最近不太爱吃辣的" true, "红烧肉很好吃" true, "太咸了，换一个" false, "今天不要辣的" false (no items).
+- Gate (code): after the route or the follow-up reader decides, when the turn's memory job exists — `wait` for it within the same per-job deadline — and its turn has `only_memory` true, at least one decision, and every item is a rating, note or preference (rules and allergies keep today's path, because a rule changes this meal), the intent becomes `other`. Otherwise, and when the job failed or timed out, the decided intent stands. Action, replan and resume messages have no job, so no gate.
+- Conflict question (only when the gate sent the turn to `other` and the conversation has a plan card):
+  - a rating or note applied to a dish on the current card → that dish;
+  - a preference applied (add / replaces) → one model call, task `memory_conflict`, prompt `conflict_v1`, schema `PlanConflict(recipe_ids: list[int])`, given the preference text and the card's dish titles with ids; ids not on the card are dropped; a failed call → no question. Done inside the memory job, so the `other` node only reads `MemoryTurn.conflicts` (list of `{recipe_id, title, reason: "dish" | "preference"}`).
+  - Reply: with a preference conflict `好的，记下了。现在的方案里“{titles}”可能不合这个口味，要按这个调整吗？` / `Got it. “{titles}” in the current plan may not suit this. Should I adjust the plan?`; else with a dish `好的，记下了。要把“{titles}”换掉吗？` / `Got it. Should I swap “{titles}”?`; titles joined with `、` / `, `. No conflict → `MEMORY_REPLY`. A "要" answer then goes through the follow-up reader as today.
+- Progress line: while the `other` node waits, a step event with a new progress key `reply`: `正在回复…` / `Replying…`.
+
+- [ ] **Step 1: Write failing tests** (`test_memory_gate.py`, chat-level with scripted models): `test_feedback_after_plan_does_not_replan` (reader says change, extraction only_memory with a note → reply "好的，记下了。要把…换掉吗？", no new card, no planner call); `test_preference_after_plan_asks_on_conflict` (conflict model returns a card id → the preference question); `test_conflict_ids_outside_card_dropped`; `test_mixed_message_still_replans` (only_memory false); `test_rule_is_not_gated` (a rule item with only_memory true → the reader's path stands); `test_failed_extraction_keeps_decided_intent`; `test_no_card_plain_memory_reply`. Unit: `test_extraction_schema_has_only_memory`, `MEMORY_PROMPT_VERSION == "memory_v2"`. Frontend: the `reply` progress line renders.
+- [ ] **Step 2: Run** → FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the memory and chat test files, the full backend suite, and the frontend tests → pass.
+- [ ] **Step 5: Commit** — `git commit -m "feat: memory-only messages do not re-plan"`
+
+Task 7 additions: each case may carry `only_memory: true|false`; report gate accuracy and, separately, false gates (a message with a meal request judged memory-only), and conflict cases (card + preference → expected ids).
+
+---
+
 ### Task 7: Extraction evaluation
 
 **Files:**

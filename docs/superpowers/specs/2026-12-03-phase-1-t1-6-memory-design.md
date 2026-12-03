@@ -104,6 +104,8 @@ The model also sees the user's current rules (as it sees the preferences), so a 
 
 A failure of the extraction call (error, cap reached, invalid output after the client's retry) writes nothing and does not affect the turn; it is logged like other calls.
 
+**Added 2026-12-03 (user): memory-only messages do not re-plan.** In the browser check, "第一个菜很咸" and "最近不太爱吃辣的" after a plan were read by the follow-up reader as a change and re-planned. The route and follow-up prompts stay unchanged; instead the extraction (memory_v2) also says `only_memory`: the message only states things to remember and asks nothing of this meal or a new one. When it is true, something was written, and every item is a rating, note or preference (a rule still changes this meal, so rules keep today's path), the turn takes the `other` path: no planning. When the extraction fails or is late, the route's or reader's decision stands. On that path, if the conversation has a plan and the memory touches it (a note or rating on a dish of the plan, or a preference that a small model call finds some dishes conflict with), the reply asks whether to adjust the plan; a "yes" goes through the reader as a normal follow-up. The `other` path shows a progress line while it waits. The memory evaluation measures the gate, with false gates (a meal request judged memory-only) counted on their own.
+
 ### 6.4 Which dish
 
 The model names the dish in the user's words, and a recipe id only when the dish is in the recent list it was given. Code decides:

@@ -45,7 +45,8 @@ Counts per section (2026-12-03; every row recounted from the status tags):
 | Deferred from the backend test speed-up | 3 | 0 | 0 | 1 |
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
-| **Total** | **198** | **36** | **7** | **116** |
+| Deferred from Phase 1 T1.6 (memory, part one) | 1 | 0 | 0 | 0 |
+| **Total** | **199** | **36** | **7** | **116** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -964,3 +965,36 @@ Findings deferred during the task reviews and browser checks of the UI polish (d
 - `Open` **Chat page style leftovers (Task 4 review) (→ code health, any step).** The plans view's 🗑 is an emoji, which keeps its own colours instead of the danger text colour; the remove × buttons are `btn-small` (1.75rem) inside the shopping list's 1.5rem lines, so a line is slightly taller than its text (not raised at the browser checks).
 - `Open` **`AllergenPicker` props (Task 4 review) (→ code health, any step).** `onSave` and `busy` apply only to `mode="save"`; a discriminated union would let the type checker catch a wrong mix. Its `mode` comment still says both modes have two buttons, but the confirm mode now has checkboxes only.
 - `Open` **Style test and token gaps (Task 10 review) (→ code health, any step).** `people.css` has a raw `line-height: 1.6rem` (the rule chip), and `styles.test.ts` does not scan `line-height`; its named-colour list is a subset of the CSS names (for example `darkorange` is missing), so it should not be read as complete. In `inventory.css`, the hover shadow of `.segmented button:not(:first-child)` has no `z-index` and may sit under the neighbour's border (likely invisible, both the same colour).
+
+## Deferred from Phase 1 T1.6 (memory, part one)
+
+Findings deferred during the task reviews and browser checks of memory part one (design `docs/superpowers/specs/2026-12-03-phase-1-t1-6-memory-design.md`, plan `docs/superpowers/plans/2026-12-03-phase-1-t1-6-memory-part-one.md`).
+
+- `Open` **A failed change's reply says the same thing three times (browser check, user 2026-12-03) (→ code health, any step; the change path's reply).** Seen on the check database: with a plan card on screen (edited by hand earlier), the user sent "最近爱吃辣的". The reply was five lines:
+  1. "没能按这次的要求改好方案，所以方案保持原样。下面是原因和可以调整的地方。"
+  2. "这次没找到既合储藏、又能做成辣味的新肉菜，葱爆拆骨肉先留着。"
+  3. "没找到合适的菜来换葱爆拆骨肉，先保留了它。"
+  4. "菜谱库里没有完全符合“最近爱吃辣的”的菜。"
+  5. "以上说明针对原方案"
+
+  Lines 2 to 4 all say "no spicy dish was found, so the dish stays".
+
+  How the turn ran:
+  - The thread already had a plan with dishes, so the follow-up reader ran instead of the route. Under `follow_up_v12` it read the message as `change`, with the wish "最近爱吃辣的".
+  - At the same time, memory extraction wrote the preference "最近爱吃辣的" in place of "最近不太爱吃辣的". That memory line is correct.
+  - `build_change` aimed the wish at a dish, then `pick_dishes` found no meat dish that fits both the stock and the wish.
+  - `present_change` (`agent/graph.py`) built the reply from four sources, none of them checking the others:
+    - line 1: `failed_note` (`agent/change_text.py`), because something was left undone;
+    - line 2: the picker's own `note`;
+    - line 3: `unfinished_sentence`, kind `unfilled`, for the dish that was kept;
+    - line 4: `change_wish_unmet`, because the wish was unmet.
+  - Line 5 is the chat page's `noteForOriginal` hint (`MessageList.tsx`). It is shown whenever the reply has text and its card is marked `edited`. Here the card was edited by hand before this turn, not after the reply, so the hint is misleading.
+
+  Task 6b stops this message from starting a change at all: a memory-only turn goes to `other`. The stacking stays for any real change request that fails the same way.
+
+  Fix ideas:
+  - drop the `unfilled` sentence for a dish the picker's note already names;
+  - drop the wish-unmet sentence when an `unfilled` or picker sentence already covers that wish;
+  - show `noteForOriginal` only when the card was edited after this reply was given.
+
+  A change to the picker's note needs a new picker prompt version and an evaluation round; the code-side de-duplication does not.
