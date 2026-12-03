@@ -33,6 +33,8 @@ function entry(id: number, name: string, stockMode: string) {
 
 const ENTRIES = [entry(1, "鸡蛋", "count"), entry(2, "猪肉", "level"), entry(3, "盐", "availability")];
 
+const NAME = ENTRIES[0].name_zh;
+
 let calls: Call[];
 
 function setup() {
@@ -48,9 +50,18 @@ function setup() {
   renderWithProviders(<InventoryManager />);
 }
 
-async function choose(name: string) {
-  const search = screen.getAllByRole("searchbox", { name: "Search the dictionary" })[0];
-  await userEvent.clear(search);
+/** Opens the add area from its header button, unless it is open already. */
+async function openAdd(button = "Add ingredient") {
+  const open = screen.queryByRole("button", { name: button });
+  if (open) await userEvent.click(open);
+}
+
+/** Picks an entry in the stock add area (opening it, or choosing again, as needed). */
+async function choose(name: string, button = "Add ingredient", field = "Ingredient") {
+  await openAdd(button);
+  const again = screen.queryByRole("button", { name: "Choose another" });
+  if (again) await userEvent.click(again);
+  const search = screen.getByRole("searchbox", { name: field });
   await userEvent.type(search, name.slice(0, 1));
   await userEvent.click(await screen.findByRole("button", { name: `Choose ${name}` }));
 }
@@ -110,22 +121,22 @@ describe("inventory", () => {
     });
   });
 
-  it("clears the search box after a stock add", async () => {
+  it("closes the add area after a stock add and reopens it with an empty search", async () => {
     setup();
     await choose("鸡蛋");
     await userEvent.type(screen.getByRole("spinbutton", { name: "Count" }), "3");
     await userEvent.click(screen.getByRole("button", { name: "Add to inventory" }));
     await waitFor(() => expect(callsTo(calls, "PUT", "/api/inventory")).toHaveLength(1));
-    await waitFor(() =>
-      expect(screen.getAllByRole("searchbox", { name: "Search the dictionary" })[0]).toHaveValue(""),
-    );
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Add ingredient" })).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Add ingredient" }));
+    expect(screen.getByRole("searchbox", { name: "Ingredient" })).toHaveValue("");
   });
 
-  it("uses the shared button classes: Remove danger", async () => {
+  it("uses the shared button classes: Remove is a remove-at-once button", async () => {
     search = new URLSearchParams("tab=always");
     setup();
     const salt = within(await screen.findByTestId("always-3"));
-    expect(salt.getByRole("button", { name: "Remove" })).toHaveClass("btn-danger-text");
+    expect(salt.getByRole("button", { name: "Remove" })).toHaveClass("btn-remove", "btn-small");
   });
 
   it("makes the add button of a stock row primary", async () => {
@@ -140,6 +151,111 @@ describe("inventory", () => {
     const salt = await screen.findByTestId("always-3");
     await userEvent.click(salt.querySelector("button") as HTMLButtonElement);
     await waitFor(() => expect(callsTo(calls, "DELETE", "/api/always-in-stock/3")).toHaveLength(1));
+  });
+});
+
+describe("inventory add area", () => {
+  it("is closed by default on every tab, with a primary button in the header", async () => {
+    setup();
+    const button = await screen.findByRole("button", { name: "Add ingredient" });
+    expect(button).toHaveClass("btn-primary", "btn-small");
+    expect(screen.queryByRole("group", { name: "Add ingredient" })).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Ingredient" })).toBeNull();
+  });
+
+  it("opens on the button with the focus in the search, and the button goes away", async () => {
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Add ingredient" }));
+    expect(screen.getByRole("group", { name: "Add ingredient" })).toBeInTheDocument();
+    expect(screen.getByText("Ingredient")).toBeVisible();
+    expect(screen.getByRole("searchbox", { name: "Ingredient" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Add ingredient" })).toBeNull();
+  });
+
+  it("closes on Cancel and gives the focus back to the button", async () => {
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Add ingredient" }));
+    await userEvent.click(within(screen.getByRole("group", { name: "Add ingredient" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("group", { name: "Add ingredient" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add ingredient" })).toHaveFocus();
+  });
+
+  it("closes after a successful add and gives the focus back to the button", async () => {
+    setup();
+    await choose(NAME);
+    await userEvent.click(screen.getByRole("button", { name: "Add to inventory" }));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Add ingredient" })).toBeNull());
+    expect(screen.getByRole("button", { name: "Add ingredient" })).toHaveFocus();
+  });
+
+  it("shows the chosen entry as a chip whose x clears it and returns to the search", async () => {
+    setup();
+    await choose(NAME);
+    expect(screen.queryByRole("searchbox", { name: "Ingredient" })).toBeNull();
+    expect(screen.getByText(NAME)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Choose another" }));
+    expect(screen.getByRole("searchbox", { name: "Ingredient" })).toHaveFocus();
+    expect(screen.queryByRole("spinbutton", { name: "Count" })).toBeNull();
+  });
+
+  it.each([
+    ["always", "Add always-in-stock item", "Ingredient", "/api/always-in-stock/1"],
+    ["cookware", "Add cookware", "Cookware", "/api/cookware-owned/1"],
+  ])("adds on the %s tab from the same area", async (tab, button, field, route) => {
+    search = new URLSearchParams(`tab=${tab}`);
+    calls = mockFetch({
+      "GET /api/inventory": () => [],
+      "GET /api/ingredients": () => ENTRIES,
+      "GET /api/cookware": () => ENTRIES,
+      "GET /api/always-in-stock": () => [],
+      "GET /api/cookware-owned": () => [],
+      "PUT /api/always-in-stock/1": () => ({ id: 1, name_zh: "x", name_en: null }),
+      "PUT /api/cookware-owned/1": () => ({ id: 1, name_zh: "x", name_en: null }),
+    });
+    renderWithProviders(<InventoryManager />);
+    await userEvent.click(await screen.findByRole("button", { name: button }));
+    expect(screen.getByRole("searchbox", { name: field })).toHaveFocus();
+    await userEvent.type(screen.getByRole("searchbox", { name: field }), NAME.slice(0, 1));
+    await userEvent.click(await screen.findByRole("button", { name: `Choose ${NAME}` }));
+    await waitFor(() => expect(callsTo(calls, "PUT", route)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("group", { name: button })).toBeNull());
+    expect(screen.getByRole("button", { name: button })).toHaveFocus();
+  });
+});
+
+describe("inventory add area, more", () => {
+  it.each([
+    ["always", "Add always-in-stock item", "Ingredient", "/api/always-in-stock/1"],
+    ["cookware", "Add cookware", "Cookware", "/api/cookware-owned/1"],
+  ])("keeps the area open and shows the %s add failure inside it", async (tab, button, field, route) => {
+    search = new URLSearchParams(`tab=${tab}`);
+    calls = mockFetch({
+      "GET /api/inventory": () => [],
+      "GET /api/ingredients": () => ENTRIES,
+      "GET /api/cookware": () => ENTRIES,
+      "GET /api/always-in-stock": () => [],
+      "GET /api/cookware-owned": () => [],
+      [`PUT ${route}`]: () => new Response(JSON.stringify({ detail: { code: "network" } }), { status: 500 }),
+    });
+    renderWithProviders(<InventoryManager />);
+    await userEvent.click(await screen.findByRole("button", { name: button }));
+    await userEvent.type(screen.getByRole("searchbox", { name: field }), NAME.slice(0, 1));
+    await userEvent.click(await screen.findByRole("button", { name: `Choose ${NAME}` }));
+    const area = screen.getByRole("group", { name: button });
+    expect(await within(area).findByRole("alert")).toBeInTheDocument();
+    expect(within(area).getByRole("alert").closest(".notice")).toHaveClass("notice-inline");
+    expect(screen.getByRole("searchbox", { name: field })).toBeInTheDocument();
+  });
+
+  it("closes the stock add area when another tab is chosen", async () => {
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "Add ingredient" }));
+    const tabs = within(screen.getByRole("tablist", { name: "Inventory sections" }));
+    await userEvent.click(tabs.getByRole("tab", { name: /Always in stock/ }));
+    expect(screen.queryByRole("group", { name: "Add ingredient" })).toBeNull();
+    await userEvent.click(tabs.getByRole("tab", { name: /^Stock/ }));
+    expect(screen.queryByRole("group", { name: "Add ingredient" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add ingredient" })).not.toHaveFocus();
   });
 });
 
@@ -223,8 +339,9 @@ describe("inventory search and descriptions", () => {
     await screen.findByTestId("inventory-100");
     await userEvent.click(screen.getAllByRole("button", { name: "Next" })[0]);
     expect(screen.getAllByTestId(/^inventory-/)).toHaveLength(5);
-    const box = screen.getByRole("searchbox", { name: "Find by name" });
+    const box = screen.getByRole("searchbox", { name: "Filter your stock" });
     expect(box).toHaveAttribute("placeholder", "Find by name");
+    expect(screen.getByText("Filter your stock")).toBeVisible();
     await userEvent.type(box, "库存0");
     expect(screen.getAllByTestId(/^inventory-/)).toHaveLength(9);
     expect(screen.getByText("9 items")).toBeInTheDocument();
@@ -234,9 +351,9 @@ describe("inventory search and descriptions", () => {
   });
 
   it.each([
-    ["always", "GET /api/always-in-stock", "always-"],
-    ["cookware", "GET /api/cookware-owned", "owned-"],
-  ])("filters the %s list", async (tab, route, prefix) => {
+    ["always", "GET /api/always-in-stock", "always-", "Filter always-in-stock items"],
+    ["cookware", "GET /api/cookware-owned", "owned-", "Filter cookware"],
+  ])("filters the %s list", async (tab, route, prefix, label) => {
     search = new URLSearchParams(`tab=${tab}`);
     const items = Array.from({ length: 25 }, (_, index) => ({
       id: 300 + index,
@@ -246,7 +363,7 @@ describe("inventory search and descriptions", () => {
     mockFetch({ ...empty, [route]: () => items });
     renderWithProviders(<InventoryManager />);
     await screen.findByTestId(`${prefix}300`);
-    const box = screen.getByRole("searchbox", { name: "Find by name" });
+    const box = screen.getByRole("searchbox", { name: label });
     await userEvent.type(box, "wok");
     expect(screen.getAllByTestId(new RegExp(`^${prefix}`))).toHaveLength(1);
     await userEvent.clear(box);

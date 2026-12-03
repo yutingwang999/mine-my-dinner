@@ -71,7 +71,7 @@ function DinerCard({ diner, onChanged }: { diner: Diner; onChanged: () => void }
               <span>{text}</span>
               <button
                 type="button"
-                className="rule-chip-remove"
+                className="btn-remove rule-chip-remove"
                 aria-label={`${tCommon("remove")} ${text}`}
                 title={`${tCommon("remove")} ${text}`}
                 onClick={async () => {
@@ -87,7 +87,7 @@ function DinerCard({ diner, onChanged }: { diner: Diner; onChanged: () => void }
       <div className="person-actions">
         <button
           type="button"
-          className="btn-text person-add"
+          className="btn-text btn-small person-add"
           aria-expanded={adding}
           onClick={() => setAdding((open) => !open)}
         >
@@ -103,11 +103,11 @@ function DinerCard({ diner, onChanged }: { diner: Diner; onChanged: () => void }
         {diner.is_self ? (
           <span className="person-slot" aria-hidden="true" />
         ) : renaming ? (
-          <button type="button" className="btn-text person-rename" disabled={!name.trim()} onClick={saveName}>
+          <button type="button" className="btn-text btn-small person-rename" disabled={!name.trim()} onClick={saveName}>
             {tCommon("save")}
           </button>
         ) : (
-          <button type="button" className="btn-text person-rename" onClick={() => setRenaming(true)}>
+          <button type="button" className="btn-text btn-small person-rename" onClick={() => setRenaming(true)}>
             {t("rename")}
           </button>
         )}
@@ -115,7 +115,7 @@ function DinerCard({ diner, onChanged }: { diner: Diner; onChanged: () => void }
           <span className="person-slot" aria-hidden="true" />
         ) : (
           <ConfirmDelete
-            className="btn-danger-text person-delete"
+            className="btn-danger-text btn-small person-delete"
             name={diner.display_name}
             notice={t.rich("deleteFriendNotice", {
               link: (chunks) => <Link href="/">{chunks}</Link>,

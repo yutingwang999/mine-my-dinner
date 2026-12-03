@@ -60,6 +60,16 @@ describe("style overview page", () => {
     }
   });
 
+  it("lists only tokens that exist in tokens.css", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const { container } = await renderPage();
+    const defined = new Set(tokenNames());
+    for (const code of container.querySelectorAll("code")) {
+      const name = code.textContent ?? "";
+      if (name.startsWith("--")) expect(defined.has(name), name).toBe(true);
+    }
+  });
+
   it("shows every button kind in both sizes, enabled and disabled", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const { container } = await renderPage();

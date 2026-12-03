@@ -2,48 +2,53 @@
 
 /* Dictionary browser: one entry per row, details in a muted line below the name. */
 .dictionary-browser h2 {
-  margin-top: 1.5rem;
+  margin-top: var(--sp-5);
 }
 
 .browse-filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: var(--sp-3);
   align-items: center;
-  margin: 0.5rem 0;
+  margin: var(--sp-2) 0;
 }
 
 .browse-list {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: var(--sp-1);
 }
 
 .browse-list li {
-  padding: 0.375rem 0;
-  border-bottom: 1px solid #8883;
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .browse-details {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  font-size: 0.85rem;
-  opacity: 0.8;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 
 .browse-filters label {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--sp-2);
+}
+
+/* A radio of the allergen state in the ingredient editor, with room before the next. */
+.radio-option {
+  margin-inline-end: var(--sp-3);
 }
 
 /* A form inside the dish panel frame: fields stacked, label left and input right, actions at the bottom right. */
 .form-panel {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--sp-2);
 }
 
 .row-list > li > .form-panel {
@@ -54,7 +59,7 @@
   display: grid;
   grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
   align-items: center;
-  gap: 0.5rem 0.75rem;
+  gap: var(--sp-2) var(--sp-3);
 }
 
 .panel-row input,
@@ -67,7 +72,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: var(--sp-2);
 }
 
 .form-panel > .hint,
@@ -75,13 +80,9 @@
   margin: 0;
 }
 
-.form-panel .hint {
-  font-size: 0.85rem;
-}
-
 @media (max-width: 30rem) {
   .panel-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.25rem;
+    gap: var(--sp-1);
   }
 }

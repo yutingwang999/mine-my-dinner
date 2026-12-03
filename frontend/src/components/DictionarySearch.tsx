@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { type DictionaryEntry, entryName } from "@/lib/api";
 
@@ -28,6 +28,10 @@ type Props<T extends DictionaryEntry> = {
    * closes the dropdown, so the pressed chip shows once the user searches again.
    */
   selectedId?: number | null;
+  /** A visible label above the box; it then names the input instead of the default text. */
+  label?: string;
+  /** Focus the box when it appears. */
+  autoFocus?: boolean;
 };
 
 export function DictionarySearch<T extends DictionaryEntry>({
@@ -37,6 +41,8 @@ export function DictionarySearch<T extends DictionaryEntry>({
   onAddUnlisted,
   unlistedLabel,
   selectedId,
+  label,
+  autoFocus,
 }: Props<T>) {
   const t = useTranslations("line");
   const locale = useLocale();
@@ -45,6 +51,10 @@ export function DictionarySearch<T extends DictionaryEntry>({
   const [found, setFound] = useState<{ query: string; entries: T[] } | null>(null);
   const latest = useRef("");
   const box = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  useEffect(() => {
+    if (autoFocus) box.current?.focus();
+  }, [autoFocus]);
   // The dropdown covers the content below, so it closes on choosing, on Escape and when the
   // focus leaves the field; the typed text stays, and focusing or typing opens it again.
   const [closed, setClosed] = useState(false);
@@ -77,6 +87,11 @@ export function DictionarySearch<T extends DictionaryEntry>({
 
   return (
     <div className="dictionary-search">
+      {label && (
+        <label className="control-label" htmlFor={inputId}>
+          {label}
+        </label>
+      )}
       <div className="search-bar">
         {/* The results float under the box, over the content below, so typing never moves it. */}
         <span
@@ -95,10 +110,11 @@ export function DictionarySearch<T extends DictionaryEntry>({
         >
           <input
             ref={box}
+            id={inputId}
             type="search"
             onFocus={() => setClosed(false)}
             onClick={() => setClosed(false)}
-            aria-label={t("search")}
+            aria-label={label ? undefined : t("search")}
             placeholder={t("search")}
             value={query}
             onChange={(event) => update(event.target.value)}

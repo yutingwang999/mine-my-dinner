@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { useErrorText } from "@/lib/errors";
 
+import { Notice } from "@/components/Notice";
 import { Pager, PagerBottom } from "@/components/Pager";
 import { api, CATEGORIES, type DictionaryEntry, entryName, type IngredientEntry } from "@/lib/api";
 import { paginate, usePageSize } from "@/lib/pageSize";
@@ -93,9 +94,9 @@ function PersonalAliasPanel({
         <input value={en} onChange={(event) => setEn(event.target.value)} />
       </label>
       {error !== null && (
-        <p role="alert" className="notice notice-warning">
+        <Notice kind="error" inline>
           {errorText(error)}
-        </p>
+        </Notice>
       )}
       <div className="panel-actions">
         <button type="button" disabled={busy} onClick={onClose}>

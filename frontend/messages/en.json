@@ -366,8 +366,15 @@
     "tabAlways": "Always in stock ({count})",
     "tabCookware": "Cookware I own ({count})",
     "addCookware": "Add cookware",
-    "addAlwaysInStock": "Add an always-in-stock item",
-    "expires": "expires {date}"
+    "addAlwaysInStock": "Add always-in-stock item",
+    "expires": "expires {date}",
+    "addIngredient": "Add ingredient",
+    "ingredientLabel": "Ingredient",
+    "cookwareLabel": "Cookware",
+    "chooseAnother": "Choose another",
+    "filterStock": "Filter your stock",
+    "filterAlways": "Filter always-in-stock items",
+    "filterCookware": "Filter cookware"
   },
   "level": {
     "plenty": "Plenty",

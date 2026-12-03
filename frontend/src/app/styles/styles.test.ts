@@ -25,12 +25,19 @@ const STYLE_FILES = [
  * Colour literals still written outside tokens.css, per file (path relative to src/).
  * Each batch that moves an area onto the tokens removes its entries; the list ends empty.
  */
-const ALLOWED_LITERALS: Record<string, string[]> = {
-  "app/styles/dictionary.css": ["#8883"],
-};
+const ALLOWED_LITERALS: Record<string, string[]> = {};
 
 /** Style files already moved onto the tokens: no raw font size, padding, margin or gap. */
-const MOVED_FILES = ["base", "components", "chat", "import-review", "library"];
+const MOVED_FILES = [
+  "base",
+  "components",
+  "chat",
+  "people",
+  "import-review",
+  "library",
+  "inventory",
+  "dictionary",
+];
 
 function read(file: string): string {
   return fs.readFileSync(file, "utf8");
@@ -43,12 +50,39 @@ function walk(dir: string): string[] {
   });
 }
 
-/** Hex, rgb() and hsl() colours in declaration values; comments and selectors are skipped. */
-function colourLiterals(text: string): string[] {
+/** CSS named colours; transparent, currentColor and inherit are not colours of their own. */
+const NAMED_COLOURS = new RegExp(
+  "\\b(?:" +
+    "black|silver|gray|grey|white|maroon|red|purple|fuchsia|green|lime|olive|yellow|navy|blue|teal|aqua|" +
+    "orange|pink|brown|gold|cyan|magenta|crimson|coral|salmon|tomato|violet|indigo|beige|ivory|khaki|" +
+    "lavender|plum|tan|turquoise|azure|snow|wheat|orchid|chocolate|firebrick|darkred|darkgreen|darkblue|" +
+    "lightgray|lightgrey|darkgray|darkgrey|dimgray|dimgrey|whitesmoke|gainsboro|lightblue|lightgreen|" +
+    "royalblue|skyblue|steelblue|slategray|slategrey|limegreen|seagreen|forestgreen|orangered|hotpink|deeppink" +
+    ")\\b",
+  "i",
+);
+
+/**
+ * Colour literals in a file: hex colours and rgb(), hsl(), oklch() functions anywhere, and,
+ * in style files, named colours in declaration values. Comments and selectors are skipped.
+ */
+function colourLiterals(text: string, isCss: boolean): string[] {
   const code = text.replace(/\/\*[\s\S]*?\*\//g, "");
   const found: string[] = [];
-  for (const match of code.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\([^)]*\)/g)) {
+  for (const match of code.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch)\([^)]*\)/g)) {
     found.push(match[0]);
+  }
+  if (isCss) {
+    for (const match of code.matchAll(/(?:^|[;{\s])([\w-]+)\s*:\s*([^;{}]+)(?=[;}])/g)) {
+      if (/^(?:font-family|content)$/.test(match[1])) continue;
+      // Quoted strings, var(--name) references and colour functions are not named colours.
+      const value = match[2]
+        .replace(/"[^"]*"|\x27[^\x27]*\x27/g, "")
+        .replace(/var\(--[\w-]+/g, "")
+        .replace(/\b(?:rgba?|hsla?|oklch)\([^)]*\)/g, "");
+      const named = value.match(NAMED_COLOURS);
+      if (named) found.push(named[0]);
+    }
   }
   return found.sort();
 }
@@ -150,10 +184,17 @@ describe("style files", () => {
     const raw: string[] = [];
     const declarations = /(?:^|[;{\s])((?:font-size|padding|margin|gap|row-gap|column-gap)[\w-]*)\s*:\s*([^;}]+)/g;
     for (const match of code.matchAll(declarations)) {
-      // Each part is a token, 0 or auto; -1px is the visually-hidden helper's margin.
+      // Each part is a token, 0 or auto. The one exception is -1px, checked per rule below.
       const parts = match[2].trim().split(/\s+/);
       if (!parts.every((part) => /^(?:var\(--(?:fs-[a-z]+|sp-\d)\)|0|auto|inherit|-1px)$/.test(part))) {
         raw.push(`${match[1]}: ${match[2].trim()}`);
+      }
+    }
+    // -1px is allowed only as the visually-hidden helper's margin.
+    for (const rule of code.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (rule[1].trim() === ".sr-only") continue;
+      for (const decl of rule[2].matchAll(/(?:^|[;\s])((?:padding|margin|gap)[\w-]*)\s*:\s*([^;]+)/g)) {
+        if (/(?:^|\s)-1px(?:\s|$)/.test(decl[2].trim())) raw.push(`${decl[1]}: ${decl[2].trim()}`);
       }
     }
     expect(raw).toEqual([]);
@@ -165,7 +206,7 @@ describe("style files", () => {
       const rel = path.relative(srcDir, file).split(path.sep).join("/");
       const scanned = /\.css$/.test(rel) || (/\.tsx?$/.test(rel) && !/\.test\.tsx?$/.test(rel));
       if (!scanned || rel === "app/styles/tokens.css") continue;
-      const literals = colourLiterals(read(file));
+      const literals = colourLiterals(read(file), /\.css$/.test(rel));
       if (literals.length > 0) found[rel] = literals;
     }
     const allowed = Object.fromEntries(

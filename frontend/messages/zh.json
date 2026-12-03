@@ -365,9 +365,16 @@
     "tabStock": "库存 ({count})",
     "tabAlways": "常备 ({count})",
     "tabCookware": "我有的厨具 ({count})",
-    "addCookware": "添加厨具",
-    "addAlwaysInStock": "添加常备食材",
-    "expires": "{date} 到期"
+    "addCookware": "加入厨具",
+    "addAlwaysInStock": "加入常备食材",
+    "expires": "{date} 到期",
+    "addIngredient": "加入食材",
+    "ingredientLabel": "食材",
+    "cookwareLabel": "厨具",
+    "chooseAnother": "换一个",
+    "filterStock": "在库存里筛选",
+    "filterAlways": "在常备食材里筛选",
+    "filterCookware": "在厨具里筛选"
   },
   "level": {
     "plenty": "充足",

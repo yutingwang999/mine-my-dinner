@@ -188,20 +188,10 @@ button:disabled,
   flex-basis: 100%;
 }
 
-/* The older notice boxes (notice-warning, notice-info without the <Notice> icon). Each area
-   moves its notices onto <Notice> in its own batch; the box rules below then take over. */
+/* The base of every notice box; the look comes from the icon rules further down. */
 .notice {
   border-radius: var(--radius-notice);
   padding: var(--sp-2) var(--sp-3);
-}
-
-.notice-warning {
-  border: 1px solid var(--danger);
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
-}
-
-.notice-info {
-  border: 1px solid var(--border);
 }
 
 .notice ul {
@@ -347,8 +337,7 @@ textarea.ui-input {
 }
 
 /* Notices: a neutral box with the kind's colour on the left bar, the icon and the leading
-   word. The kind classes only set the colour, so the older notice-warning and notice-info
-   boxes are unchanged; the box rules need the icon, which only <Notice> renders. */
+   word. The kind classes only set the colour. */
 .notice-info {
   --notice-color: var(--info);
 }
@@ -496,4 +485,16 @@ textarea.ui-input {
 
 .style-swatch {
   border-radius: var(--radius-control);
+}
+
+/* A visible label above one control (a dictionary search, a list filter). */
+.labelled-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.control-label {
+  font-size: var(--fs-xs);
 }

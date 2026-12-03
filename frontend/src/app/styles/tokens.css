@@ -45,8 +45,6 @@
 
   /* Text for an unmatched or cautionary state. */
   --warning-text: #b45309;
-  /* The red of the rules not yet moved onto the tokens; each area switches to --danger. */
-  --danger-legacy: color-mix(in srgb, #d64545 75%, var(--foreground));
   /* Chat bubbles: soft green for the user; assistant text has no bubble. */
   --bubble-user: color-mix(in srgb, var(--accent) 15%, var(--background));
   /* The dimmed page behind a dialog or the opened phone sidebar. */

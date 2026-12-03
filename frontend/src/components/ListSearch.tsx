@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import type { DictionaryEntry, IngredientEntry } from "@/lib/api";
 
@@ -22,9 +22,15 @@ export function entryNames(entry: DictionaryEntry): (string | null)[] {
  * A live "find by name" box for one list. `filtered` follows the text (case-insensitive,
  * any of `names`); `resetKey` changes with the text, so a keyed PagedList starts again
  * on page 1; `empty` is the "nothing matches" note, or null.
+ * With a `label`, the box has that visible label above it, which then names the input.
  */
-export function useListSearch<T>(items: T[], names: (item: T) => (string | null | undefined)[]) {
+export function useListSearch<T>(
+  items: T[],
+  names: (item: T) => (string | null | undefined)[],
+  label?: string,
+) {
   const t = useTranslations("common");
+  const inputId = useId();
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
   const filtered = term
@@ -32,13 +38,21 @@ export function useListSearch<T>(items: T[], names: (item: T) => (string | null 
     : items;
   const box: ReactNode = (
     <div className="browse-filters">
-      <input
-        type="search"
-        aria-label={t("findByName")}
-        placeholder={t("findByName")}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
+      <div className={label ? "labelled-control" : undefined}>
+        {label && (
+          <label className="control-label" htmlFor={inputId}>
+            {label}
+          </label>
+        )}
+        <input
+          id={label ? inputId : undefined}
+          type="search"
+          aria-label={label ? undefined : t("findByName")}
+          placeholder={t("findByName")}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
     </div>
   );
   const empty: ReactNode =

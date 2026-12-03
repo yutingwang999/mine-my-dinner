@@ -23,7 +23,6 @@ const COLOURS = [
   "--success",
   "--danger-text",
   "--warning-text",
-  "--danger-legacy",
   "--bubble-user",
   "--backdrop",
   "--switch-knob",

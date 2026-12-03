@@ -154,6 +154,7 @@ export function AddRule({ onAdd, onError, primary = true }: AddRuleProps) {
                 {entryName(ingredient, locale)}{" "}
                 <button
                   type="button"
+                  className="btn-remove btn-small"
                   onClick={() => {
                     setIngredient(null);
                     edited();

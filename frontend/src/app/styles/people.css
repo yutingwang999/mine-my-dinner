@@ -13,9 +13,9 @@
   display: grid;
   grid-template-columns: subgrid;
   align-items: start;
-  column-gap: 0.75rem;
-  row-gap: 0.4rem;
-  padding: 0.45rem 0.4rem;
+  column-gap: var(--sp-3);
+  row-gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-1);
   border-bottom: 1px solid var(--border);
 }
 
@@ -32,12 +32,12 @@
   grid-column: 1;
   min-width: 7rem;
   overflow-wrap: anywhere;
-  line-height: 1.75rem;
+  line-height: var(--control-height-small);
 }
 
 .person-name input {
   width: 100%;
-  --control-height: 1.75rem;
+  --control-height: var(--control-height-small);
 }
 
 /* Wrapped rules start under the first rule, never under the name or the actions. */
@@ -46,40 +46,34 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.3rem 0.4rem;
-  min-height: 1.75rem;
+  gap: var(--sp-1) var(--sp-2);
+  min-height: var(--control-height-small);
 }
 
 .person-rules > .hint {
-  line-height: 1.75rem;
+  line-height: var(--control-height-small);
 }
 
 .rule-chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.15rem;
-  padding: 0 0.15rem 0 0.6rem;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-1) 0 var(--sp-2);
   border: 1px solid var(--border);
   border-radius: 999px;
-  font-size: 0.875rem;
+  font-size: var(--fs-sm);
   line-height: 1.6rem;
 }
 
-button.rule-chip-remove {
+/* The remove button is a btn-remove; here only its size and round shape (specific enough to
+   beat the button kind's padding). */
+.rule-chip > button.rule-chip-remove {
   min-height: 0;
-  height: 1.3rem;
-  width: 1.3rem;
+  height: 1.25rem;
+  width: 1.25rem;
   padding: 0;
-  border: none;
   border-radius: 999px;
-  background: none;
-  color: var(--muted);
   line-height: 1;
-}
-
-button.rule-chip-remove:hover:not(:disabled) {
-  color: var(--danger-legacy);
-  background: color-mix(in srgb, var(--danger-legacy) 12%, transparent);
 }
 
 /* The action slots are grid items of the row; an empty slot keeps its column. */
@@ -87,8 +81,8 @@ button.rule-chip-remove:hover:not(:disabled) {
   display: contents;
 }
 
+/* The buttons are btn-small; here only the no-wrap rule. */
 .person-actions > button {
-  min-height: 1.75rem;
   white-space: nowrap;
 }
 
@@ -149,7 +143,7 @@ button.rule-chip-remove:hover:not(:disabled) {
     display: flex;
     flex-wrap: wrap;
     flex-basis: 100%;
-    gap: 0.25rem;
+    gap: var(--sp-1);
   }
 
   .person-actions > button.btn-text:first-child {

@@ -8,6 +8,7 @@ import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { DictionaryBrowser } from "@/components/DictionaryBrowser";
 import { EditIngredient } from "@/components/EditIngredient";
 import { entryNames, useListSearch } from "@/components/ListSearch";
+import { Notice } from "@/components/Notice";
 import { PagedList } from "@/components/PagedList";
 import { TabPanel, Tabs } from "@/components/Tabs";
 import { api, entryName, type IngredientEntry } from "@/lib/api";
@@ -142,9 +143,9 @@ export function DictionaryManager() {
           <section className="card">
             <h2>{t("unresolved")}</h2>
             {linkNotice !== null && (
-              <p role="status" className="notice notice-info">
+              <Notice kind="info" role="status">
                 {t("linkNotRemembered", linkNotice)}
-              </p>
+              </Notice>
             )}
             <p className="hint">{t("unresolvedHint")}</p>
             {nothingUnresolved && <p>{t("allResolved")}</p>}
