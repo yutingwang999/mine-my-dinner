@@ -1,11 +1,14 @@
 from datetime import UTC, datetime, timedelta
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 from minemydinner.memory.extraction import (
     MEMORY_PROMPT_VERSION,
+    CONTEXT_TURNS,
+    EARLIER_MAX_CHARS,
     MEMORY_SCHEMA_VERSION,
     RECENT_PLANS,
+    EarlierMessage,
     MemoryContext,
     MemoryExtraction,
     RecentDish,
@@ -110,3 +113,84 @@ def test_prompt_version_and_schema_version():
     assert MEMORY_PROMPT_VERSION == "memory_v1"
     assert len(MEMORY_SCHEMA_VERSION) == 12
     assert '"items": []' in load_memory_prompt()
+
+
+# ---- earlier messages (Task 2b) ----
+
+
+def _context_of(session, store, values) -> MemoryContext:
+    return load_memory_context(session, store, values, "zh")
+
+
+def test_earlier_keeps_the_last_three_exchanges_oldest_first(session, seeded, memory_store):
+    messages = []
+    for number in range(5):
+        messages.append(HumanMessage(f"问题{number}", id=f"h{number}"))
+        messages.append(AIMessage(f"回答{number}", id=f"a{number}"))
+    # Tool calls and empty replies are skipped. The latest message is never in `values`:
+    # the chat reads the thread before the run adds it (memory/turns.py).
+    messages.insert(-1, ToolMessage("tool output", tool_call_id="x"))
+    messages.insert(-1, AIMessage("", id="empty"))
+
+    context = _context_of(session, memory_store, {"messages": messages})
+
+    assert CONTEXT_TURNS == 3
+    assert context.earlier == [
+        EarlierMessage(role=role, text=f"{word}{number}")
+        for number in (2, 3, 4)
+        for role, word in (("user", "问题"), ("assistant", "回答"))
+    ]
+
+
+def test_earlier_messages_are_cut_at_200_characters(session, seeded, memory_store):
+    long = "很" * 250
+    exact = "好" * EARLIER_MAX_CHARS
+    values = {"messages": [HumanMessage(long, id="h"), AIMessage(exact, id="a")]}
+
+    context = _context_of(session, memory_store, values)
+
+    assert EARLIER_MAX_CHARS == 200
+    assert context.earlier[0].text == "很" * 200 + "…"
+    assert context.earlier[1].text == exact
+
+
+def test_a_card_reply_becomes_a_plan_line(session, seeded, memory_store):
+    card = {"recipes": [{"id": 12, "title": "红烧肉"}, {"id": 15, "title": "清炒白菜"}]}
+    values = {
+        "messages": [HumanMessage("今晚吃什么", id="h"), AIMessage("这是你的晚餐计划……", id="r")],
+        "reply_plans": {"r": card},
+    }
+
+    context = _context_of(session, memory_store, values)
+
+    assert context.earlier[1] == EarlierMessage(role="assistant", text="[plan: 红烧肉, 清炒白菜]")
+
+
+def test_extract_sends_the_earlier_block_and_the_card_order(tmp_path, session, seeded):
+    context = MemoryContext(
+        locale="zh",
+        preferences=[],
+        rules=[],
+        recent=[],
+        conversation_dishes=[RecentDish(recipe_id=12, title="红烧肉", saved_on=None),
+                             RecentDish(recipe_id=15, title="清炒白菜", saved_on=None)],
+        earlier=[EarlierMessage(role="user", text="我不吃香菜"),
+                 EarlierMessage(role="assistant", text="[plan: 红烧肉, 清炒白菜]")],
+    )
+    model = ScriptedChatModel(structured={"MemoryExtraction": [{"items": []}]})
+    client = make_llm_client(tmp_path, rollback_session_factory(session), model)
+
+    extract_memory(client, "memory", "第一个菜很咸", context)
+
+    human = model.sent[-1][1].content
+    assert "Earlier in this conversation (for understanding only; do not extract from these):" in (
+        human
+    )
+    assert "- user: 我不吃香菜\n- assistant: [plan: 红烧肉, 清炒白菜]" in human
+    assert "in the order shown on the card (dish 1, dish 2, ...)" in human
+    assert human.index("- 12: 红烧肉") < human.index("- 15: 清炒白菜")
+    assert human.endswith("Message: 第一个菜很咸")
+
+
+def test_the_schema_version_is_unchanged():
+    assert MEMORY_SCHEMA_VERSION == "5701c56143ec"

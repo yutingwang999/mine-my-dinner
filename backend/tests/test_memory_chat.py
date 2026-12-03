@@ -219,6 +219,26 @@ def test_memory_item_follows_its_own_user_message(client, tmp_path, session, rec
     assert kinds == ["user", "assistant", "user", "memory", "assistant"]
 
 
+def test_earlier_messages_exclude_the_message_being_extracted(
+    client, tmp_path, session, recipe
+):
+    model = plan_model(recipe)
+    model.structured["MemoryExtraction"] = [NO_MEMORY]
+    model.structured["Intent"] = [{"intent": "plan"}]
+    model.structured["FollowUpReading"] = [{"kind": "new_meal"}]
+    install(tmp_path, session, model, "plan_then_adjust")
+    tid = new_thread(client)
+    sse(post_message(client, tid, "今晚吃什么"))
+    sse(post_message(client, tid, "第一个菜很咸"))
+    prompt = load_memory_prompt()
+    [_, second] = [call for call in model.sent if call and call[0].content == prompt]
+    earlier, message = second[1].content.split("\n\nMessage: ")
+    assert message == "第一个菜很咸"
+    assert "- user: 今晚吃什么" in earlier
+    assert "- assistant: [plan: 清炒白菜]" in earlier
+    assert "第一个菜很咸" not in earlier
+
+
 def test_action_and_resume_messages_are_not_extracted(client, tmp_path, session, recipe):
     model = plan_model(recipe)
     model.structured["MemoryExtraction"] = [NO_MEMORY]

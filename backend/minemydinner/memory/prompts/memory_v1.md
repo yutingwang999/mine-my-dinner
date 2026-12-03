@@ -1,6 +1,8 @@
 You read one message the user sent to a home dinner-planning assistant and pick out what it tells about the user's own lasting taste, so the assistant can remember it.
 
-Before the message you are given the locale, the user's active taste preferences (each with its key), the user's rules, the dishes of the user's recent saved plans (recipe id, title, and the date the plan was saved), and the dishes of the plan in this conversation.
+Before the message you are given the locale, the user's active taste preferences (each with its key), the user's rules, the dishes of the user's recent saved plans (recipe id, title, and the date the plan was saved), the dishes of the plan in this conversation in the order the card shows them (dish 1, dish 2, ...), and the last few earlier messages of the conversation.
+
+The earlier messages are only for understanding the latest message: what a short answer refers to ("太咸了" after the assistant asked about a dish), or which dish "第一个菜" is. Items come only from the latest message. Never extract again what an earlier message said; it was handled when it was sent.
 
 Return a list of items. Most messages hold nothing to remember: planning requests, questions, thanks, and greetings return {"items": []}. Return an item only when the message clearly states it.
 
@@ -16,7 +18,8 @@ The item types:
 
 Dishes:
 - Give "recipe_id" only when the dish is one of the listed dishes (recent saved plans or this conversation's plan); otherwise null.
-- When the user names no dish ("这个菜", "昨天那顿", "it"), give "dish" as an empty string, and a "recipe_id" only when the listed dishes make clear which one is meant.
+- When the latest message names no dish ("这个菜", "太咸了", "第一个菜", "it") but the earlier messages or the listed dishes make clear which dish is meant, give that dish's name as "dish" (as the earlier message or the list writes it), and its "recipe_id" when it is listed.
+- When it is not clear which dish is meant, give "dish" as an empty string and "recipe_id" null.
 
 Preferences and the listed keys:
 - "action" is "add" for a new preference.
@@ -37,3 +40,7 @@ Examples:
 - "我不爱吃辣" → {"items": [{"type": "preference", "text": "不爱吃辣", "action": "add", "target": null}]}
 - "今天不要辣的" → {"items": []}
 - "我朋友不吃牛肉" → {"items": []}
+- Earlier, the user said "我不吃香菜"; the latest message is "谢谢！" → {"items": []}
+- Earlier, the assistant asked "这次的红烧肉觉得怎么样？" (红烧肉 listed as recipe 12); the latest message is "太咸了" → {"items": [{"type": "note", "dish": "红烧肉", "recipe_id": 12, "text": "咸了，减盐"}]} (no rating: the message does not judge the dish as good or bad)
+- The plan in this conversation lists 红烧肉 (recipe 12), then 清炒白菜 (recipe 15); the latest message is "第一个菜很咸" → {"items": [{"type": "note", "dish": "红烧肉", "recipe_id": 12, "text": "咸了，减盐"}]}
+- Earlier, the assistant mentioned "土豆炖牛肉", which is not among the listed dishes; the latest message is "那个我上周做过，很好吃" → {"items": [{"type": "rating", "dish": "土豆炖牛肉", "recipe_id": null, "score": 4}]}

@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -26,6 +26,10 @@ PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 # The recent dishes are those of the last RECENT_PLANS saved plans within RECENT_DAYS days.
 RECENT_PLANS = 3
 RECENT_DAYS = 14
+# The model also sees the conversation's last CONTEXT_TURNS exchanges before the message, to
+# understand it ("太咸了" answering "这次的红烧肉觉得怎么样？"); each is cut to EARLIER_MAX_CHARS.
+CONTEXT_TURNS = 3
+EARLIER_MAX_CHARS = 200
 
 # The allergens' Chinese names, as the UI shows them (frontend message files).
 ALLERGEN_NAMES_ZH = {
@@ -145,12 +149,19 @@ class RuleView(BaseModel):
     shown: str
 
 
+class EarlierMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str
+
+
 class MemoryContext(BaseModel):
     locale: str
     preferences: list[TastePreference]
     rules: list[RuleView]
     recent: list[RecentDish]
     conversation_dishes: list[RecentDish]
+    # Oldest first; for understanding the message only, never extracted from.
+    earlier: list[EarlierMessage] = Field(default_factory=list)
 
 
 def allergen_name(allergen: str, locale: str) -> str:
@@ -230,6 +241,33 @@ def conversation_dishes(values: dict) -> list[RecentDish]:
     ]
 
 
+def _cut(text: str) -> str:
+    return text if len(text) <= EARLIER_MAX_CHARS else text[:EARLIER_MAX_CHARS] + "…"
+
+
+def earlier_messages(values: dict) -> list[EarlierMessage]:
+    """The last CONTEXT_TURNS exchanges (at most twice as many messages) of the thread,
+    oldest first. `values` is the thread as it was before the message being extracted (the
+    chat reads it before the run adds the message), so the message itself is not among them.
+    Tool and system messages and empty replies are skipped; a reply with a plan card is shown
+    as its dishes, in the card's order."""
+    cards = values.get("reply_plans") or {}
+    earlier: list[EarlierMessage] = []
+    for message in values.get("messages") or []:
+        if isinstance(message, AIMessage) and message.id in cards:
+            titles = [recipe["title"] for recipe in cards[message.id].get("recipes") or []]
+            earlier.append(EarlierMessage(role="assistant", text=f"[plan: {', '.join(titles)}]"))
+            continue
+        if not isinstance(message, HumanMessage | AIMessage):
+            continue
+        content = message.content
+        if not isinstance(content, str) or not content.strip():
+            continue
+        role = "user" if isinstance(message, HumanMessage) else "assistant"
+        earlier.append(EarlierMessage(role=role, text=_cut(content.strip())))
+    return earlier[-2 * CONTEXT_TURNS :]
+
+
 def load_memory_context(
     session: Session, store: BaseStore, values: dict, locale: str
 ) -> MemoryContext:
@@ -239,6 +277,7 @@ def load_memory_context(
         rules=[rule_view(rule, locale) for rule in self_rules(session)],
         recent=recent_dishes(session),
         conversation_dishes=conversation_dishes(values),
+        earlier=earlier_messages(values),
     )
 
 
@@ -256,6 +295,7 @@ def context_block(context: MemoryContext) -> str:
         for dish in context.recent
     ]
     current = [f"- {dish.recipe_id}: {dish.title}" for dish in context.conversation_dishes]
+    earlier = [f"- {message.role}: {message.text}" for message in context.earlier]
     return "\n\n".join(
         [
             f"Locale: {context.locale}",
@@ -263,7 +303,10 @@ def context_block(context: MemoryContext) -> str:
             "The user's rules:\n" + _lines(rules),
             "Dishes of the user's recent saved plans, newest first (recipe_id: title):\n"
             + _lines(recent),
-            "Dishes of the plan in this conversation (recipe_id: title):\n" + _lines(current),
+            "Dishes of the plan in this conversation, in the order shown on the card "
+            "(dish 1, dish 2, ...) (recipe_id: title):\n" + _lines(current),
+            "Earlier in this conversation (for understanding only; do not extract from these):\n"
+            + _lines(earlier),
         ]
     )
 
