@@ -1,0 +1,389 @@
+"""From extracted memory items to decisions (spec 6.3-6.5): which dish, what is written, what
+is only offered, and the `memory_writes` row that records it all for undo.
+
+No model call here. Ratings and rules are written to the database, notes and preferences to
+the Store.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from langgraph.store.base import BaseStore
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from minemydinner.agent.diners import _same_target
+from minemydinner.agent.labels import is_cjk
+from minemydinner.api.recipe_match import title_contains
+from minemydinner.constants import ALLERGENS, DIET_WORDS
+from minemydinner.extraction.normalize import match_ingredient
+from minemydinner.llm.client import StructuredResult
+from minemydinner.memory.extraction import (
+    ALLERGEN_NAMES_ZH,
+    MEMORY_PROMPT_VERSION,
+    MemoryContext,
+    MemoryExtraction,
+    NoteItem,
+    PreferenceItem,
+    RatingItem,
+    RecentDish,
+    RuleItem,
+)
+from minemydinner.memory.store import (
+    add_note,
+    add_taste_preference,
+    list_taste_preferences,
+    replace_taste_preference,
+    restate_taste_preference,
+)
+from minemydinner.models import DietaryRule, Ingredient, MemoryWrite, Rating, Recipe
+from minemydinner.seed import ensure_self_diner
+
+# Words that point at a dish without naming it. The prompt asks for an empty dish then; these
+# catch a model that copies the user's words instead.
+DEICTIC_DISHES = frozenset(
+    {
+        "这个", "这个菜", "这道", "这道菜", "这菜", "那个", "那个菜", "那道", "那道菜",
+        "这顿", "这顿饭", "那顿", "那顿饭", "昨天那顿", "昨天那顿饭", "今天这顿", "今天的菜",
+        "this", "this dish", "that", "that dish", "it", "this meal", "that meal", "the dish",
+        "the meal",
+    }
+)
+
+RULE_TYPES = {"restriction": "dietary restriction", "dislike": "dislike"}
+# Rule strength: a rule is covered by an equal-target rule of the same or a stronger type.
+STRENGTH = {"dislike": 0, "dietary restriction": 1, "allergy": 2}
+
+Library = Callable[[str], list[RecentDish]]
+
+
+class DishResolution(BaseModel):
+    kind: Literal["one", "choose", "none"]
+    recipe: RecentDish | None = None
+    candidates: list[RecentDish] = []
+
+
+@dataclass(frozen=True)
+class MemoryTurn:
+    write_id: int
+    user_index: int
+    decisions: list[dict[str, Any]]
+
+
+# ---- which dish ----
+
+
+def library_titles(session: Session) -> Library:
+    """Library recipes by title: the exact titles (case folded), else those containing it."""
+
+    def find(name: str) -> list[RecentDish]:
+        name = name.strip()
+        columns = select(Recipe.id, Recipe.title).order_by(Recipe.id)
+        same = func.lower(Recipe.title) == func.lower(name)
+        exact = session.execute(columns.where(same)).all()
+        rows = exact or session.execute(columns.where(title_contains(name))).all()
+        return [RecentDish(recipe_id=row.id, title=row.title, saved_on=None) for row in rows]
+
+    return find
+
+
+def _pick(dishes: list[RecentDish]) -> DishResolution:
+    if len(dishes) == 1:
+        return DishResolution(kind="one", recipe=dishes[0])
+    if dishes:
+        return DishResolution(kind="choose", candidates=dishes)
+    return DishResolution(kind="none")
+
+
+def resolve_dish(
+    dish: str, recipe_id: int | None, context: MemoryContext, library: Library
+) -> DishResolution:
+    """Spec 6.4: a listed recipe id, else the library by name, else (no usable name) the
+    conversation's card or the recent dishes."""
+    listed: dict[int, RecentDish] = {}
+    for item in (*context.recent, *context.conversation_dishes):
+        listed.setdefault(item.recipe_id, item)
+    if recipe_id is not None and recipe_id in listed:
+        return DishResolution(kind="one", recipe=listed[recipe_id])
+    name = dish.strip()
+    if name and name.casefold() not in DEICTIC_DISHES:
+        return _pick(library(name))
+    return _pick(list(context.conversation_dishes or context.recent))
+
+
+# ---- decisions ----
+
+
+def _dish_decision(
+    session: Session,
+    store: BaseStore,
+    item: RatingItem | NoteItem,
+    context: MemoryContext,
+    library: Library,
+    write_id: int,
+) -> dict[str, Any]:
+    found = resolve_dish(item.dish, item.recipe_id, context, library)
+    if found.kind == "none":
+        return {"kind": item.type, "state": "not_found", "dish": item.dish.strip()}
+    if found.kind == "choose":
+        return {
+            "kind": item.type,
+            "state": "choose",
+            **item.model_dump(exclude={"type", "recipe_id"}),
+            "candidates": [
+                {"recipe_id": dish.recipe_id, "title": dish.title} for dish in found.candidates
+            ],
+        }
+    recipe = found.recipe
+    assert recipe is not None
+    if isinstance(item, RatingItem):
+        return apply_rating(session, recipe, item.score)
+    return apply_note(store, recipe, item.text, write_id)
+
+
+def apply_rating(session: Session, recipe: RecentDish, score: int) -> dict[str, Any]:
+    rating = session.get(Rating, recipe.recipe_id)
+    previous = rating.score if rating is not None else None
+    if rating is None:
+        session.add(Rating(recipe_id=recipe.recipe_id, score=score))
+    else:
+        rating.score = score
+    session.flush()
+    return {
+        "kind": "rating",
+        "state": "applied",
+        "recipe_id": recipe.recipe_id,
+        "title": recipe.title,
+        "score": score,
+        "previous": previous,
+    }
+
+
+def apply_note(
+    store: BaseStore, recipe: RecentDish, text: str, write_id: int | None
+) -> dict[str, Any]:
+    note = add_note(store, recipe.recipe_id, text, "chat", write_id)
+    return {
+        "kind": "note",
+        "state": "applied" if note is not None else "known",
+        "recipe_id": recipe.recipe_id,
+        "title": recipe.title,
+        "text": text.strip(),
+        "note_key": note.key if note is not None else None,
+    }
+
+
+def _same_text(left: str, right: str) -> bool:
+    return left.strip().casefold() == right.strip().casefold()
+
+
+def _preference_decision(
+    store: BaseStore, item: PreferenceItem, write_id: int
+) -> dict[str, Any]:
+    """An unknown or replaced target is an add. An add or a replaces whose text equals an
+    active preference restates that preference instead (no duplicate; the target is left
+    alone)."""
+    text = item.text.strip()
+    active = list_taste_preferences(store)
+    target = next((p for p in active if item.action != "add" and p.key == item.target), None)
+    action = item.action if target is not None else "add"
+    if action in ("add", "replaces"):
+        equal = next((p for p in active if _same_text(p.text, text)), None)
+        if equal is not None:
+            target, action = equal, "same"
+    decision: dict[str, Any] = {
+        "kind": "preference",
+        "state": "applied",
+        "action": action,
+        "text": text,
+        "key": None,
+        "replaced_key": None,
+        "replaced_text": None,
+        "previous_confirmed_at": None,
+    }
+    if action == "same":
+        assert target is not None
+        restate_taste_preference(store, target.key)
+        decision.update(
+            text=target.text,
+            key=target.key,
+            previous_confirmed_at=target.confirmed_at.isoformat(),
+        )
+    elif action == "replaces":
+        assert target is not None
+        new = replace_taste_preference(store, target.key, text, write_id)
+        assert new is not None
+        decision.update(key=new.key, replaced_key=target.key, replaced_text=target.text)
+    else:
+        decision["key"] = add_taste_preference(store, text, write_id).key
+    return decision
+
+
+def _ingredient_shown(entry: Ingredient, food: str) -> str:
+    """The dictionary name in the language the food was said in, as the diner card shows it."""
+    if any(is_cjk(char) for char in food) or not entry.name_en:
+        return entry.name_zh
+    return entry.name_en
+
+
+def allergen_for(food: str) -> str | None:
+    """The listed allergen the food names, by its English value or its Chinese name."""
+    key = food.strip().casefold()
+    return next(
+        (allergen for allergen in ALLERGENS if key in (allergen, ALLERGEN_NAMES_ZH[allergen])),
+        None,
+    )
+
+
+def _strongest_equal(candidate: DietaryRule, saved: list[DietaryRule]) -> DietaryRule | None:
+    """The strongest saved rule about the same thing as `candidate`, whatever its type."""
+    equal = [rule for rule in saved if _same_target(candidate, rule)]
+    return max(equal, key=lambda rule: STRENGTH[rule.rule_type], default=None)
+
+
+def _covers(existing: DietaryRule | None, rule_type: str) -> bool:
+    """An existing rule makes a new one known when it is at least as strong."""
+    return existing is not None and STRENGTH[existing.rule_type] >= STRENGTH[rule_type]
+
+
+def _allergy_decision(
+    session: Session, food: str, saved: list[DietaryRule]
+) -> dict[str, Any]:
+    """Never written: offered for the user to confirm, unless an equal-target rule at least
+    as strong exists. An allergy names a listed allergen or a dictionary entry; any other food
+    can only be offered as a text restriction. A weaker equal-target rule is named on the
+    offer (`existing_rule_id`, `existing_rule_type`): confirming upgrades it in place."""
+    allergen = allergen_for(food)
+    entry = match_ingredient(session, food) if allergen is None else None
+    if allergen is not None:
+        target: dict[str, Any] = {"target": "allergen", "allergen": allergen}
+        candidate = DietaryRule(rule_type="allergy", allergen=allergen)
+    elif entry is not None:
+        target = {
+            "target": "ingredient",
+            "ingredient_id": entry.id,
+            "ingredient_name": _ingredient_shown(entry, food),
+        }
+        candidate = DietaryRule(rule_type="allergy", ingredient_id=entry.id)
+    else:
+        target = {"target": "text"}
+        candidate = DietaryRule(rule_type="dietary restriction", text=food)
+    existing = _strongest_equal(candidate, saved)
+    return {
+        "kind": "allergy",
+        "state": "known" if _covers(existing, candidate.rule_type) else "offered",
+        "food": food,
+        **target,
+        "existing_rule_id": existing.id if existing is not None else None,
+        "existing_rule_type": existing.rule_type if existing is not None else None,
+    }
+
+
+def _rule_decision(
+    session: Session, item: RuleItem, saved: list[DietaryRule], diner_id: int
+) -> dict[str, Any]:
+    """A restriction or dislike: known when an equal-target rule at least as strong exists;
+    a restriction over an equal-target dislike upgrades that rule in place; else a new rule."""
+    food = item.food.strip()
+    if food.casefold() in {word.casefold() for word in DIET_WORDS}:
+        return {"kind": "diet_word", "state": "hint", "food": food}
+    if item.kind == "allergy":
+        return _allergy_decision(session, food, saved)
+    entry = match_ingredient(session, food)
+    candidate = DietaryRule(
+        diner_id=diner_id,
+        rule_type=RULE_TYPES[item.kind],
+        ingredient_id=entry.id if entry is not None else None,
+        text=None if entry is not None else food,
+    )
+    decision: dict[str, Any] = {
+        "kind": "rule",
+        "state": "known",
+        "rule_id": None,
+        "rule_type": candidate.rule_type,
+        "ingredient_id": candidate.ingredient_id,
+        "text": candidate.text,
+        "shown": _ingredient_shown(entry, food) if entry is not None else food,
+        "upgraded_from": None,
+    }
+    existing = _strongest_equal(candidate, saved)
+    if _covers(existing, candidate.rule_type):
+        return decision
+    if existing is not None:
+        previous = existing.rule_type
+        existing.rule_type = candidate.rule_type
+        session.flush()
+        upgraded = {"state": "applied", "rule_id": existing.id, "upgraded_from": previous}
+        return {**decision, **upgraded}
+    session.add(candidate)
+    session.flush()
+    saved.append(candidate)
+    return {**decision, "state": "applied", "rule_id": candidate.id}
+
+
+def apply_extraction(
+    session: Session,
+    store: BaseStore,
+    thread_id: str,
+    user_index: int,
+    text: str,
+    locale: str,
+    result: StructuredResult[MemoryExtraction],
+    context: MemoryContext,
+) -> MemoryTurn | None:
+    """Apply one message's items, one decision per item in order, and record them in a
+    `memory_writes` row. None, and no row, when there are no items. Commits the session.
+
+    The row is flushed first only for its id (the Store values carry it); it is committed
+    with the database writes at the end, so a failed write (database or Store) rolls the row
+    back and no row claims a write that did not happen."""
+    items = result.parsed.items
+    if not items:
+        return None
+    try:
+        row = MemoryWrite(
+            thread_id=thread_id,
+            user_index=user_index,
+            message=text,
+            locale=locale,
+            prompt_version=MEMORY_PROMPT_VERSION,
+            model=result.model_name,
+            extraction=result.parsed.model_dump(mode="json"),
+            decisions=[],
+        )
+        session.add(row)
+        session.flush()
+        library = library_titles(session)
+        rules: tuple[int, list[DietaryRule]] | None = None
+        decisions: list[dict[str, Any]] = []
+        for item in items:
+            if isinstance(item, RatingItem | NoteItem):
+                decisions.append(_dish_decision(session, store, item, context, library, row.id))
+            elif isinstance(item, PreferenceItem):
+                decisions.append(_preference_decision(store, item, row.id))
+            else:
+                if rules is None:
+                    me = ensure_self_diner(session)
+                    saved = list(
+                        session.scalars(select(DietaryRule).where(DietaryRule.diner_id == me.id))
+                    )
+                    rules = (me.id, saved)
+                decisions.append(_rule_decision(session, item, rules[1], rules[0]))
+        row.decisions = decisions
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return MemoryTurn(write_id=row.id, user_index=user_index, decisions=decisions)
+
+
+def client_memory(write: MemoryWrite) -> dict[str, Any]:
+    """The memory item the chat shows under the user's message: one line per decision."""
+    return {
+        "type": "memory",
+        "write_id": write.id,
+        "user_index": write.user_index,
+        "lines": [{**decision, "index": index} for index, decision in enumerate(write.decisions)],
+    }

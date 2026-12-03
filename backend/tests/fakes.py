@@ -51,6 +51,9 @@ def write_config(
         "image_understanding": {"primary": "gemini", "fallback": "openai", "requires": ["images"]},
         "planning": {"primary": "deepseek", "fallback": "openai", "essential": True},
         "embeddings": {"primary": "gemini_embedding", "requires": ["embeddings"]},
+        # openai: make_llm_client's fallback fake, which is its primary fake unless one is given.
+        "memory": {"primary": "openai", "requires": ["strict_json"]},
+        "memory_eval": {"primary": "openai", "requires": ["strict_json"]},
     }
     for settings in tasks.values():
         settings["timeout_seconds"] = 30
