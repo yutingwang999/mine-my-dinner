@@ -38,6 +38,14 @@ import type { ListView, SaveResult } from "@/lib/shopping";
 /** The actions that are buttons sending a fixed message; the others are links. */
 type FixedAction = Exclude<NextAction, "update_inventory" | "register_cookware" | "import_recipes">;
 
+/**
+ * Whether two cards are for the same people, as api `same_people` checks: a people turn can keep the
+ * dishes (the same version token) for another company, and that card is not the saved plan.
+ */
+function samePeople(a: ChatPlan, b: ChatPlan): boolean {
+  return a.headcount === b.headcount && JSON.stringify(a.diners) === JSON.stringify(b.diners);
+}
+
 /** Closer than this to the bottom counts as "at the bottom" for following new items. */
 const NEAR_BOTTOM_PX = 80;
 
@@ -456,10 +464,10 @@ export function ChatPage() {
         }
         // As the server marks it (api/chat.py `_saved_replies`): the reply that saved another plan
         // keeps its mark; another reply whose card is the saved one (the same version token, a
-        // hash of the fingerprint) is current without the list; other marks of this plan, and the
-        // fingerprint marks of the plan saved before, go.
+        // hash of the fingerprint, for the same people) is current without the list; other marks
+        // of this plan, and the fingerprint marks of the plan saved before, go.
         if (item.saved?.list && item.saved.plan_id !== result.plan_id) return item;
-        if (item.plan !== null && savedPlan !== null && item.plan.version === savedPlan.version) {
+        if (item.plan !== null && savedPlan !== null && item.plan.version === savedPlan.version && samePeople(item.plan, savedPlan)) {
           return { ...item, saved: { plan_id: result.plan_id, current: true, list: false } };
         }
         return item.saved ? { ...item, saved: null } : item;

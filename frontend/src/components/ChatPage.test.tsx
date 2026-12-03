@@ -1065,6 +1065,29 @@ describe("ChatPage saving", () => {
     expect(screen.getAllByRole("heading", { name: "Shopping list" })).toHaveLength(1);
   });
 
+  it("after a save, an earlier reply with the same dishes for other people is not marked saved", async () => {
+    setupThread({
+      [`GET ${THREAD}`]: () => ({
+        ...unsaved,
+        items: [
+          {
+            type: "assistant",
+            id: "r0",
+            text: "Same dishes, for two.",
+            plan: plan({ headcount: 2, diners: [{ name: null, is_self: true, guest: false }] }),
+            saved: null,
+          },
+          { type: "user", text: "小王不来了" },
+          { ...unsaved.items[0] },
+        ],
+      }),
+      [`POST ${THREAD}/plan/save`]: () => ({ plan_id: 7, list: exampleList(), plan: null }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Use this plan" }));
+    expect(await screen.findByRole("heading", { name: "Shopping list" })).toBeInTheDocument();
+    expect(screen.getAllByText("Saved")).toHaveLength(1);
+  });
+
   it("after a save, an earlier reply with another card no longer carries the plan's mark", async () => {
     setupThread({
       [`GET ${THREAD}`]: () => ({

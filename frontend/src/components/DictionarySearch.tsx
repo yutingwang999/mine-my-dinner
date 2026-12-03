@@ -97,7 +97,8 @@ export function DictionarySearch<T extends DictionaryEntry>({
         <span
           className="search-field"
           onKeyDown={(event) => {
-            if (event.key !== "Escape" || closed || results === null) return;
+            // Escape that cancels an IME composition leaves the dropdown open.
+            if (event.key !== "Escape" || event.nativeEvent.isComposing || closed || results === null) return;
             event.preventDefault();
             // Focus first: focusing the box from a result would otherwise reopen it.
             box.current?.focus();

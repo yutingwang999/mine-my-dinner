@@ -12,7 +12,7 @@ from minemydinner.planning.shopping import build_list
 from tests.agentfakes import final_proposal
 from tests.planningfakes import rule
 from tests.recipefakes import by_zh, seeded  # noqa: F401
-from tests.test_chat_api import names, picker_reply, post_message, sse
+from tests.test_chat_api import names, of, picker_reply, post_message, post_resume, sse
 from tests.test_plan_edits_api import (  # noqa: F401
     edit,
     env,
@@ -413,6 +413,63 @@ def test_resave_of_a_different_card_resets_ever_confirmed(client, env):
     assert edit(client, tid, "remove", recipe_id=env.egg.id).status_code == 200
     again = save(client, tid).json()["list"]
     assert again["confirmed"] is False and again["ever_confirmed"] is False
+
+
+def wang_leaves_turn(client, env, tid) -> str:
+    """A people turn: 小王 no longer comes. The adjusted plan keeps the same dish for one."""
+    env.model.structured["FollowUpReading"] = [{"kind": "people"}]
+    env.model.structured["ParsedRequest"] = [{"headcount": 1, "dishes": 1}]
+    events = sse(post_message(client, tid, "小王不来了"))
+    assert of(events, "interrupt")[0]["kind"] == "diners"
+    events = sse(post_resume(client, tid, {"selected": [env.me.id], "headcount": 1}))
+    assert "plan" in names(events)
+    return newest(client, tid)
+
+
+def test_people_turn_with_the_same_dishes_is_not_marked_saved(client, env):
+    """Final review (Important 1): the fingerprint covers only the dishes; a reply with the
+    same dishes for other people is not the saved plan, and a typed save saves it."""
+    tid = planned_thread(client, env, with_wang=True)
+    first = newest(client, tid)
+    plan_id = save(client, tid).json()["plan_id"]
+    second = wang_leaves_turn(client, env, tid)
+    assert second != first
+    values = values_of(env, tid)
+    assert values["saved_plan_id"] == plan_id
+    old, new = values["reply_plans"][first], values["reply_plans"][second]
+    assert card_fingerprint(old) == card_fingerprint(new)
+    assert (old["headcount"], new["headcount"]) == (2, 1)
+    assert reply_item(client, tid, first)["saved"] == {"plan_id": plan_id, "current": True, "list": True}
+    assert reply_item(client, tid, second)["saved"] is None
+    events = accept(client, env, tid)
+    assert replies(events) == [SAVED_ZH]
+    assert [d["plan_id"] for n, d in events if n == "saved"] == [plan_id]
+    env.session.expire_all()
+    assert env.session.get(MealPlan, plan_id).constraints["headcount"] == 1
+    assert reply_item(client, tid, second)["saved"] == {"plan_id": plan_id, "current": True, "list": True}
+    assert reply_item(client, tid, first)["saved"] is None
+
+
+def test_saved_card_match_needs_the_same_people():
+    from minemydinner.agent.saving_flow import _is_saved
+    from minemydinner.api.chat import _saved_replies
+
+    me = {"name": None, "is_self": True, "guest": False}
+    wang = {"name": "小王", "is_self": False, "guest": False}
+
+    def card(headcount, diners):
+        return {"recipes": [{"id": 1}], "headcount": headcount, "diners": diners}
+
+    saved = card(2, [me, wang])
+    values = {
+        "reply_plans": {"a": saved, "b": card(2, [me, wang]), "c": card(1, [me]), "d": card(2, [me])},
+        "saved_plans": {"7": {"reply_id": "a", "fingerprint": card_fingerprint(saved)}},
+        "saved_plan_id": 7,
+    }
+    assert set(_saved_replies(values)) == {"a", "b"}
+    assert _is_saved(values, values["reply_plans"]["b"])
+    assert not _is_saved(values, values["reply_plans"]["c"])
+    assert not _is_saved(values, values["reply_plans"]["d"])
 
 
 def test_new_meal_matching_an_older_plan_is_not_marked(client, env):

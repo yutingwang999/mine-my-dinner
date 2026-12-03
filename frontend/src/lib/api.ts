@@ -261,7 +261,7 @@ const PROXY_FAILURE_TEXT = "Internal Server Error";
 /**
  * True when a response without an API code means the request never reached the backend.
  * The Next.js rewrite proxy answers a request it could not pass on (backend down, connection
- * reset, its 30 s timeout) with a 500 whose body is "Internal Server Error" and which has no
+ * reset, its `proxyTimeout` of 180 s in next.config.ts) with a 500 whose body is "Internal Server Error" and which has no
  * Content-Type (`next/dist/server/lib/router-utils/proxy-request.js`). The backend's own 500
  * (Starlette's `ServerErrorMiddleware`, or uvicorn) has the same text but always says
  * text/plain, so it keeps the generic error. A 502, 503 or 504 without a code comes from

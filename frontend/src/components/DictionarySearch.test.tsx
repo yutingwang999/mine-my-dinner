@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -76,6 +76,16 @@ describe("DictionarySearch", () => {
     expect(box).toHaveFocus();
     await userEvent.type(box, "肉");
     expect(await screen.findByRole("button", { name: "Choose beef" })).toBeInTheDocument();
+  });
+
+  it("stays open on an Escape that cancels an IME composition", async () => {
+    const { box } = setup([BEEF]);
+    await userEvent.type(box, "牛");
+    await screen.findByRole("button", { name: "Choose beef" });
+    fireEvent.keyDown(box, { key: "Escape", isComposing: true });
+    expect(document.querySelector(".search-dropdown")).not.toBeNull();
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(document.querySelector(".search-dropdown")).toBeNull();
   });
 
   it("closes on Escape while a result has the focus, and returns the focus to the box", async () => {

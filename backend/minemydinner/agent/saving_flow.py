@@ -20,7 +20,12 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.edits import EditError, newest_reply_id, recheck
 from minemydinner.agent.plan_card import meal_constraints
-from minemydinner.agent.saving import card_fingerprint, list_view, write_saved_plan
+from minemydinner.agent.saving import (
+    card_fingerprint,
+    list_view,
+    same_people,
+    write_saved_plan,
+)
 from minemydinner.models import ShoppingList
 from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.shopping import ShoppingDraft, build_list, carry_over
@@ -71,12 +76,13 @@ def locked_row(session: Session, plan_id: int) -> ShoppingList | None:
 
 
 def _is_saved(values: dict, card: dict) -> bool:
-    """Whether the thread's saved plan is this card as it now is, whichever reply saved it."""
+    """Whether the thread's saved plan is this card as it now is, whichever reply saved it:
+    the same dishes for the same people as the reply that saved it."""
     entry = (values.get("saved_plans") or {}).get(str(values.get("saved_plan_id")))
-    return (
-        entry is not None
-        and entry["fingerprint"] == card_fingerprint(card)
-    )
+    if entry is None or entry["fingerprint"] != card_fingerprint(card):
+        return False
+    saved_card = (values.get("reply_plans") or {}).get(entry["reply_id"])
+    return saved_card is not None and same_people(saved_card, card)
 
 
 def save_newest(

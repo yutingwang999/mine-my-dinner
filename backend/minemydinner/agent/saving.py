@@ -24,6 +24,15 @@ def card_fingerprint(card: dict) -> str:
     )
 
 
+def same_people(card: dict, other: dict) -> bool:
+    """Whether two cards are for the same people (headcount and diners line). A card with the
+    saved fingerprint is the saved plan's version only for the same people: a people turn can
+    keep the dishes for another company."""
+    return card.get("headcount") == other.get("headcount") and card.get("diners") == other.get(
+        "diners"
+    )
+
+
 def card_version(card: dict) -> str:
     """The card's version token: a short hash of its fingerprint. The client echoes it on a save
     or a dish edit, which is refused as `stale_card` when the card changed since (plan 3c

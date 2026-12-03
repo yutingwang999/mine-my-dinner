@@ -25,7 +25,7 @@ from minemydinner.agent.edits import EditError, newest_reply_id
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
-from minemydinner.agent.saving import card_fingerprint, list_view
+from minemydinner.agent.saving import card_fingerprint, list_view, same_people
 from minemydinner.api.deps import ApiError, get_llm_client
 from minemydinner.api.thread_locks import LOCK_WAIT_SECONDS, acquire_thread, release_thread
 from minemydinner.db import SessionFactory, get_session
@@ -154,8 +154,9 @@ def _saved_replies(values: dict) -> dict[str, dict[str, Any]]:
     """Per reply a saved plan names (plan 3c spec 6.2): the plan's id, whether the reply's card
     is still the version saved (`current`), and whether the plan's shopping list shows under
     it (`list`: only the reply that saved it). On the current meal's plan, another reply whose
-    card has the saved fingerprint (a change turn that kept the plan) is marked current too,
-    without the list."""
+    card has the saved fingerprint for the same people as the saved reply's card (a change
+    turn that kept the plan) is marked current too, without the list. A people turn that kept
+    the dishes for other people is not the saved plan."""
     reply_plans = values.get("reply_plans") or {}
     saved_plans = values.get("saved_plans") or {}
     saved: dict[str, dict[str, Any]] = {}
@@ -169,9 +170,14 @@ def _saved_replies(values: dict) -> dict[str, dict[str, Any]]:
                 "list": True,
             }
     entry = saved_plans.get(str(values.get("saved_plan_id")))
-    if entry is not None:
+    saved_card = reply_plans.get(entry["reply_id"]) if entry is not None else None
+    if entry is not None and saved_card is not None:
         for reply_id, fingerprint in fingerprints.items():
-            if reply_id not in saved and fingerprint == entry["fingerprint"]:
+            if (
+                reply_id not in saved
+                and fingerprint == entry["fingerprint"]
+                and same_people(reply_plans[reply_id], saved_card)
+            ):
                 saved[reply_id] = {
                     "plan_id": int(values["saved_plan_id"]),
                     "current": True,
