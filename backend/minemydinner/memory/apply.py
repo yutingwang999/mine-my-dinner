@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from minemydinner.agent.diners import _same_target
+from minemydinner.agent.diners import same_target
 from minemydinner.agent.labels import is_cjk
 from minemydinner.api.recipe_match import title_contains
 from minemydinner.constants import ALLERGENS, DIET_WORDS
@@ -312,13 +312,13 @@ def allergen_for(food: str) -> str | None:
     )
 
 
-def _strongest_equal(candidate: DietaryRule, saved: list[DietaryRule]) -> DietaryRule | None:
+def strongest_equal(candidate: DietaryRule, saved: list[DietaryRule]) -> DietaryRule | None:
     """The strongest saved rule about the same thing as `candidate`, whatever its type."""
-    equal = [rule for rule in saved if _same_target(candidate, rule)]
+    equal = [rule for rule in saved if same_target(candidate, rule)]
     return max(equal, key=lambda rule: STRENGTH[rule.rule_type], default=None)
 
 
-def _covers(existing: DietaryRule | None, rule_type: str) -> bool:
+def covers(existing: DietaryRule | None, rule_type: str) -> bool:
     """An existing rule makes a new one known when it is at least as strong."""
     return existing is not None and STRENGTH[existing.rule_type] >= STRENGTH[rule_type]
 
@@ -345,10 +345,10 @@ def _allergy_decision(
     else:
         target = {"target": "text"}
         candidate = DietaryRule(rule_type="dietary restriction", text=food)
-    existing = _strongest_equal(candidate, saved)
+    existing = strongest_equal(candidate, saved)
     return {
         "kind": "allergy",
-        "state": "known" if _covers(existing, candidate.rule_type) else "offered",
+        "state": "known" if covers(existing, candidate.rule_type) else "offered",
         "food": food,
         **target,
         "existing_rule_id": existing.id if existing is not None else None,
@@ -383,8 +383,8 @@ def _rule_decision(
         "shown": _ingredient_shown(entry, food) if entry is not None else food,
         "upgraded_from": None,
     }
-    existing = _strongest_equal(candidate, saved)
-    if _covers(existing, candidate.rule_type):
+    existing = strongest_equal(candidate, saved)
+    if covers(existing, candidate.rule_type):
         return decision
     if existing is not None:
         previous = existing.rule_type

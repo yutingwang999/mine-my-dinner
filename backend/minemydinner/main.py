@@ -14,6 +14,7 @@ from minemydinner.api import (
     dictionary,
     imports,
     inventory,
+    memory,
     plan_edits,
     plan_history,
     preferences,
@@ -59,6 +60,7 @@ app.include_router(dictionary.router)
 app.include_router(inventory.router)
 app.include_router(diners.router)
 app.include_router(preferences.router)
+app.include_router(memory.router)
 app.include_router(chat.router)
 app.include_router(plan_edits.router)
 app.include_router(saved_plans.router)

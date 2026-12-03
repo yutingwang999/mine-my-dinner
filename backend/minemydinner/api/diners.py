@@ -8,10 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.labels import food_terms, is_cjk
+from minemydinner.agent.saving import strip_diner
 from minemydinner.api.deps import ApiError
 from minemydinner.constants import ALLERGENS, DIET_WORDS, RULE_TYPES
 from minemydinner.db import get_session
-from minemydinner.models import DietaryRule, Diner, Ingredient
+from minemydinner.models import DietaryRule, Diner, Ingredient, MealPlan
 
 router = APIRouter(prefix="/api")
 
@@ -132,10 +133,15 @@ def rename_diner(diner_id: int, data: DinerIn, session: SessionDep) -> DinerOut:
 
 @router.delete("/diners/{diner_id}", status_code=204)
 def delete_diner(diner_id: int, session: SessionDep) -> Response:
-    """Deleting a friend deletes their rules too. The user's own record stays."""
+    """Deleting a friend deletes their rules too, and removes them from the saved plans
+    (spec 6.9) in the same transaction. The user's own record stays."""
     diner = _diner(session, diner_id)
     if diner.is_self:
         raise ApiError(409, "self_diner")
+    for plan in session.scalars(select(MealPlan)):
+        constraints, edits = strip_diner(plan.constraints, plan.edits, diner_id)
+        if constraints != plan.constraints or edits != plan.edits:
+            plan.constraints, plan.edits = constraints, edits
     session.delete(diner)
     session.commit()
     return Response(status_code=204)

@@ -78,6 +78,11 @@ def list_notes(store: BaseStore, recipe_id: int) -> list[Note]:
     return sorted(notes, key=lambda note: note.created_at, reverse=True)
 
 
+def get_note(store: BaseStore, recipe_id: int, key: str) -> Note | None:
+    item = store.get(_notes_namespace(recipe_id), key)
+    return _note(recipe_id, key, item.value) if item is not None else None
+
+
 def add_note(
     store: BaseStore,
     recipe_id: int,
@@ -148,12 +153,15 @@ def add_taste_preference(store: BaseStore, text: str, write_id: int | None) -> T
     return _preference(key, value)
 
 
-def restate_taste_preference(store: BaseStore, key: str) -> TastePreference | None:
-    """The user said it again: record when it was last confirmed."""
+def restate_taste_preference(
+    store: BaseStore, key: str, confirmed_at: str | None = None
+) -> TastePreference | None:
+    """The user said it again (or kept it): record when it was last confirmed, now unless
+    `confirmed_at` (an ISO time) is given, as an undo does to restore the earlier time."""
     item = store.get(PREFERENCES, key)
     if item is None:
         return None
-    value = {**item.value, "confirmed_at": _now()}
+    value = {**item.value, "confirmed_at": confirmed_at or _now()}
     store.put(PREFERENCES, key, value)
     return _preference(key, value)
 
