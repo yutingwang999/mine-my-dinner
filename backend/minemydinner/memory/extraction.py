@@ -20,7 +20,7 @@ from minemydinner.models import DietaryRule, Diner, MealPlan, MealPlanItem, Reci
 from minemydinner.planning.fingerprint import schema_version
 
 # A version any record has used is never edited; a change makes the next version.
-MEMORY_PROMPT_VERSION = "memory_v1"
+MEMORY_PROMPT_VERSION = "memory_v2"
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 
 # The recent dishes are those of the last RECENT_PLANS saved plans within RECENT_DAYS days.
@@ -124,6 +124,14 @@ MemoryItem = RatingItem | NoteItem | PreferenceItem | RuleItem
 class MemoryExtraction(BaseModel):
     items: list[MemoryItem] = Field(
         description="What the message tells about the user's own lasting taste; usually empty."
+    )
+    only_memory: bool = Field(
+        default=False,
+        description=(
+            "true when the message only states things to remember and asks nothing of the "
+            "current meal or a new one; false when it also asks for a change or a meal, and "
+            "false when items is empty."
+        ),
     )
 
 

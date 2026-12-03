@@ -150,7 +150,8 @@ def test_monthly_cap_leaves_turn_unchanged(client, tmp_path, session, recipe, mo
 
     events = sse(post_message(client, tid, "hello", "en"))
 
-    assert names(events) == ["message", "done"]
+    assert names(events) == ["progress", "message", "done"]
+    assert of(events, "progress") == [{"step": "reply"}]
     assert of(events, "message")[0]["text"] == OTHER_REPLY_EN
     assert rows(session, tid) == []
 
@@ -306,6 +307,19 @@ def test_a_job_has_one_deadline_for_every_wait():
         began = time.monotonic()
         assert turns.pop("t", 20) is None
         assert time.monotonic() - began < 0.1
+    finally:
+        release.set()
+
+
+def test_a_late_job_logs_its_timeout_once(caplog):
+    release = threading.Event()
+    turns = MemoryTurns()
+    try:
+        turns.start("t", lambda: release.wait(5) and None)
+        for _ in range(3):
+            assert turns.wait("t", 0.01) is None
+        late = [r for r in caplog.records if "did not finish" in r.getMessage()]
+        assert len(late) == 1
     finally:
         release.set()
 

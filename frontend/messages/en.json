@@ -645,7 +645,8 @@
       "search": "Searching your recipes…",
       "check": "Checking the plan against the rules…",
       "retry": "Adjusting the plan…",
-      "present": "Writing up the plan…"
+      "present": "Writing up the plan…",
+      "reply": "Replying…"
     },
     "requestStyle": {
       "title": "When you leave details out, such as how many people or whether to shop, how should I handle it?",

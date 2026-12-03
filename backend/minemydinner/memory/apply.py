@@ -7,7 +7,7 @@ the Store.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from langgraph.store.base import BaseStore
@@ -93,6 +93,11 @@ class MemoryTurn:
     write_id: int
     user_index: int
     decisions: list[dict[str, Any]]
+    # The extraction's `only_memory` (spec 6.3, added 2026-12-03); the graph's gate reads it.
+    only_memory: bool = False
+    # Plan card dishes the memory touches, `{recipe_id, title, reason}`; filled by the memory
+    # job after the writes, only on a memory-only turn.
+    conflicts: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ---- which dish ----
@@ -455,7 +460,12 @@ def apply_extraction(
     except Exception:
         session.rollback()
         raise
-    return MemoryTurn(write_id=row.id, user_index=user_index, decisions=decisions)
+    return MemoryTurn(
+        write_id=row.id,
+        user_index=user_index,
+        decisions=decisions,
+        only_memory=result.parsed.only_memory,
+    )
 
 
 def client_memory(write: MemoryWrite) -> dict[str, Any]:

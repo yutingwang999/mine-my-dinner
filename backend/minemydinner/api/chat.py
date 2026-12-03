@@ -408,9 +408,14 @@ def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
     # closes the planning record, and nothing is yielded afterwards.
     settled = False
     try:
-        for namespace, _mode, data in runtime.graph.stream(
-            graph_input, config, stream_mode=["updates"], subgraphs=True
+        for namespace, mode, data in runtime.graph.stream(
+            graph_input, config, stream_mode=["updates", "custom"], subgraphs=True
         ):
+            if mode == "custom":
+                # A step a node reports while it runs (the `other` node's reply).
+                if isinstance(data, dict) and isinstance(data.get("progress"), str):
+                    yield event("progress", {"step": data["progress"]})
+                continue
             for node, update in data.items():
                 yield from _events_for_update(namespace, node, update)
         pending = _pending(runtime.graph.get_state(config))

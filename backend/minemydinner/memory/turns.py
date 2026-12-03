@@ -7,6 +7,7 @@ item. The job never decides the turn: a failed or slow job is the same as no mem
 """
 
 import contextvars
+import dataclasses
 import logging
 import threading
 import time
@@ -21,6 +22,7 @@ from sqlalchemy import select
 from minemydinner.agent.labels import LabelTable, labels_scope, load_label_context
 from minemydinner.llm.client import LLMClient
 from minemydinner.memory.apply import MemoryTurn, apply_extraction
+from minemydinner.memory.conflict import plan_conflicts
 from minemydinner.memory.extraction import extract_memory, load_memory_context
 from minemydinner.memory.matching import make_matcher
 from minemydinner.models import Diner
@@ -31,16 +33,28 @@ logger = logging.getLogger(__name__)
 MEMORY_WAIT_SECONDS = 20
 # The fixed reply to a message that is only feedback and was remembered (spec 6.5).
 MEMORY_REPLY = {"zh": "好的，记下了。", "en": "Got it."}
+# The fixed reply when every decision of a feedback-only message found no such dish: nothing
+# was written and nothing waits for the user.
+NOT_FOUND_REPLY = {
+    "zh": "这道菜不在菜谱库里，所以没有记下。",
+    "en": "That dish isn't in your library, so I didn't note it.",
+}
 # The LLMClient task of the extraction on chat messages.
 MEMORY_TASK = "memory"
 # The LLMClient task of the dish matching that follows it (spec 6.4).
 MATCH_TASK = "memory_match"
+# The LLMClient task of the plan conflict check on a memory-only turn.
+CONFLICT_TASK = "memory_conflict"
 
 Job = Callable[[], MemoryTurn | None]
 
 
 def memory_reply(locale: str) -> str:
     return MEMORY_REPLY["zh"] if locale == "zh" else MEMORY_REPLY["en"]
+
+
+def not_found_reply(locale: str) -> str:
+    return NOT_FOUND_REPLY["zh"] if locale == "zh" else NOT_FOUND_REPLY["en"]
 
 
 class InlineExecutor(Executor):
@@ -73,7 +87,8 @@ class MemoryTurns:
             max_workers=2, thread_name_prefix="memory"
         )
         self._deadline_seconds = deadline_seconds
-        self._jobs: dict[str, tuple[Future, float]] = {}
+        # thread id -> (future, deadline, whether its failure was logged)
+        self._jobs: dict[str, tuple[Future, float, list[bool]]] = {}
         self._lock = threading.Lock()
 
     def start(self, thread_id: str, job: Job) -> None:
@@ -82,7 +97,7 @@ class MemoryTurns:
         context = contextvars.copy_context()
         future = self._executor.submit(context.run, job)
         with self._lock:
-            self._jobs[thread_id] = (future, deadline)
+            self._jobs[thread_id] = (future, deadline, [False])
 
     def wait(self, thread_id: str, timeout: float) -> MemoryTurn | None:
         """The job's turn; None when there is no job, or it failed or did not finish within
@@ -91,14 +106,19 @@ class MemoryTurns:
             entry = self._jobs.get(thread_id)
         if entry is None:
             return None
-        future, deadline = entry
+        future, deadline, logged = entry
         remaining = max(0.0, min(timeout, deadline - time.monotonic()))
         try:
             return future.result(timeout=remaining)
         except FutureTimeout:
-            logger.warning("Memory extraction did not finish in time")
+            # The gate, the `other` node and the stream may all wait: log once per job.
+            if not logged[0]:
+                logged[0] = True
+                logger.warning("Memory extraction did not finish in time")
         except Exception:
-            logger.exception("Memory extraction failed")
+            if not logged[0]:
+                logged[0] = True
+                logger.exception("Memory extraction failed")
         return None
 
     def pop(self, thread_id: str, timeout: float = MEMORY_WAIT_SECONDS) -> MemoryTurn | None:
@@ -137,10 +157,18 @@ def memory_job(
                 with labels_scope(labels):
                     context = load_memory_context(session, store, values, locale)
                     result = extract_memory(client, MEMORY_TASK, text, context)
-                return apply_extraction(
+                turn = apply_extraction(
                     session, store, thread_id, user_index, text, locale, result, context,
                     matcher=make_matcher(client, MATCH_TASK),
                 )
+            if turn is not None and turn.only_memory and context.conversation_dishes:
+                # Only a memory-only turn can end without planning, and only a plan card has
+                # something to ask about (spec 6.3).
+                conflicts = plan_conflicts(
+                    client, CONFLICT_TASK, turn.decisions, context.conversation_dishes
+                )
+                turn = dataclasses.replace(turn, conflicts=conflicts)
+            return turn
         except Exception:
             logger.exception("Memory extraction failed")
             return None

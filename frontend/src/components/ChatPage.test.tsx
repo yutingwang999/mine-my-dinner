@@ -106,6 +106,28 @@ describe("ChatPage", () => {
     await waitFor(() => expect(screen.queryByText("Searching your recipes…")).toBeNull());
   });
 
+  it("shows the replying line for the reply progress step", async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const encoder = new TextEncoder();
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              controller = c;
+              c.enqueue(encoder.encode(frame("progress", { step: "reply" })));
+            },
+          }),
+        ),
+    });
+    await send("hi");
+    expect(await screen.findByText(en.chat.progress.reply)).toBeInTheDocument();
+    expect(en.chat.progress.reply).toBe("Replying…");
+    controller.enqueue(encoder.encode(frame("message", { role: "assistant", text: "Got it." }) + DONE));
+    controller.close();
+    expect(await screen.findByText("Got it.")).toBeInTheDocument();
+  });
+
   it("asks the request-style question and resumes with the choice", async () => {
     setup({
       "POST /api/chat/threads/t1/messages": () =>

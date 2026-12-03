@@ -55,6 +55,7 @@ def write_config(
         "memory": {"primary": "openai", "requires": ["strict_json"]},
         "memory_eval": {"primary": "openai", "requires": ["strict_json"]},
         "memory_match": {"primary": "openai", "requires": ["strict_json"]},
+        "memory_conflict": {"primary": "openai", "requires": ["strict_json"]},
     }
     for settings in tasks.values():
         settings["timeout_seconds"] = 30

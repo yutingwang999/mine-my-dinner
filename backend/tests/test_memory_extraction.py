@@ -110,7 +110,7 @@ def test_extract_sends_context_and_message(tmp_path, session, seeded, memory_sto
 
 
 def test_prompt_version_and_schema_version():
-    assert MEMORY_PROMPT_VERSION == "memory_v1"
+    assert MEMORY_PROMPT_VERSION == "memory_v2"
     assert len(MEMORY_SCHEMA_VERSION) == 12
     assert '"items": []' in load_memory_prompt()
 
@@ -192,5 +192,6 @@ def test_extract_sends_the_earlier_block_and_the_card_order(tmp_path, session, s
     assert human.endswith("Message: 第一个菜很咸")
 
 
-def test_the_schema_version_is_unchanged():
-    assert MEMORY_SCHEMA_VERSION == "5701c56143ec"
+def test_the_schema_version_with_only_memory():
+    # Changed from 5701c56143ec when `only_memory` joined the schema (Task 6b).
+    assert MEMORY_SCHEMA_VERSION == "91aefd0f71dc"

@@ -1,6 +1,7 @@
 import dataclasses
 import inspect
 import json
+import logging
 import uuid
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict, dataclass, field
@@ -10,6 +11,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.config import get_stream_writer
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
@@ -189,7 +191,13 @@ from minemydinner.agent.request import (
 )
 from minemydinner.agent.state import ChatState
 from minemydinner.llm.client import map_strings
-from minemydinner.memory.turns import MEMORY_WAIT_SECONDS, MemoryTurns, memory_reply
+from minemydinner.memory.conflict import conflict_question, gated_decisions, with_replacements
+from minemydinner.memory.turns import (
+    MEMORY_WAIT_SECONDS,
+    MemoryTurns,
+    memory_reply,
+    not_found_reply,
+)
 from minemydinner.models import Diner, Recipe
 from minemydinner.planning.composition import composition_gap, count_categories, side_ranges
 from minemydinner.planning.context import MEAL_KEY, diner_codes, load_planning_context
@@ -261,6 +269,8 @@ EMPTY_PLAN_NOTE_EN = (
     "I could not put any dishes together for this request, so no plan is shown. "
     "Send the request again to try once more."
 )
+
+logger = logging.getLogger(__name__)
 
 
 # What a message asks for, as the route prompt (route_v6) answers it (plan 3b-1 spec 5.1). The
@@ -352,6 +362,15 @@ class GraphDeps:
 
 def load_route_prompt() -> str:
     return load_prompt("route")
+
+
+def _report_progress(step: str) -> None:
+    """A progress step the stream shows now, while the node still runs (the nodes' own steps
+    are reported when they finish). Nothing happens outside a streamed run."""
+    try:
+        get_stream_writer()({"progress": step})
+    except RuntimeError:
+        pass
 
 
 def other_reply(locale: str) -> str:
@@ -812,7 +831,20 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             picker_agent = build_picker(deps)
         return picker_agent
 
-    def route_intent(state: ChatState) -> dict:
+    def memory_gate(intent: str, config: RunnableConfig) -> str:
+        """T1.6 spec 6.3 (added 2026-12-03): a typed message whose memory extraction says it
+        only states memory (a dish judgement, a note, a lasting taste) asks nothing of the
+        meal, so a turn decided to build or change a plan goes to `other` instead. The wait
+        is the rest of the job's one deadline; a failed or late job leaves the decided
+        intent. A rule or an allergy changes this meal, so it keeps the decided path."""
+        if intent not in ("plan", "revise") or deps.memory_turns is None:
+            return intent
+        turn = deps.memory_turns.wait(config["configurable"]["thread_id"], MEMORY_WAIT_SECONDS)
+        if turn is not None and turn.only_memory and gated_decisions(turn.decisions):
+            return "other"
+        return intent
+
+    def route_intent(state: ChatState, config: RunnableConfig) -> dict:
         fresh = _fresh_turn(state)
         if _reuses_parse(state):
             # "Plan again": the previous parsed request stands as this turn's parse, with
@@ -862,6 +894,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             # The choice card was removed (plan 3b-2 spec 5.1, Task 8). A follow-up on a plan
             # with dishes is read, not routed, so here there is no dish to change: plan.
             intent = "plan"
+        intent = memory_gate(intent, config)
         # A "revise" after an early stop or a no-plan reply (no dishes) is parsed as a
         # follow-up: the plan line, the plan's conditions carried (`carry_unstated`), no
         # ask-first question; `after_parse` then plans from that parse.
@@ -876,7 +909,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             "model_calls": [_model_call_event(deps.client, "route", messages, result)],
         }
 
-    def read_follow_up(state: ChatState) -> dict:
+    def read_follow_up(state: ChatState, config: RunnableConfig) -> dict:
         """Plan 3b-2 spec 5.1, 5.3: a follow-up on a plan with dishes is read once, with no
         route call. The reader sees the plan's lines with their marks, the diners' rules as
         anonymous labels (Diner 1 is the user), the meal's current conditions (this meal's
@@ -963,12 +996,14 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             result = deps.client.invoke_structured(deps.task, messages, FollowUpReading)
             reading = result.parsed
             events.append(_model_call_event(deps.client, "read_follow_up", messages, result))
-        # A new meal is not the saved one (plan 3c spec 6.1).
-        cleared = {"saved_plan_id": None} if reading.kind == "new_meal" else {}
+        intent = memory_gate(READING_INTENTS[reading.kind], config)
+        # A new meal is not the saved one (plan 3c spec 6.1); a turn the gate sent to `other`
+        # plans nothing.
+        cleared = {"saved_plan_id": None} if reading.kind == "new_meal" and intent == "plan" else {}
         return {
             **_fresh_turn(state),
             **cleared,
-            "intent": READING_INTENTS[reading.kind],
+            "intent": intent,
             "reading": reading.model_dump(),
             "model_calls": events,
         }
@@ -979,11 +1014,50 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         saves the newest card (plan 3b-3a spec 5.4); "other" gets the fixed reply with the
         plan left as it is."""
         kind = (state.get("reading") or {}).get("kind")
-        if kind == "change":
-            return "build_change"
         if kind == "accept":
             return "save_by_words"
-        return "other" if state["intent"] == "other" else "parse_request"
+        if state["intent"] == "other":
+            # Also a change the memory gate turned into no planning at all.
+            return "other"
+        return "build_change" if kind == "change" else "parse_request"
+
+    def replaceable(state: ChatState, conflicts: list[dict]) -> list[dict]:
+        """The conflicts the change path could act on: a dish with no replacement under the
+        meal's current conditions is not offered for a swap. A failed check asks as before."""
+        if not conflicts or not state.get("spec") or not state.get("current_plan"):
+            return conflicts
+        try:
+            with deps.session_factory() as session:
+                plan, _ = live_plan(session, state["current_plan"])
+                # A general taste change does not offer to swap a dish the user put on the
+                # card by hand (and after "yes" the change path's lock protection may or may
+                # not let it go, depending on how the reader quotes the answer). A note or a
+                # low rating judges that dish directly, so it is asked, locked or not.
+                held = locked_ids(plan) - open_conflict_ids(plan)
+                conflicts = [
+                    c for c in conflicts
+                    if not (c["reason"] == "preference" and c["recipe_id"] in held)
+                ]
+                if not conflicts:
+                    return conflicts
+                constraints = with_meal_avoid(
+                    session,
+                    state["constraints"],
+                    list(plan["meal_avoid"]),
+                    plan.get("meal_avoid_categories"),
+                )
+                ctx = load_planning_context(
+                    session,
+                    meal_constraints(
+                        {"constraints": constraints, "saved_plan_id": state.get("saved_plan_id")}
+                    ),
+                )
+                return with_replacements(
+                    session, ctx, state["spec"], [r["id"] for r in plan["recipes"]], conflicts
+                )
+        except Exception:
+            logger.exception("Replacement check for the memory question failed")
+            return conflicts
 
     def other(state: ChatState, config: RunnableConfig) -> dict:
         """The fixed reply. A message that is only feedback, whose memory extraction wrote or
@@ -992,9 +1066,20 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         locale = state.get("locale", "en")
         turn = None
         if deps.memory_turns is not None:
+            _report_progress("reply")
             thread_id = config["configurable"]["thread_id"]
             turn = deps.memory_turns.wait(thread_id, MEMORY_WAIT_SECONDS)
-        text = memory_reply(locale) if turn is not None and turn.decisions else other_reply(locale)
+        if turn is not None and turn.decisions:
+            # A memory-only turn that touches the plan card asks whether to adjust it; a
+            # "yes" then goes through the reader as a normal follow-up.
+            if all(d.get("state") == "not_found" for d in turn.decisions):
+                # Nothing was written and nothing waits for a choice.
+                text = not_found_reply(locale)
+            else:
+                conflicts = replaceable(state, turn.conflicts)
+                text = conflict_question(conflicts, locale) or memory_reply(locale)
+        else:
+            text = other_reply(locale)
         # The turn ends without planning, so its route or reader call is not recorded anywhere.
         return {"messages": [AIMessage(text)], "model_calls": []}
 
