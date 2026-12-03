@@ -43,7 +43,7 @@ function PersonalAliasToggle({ open, onToggle }: { open: boolean; onToggle: () =
   const t = useTranslations("dictionary");
   return (
     <span className="dish-toggles">
-      <button type="button" aria-expanded={open} onClick={onToggle}>
+      <button type="button" className="btn-small" aria-expanded={open} onClick={onToggle}>
         {t("personalAliases")}
         <span aria-hidden="true"> {open ? "▴" : "▾"}</span>
       </button>

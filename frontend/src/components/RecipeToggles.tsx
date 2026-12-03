@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 
+import { Notice } from "@/components/Notice";
 import { RecipeDetail } from "@/components/RecipeDetail";
 import { SourcePanel } from "@/components/SourcePanel";
 import { api, type SavedRecipe } from "@/lib/api";
@@ -54,10 +55,20 @@ export function RecipeToggles({ recipeId, recipe: given, title, missing = [], ch
       <div className="dish-head">
         {title}
         <span className="dish-toggles">
-          <button type="button" aria-expanded={panel === "recipe"} onClick={() => toggle("recipe")}>
+          <button
+            type="button"
+            className="btn-small"
+            aria-expanded={panel === "recipe"}
+            onClick={() => toggle("recipe")}
+          >
             {t("howToCook")} <span aria-hidden="true">{panel === "recipe" ? "▴" : "▾"}</span>
           </button>
-          <button type="button" aria-expanded={panel === "source"} onClick={() => toggle("source")}>
+          <button
+            type="button"
+            className="btn-small"
+            aria-expanded={panel === "source"}
+            onClick={() => toggle("source")}
+          >
             {t("originalText")} <span aria-hidden="true">{panel === "source" ? "▴" : "▾"}</span>
           </button>
           {actions}
@@ -66,12 +77,12 @@ export function RecipeToggles({ recipeId, recipe: given, title, missing = [], ch
       {children}
       {panel !== null && loading && <p className="hint">{t("loading")}</p>}
       {panel !== null && failed && (
-        <p role="alert" className="notice notice-warning">
+        <Notice kind="error" inline>
           {t("failed")}{" "}
-          <button type="button" onClick={() => void load()}>
+          <button type="button" className="btn-small btn-text" onClick={() => void load()}>
             {t("retry")}
           </button>
-        </p>
+        </Notice>
       )}
       {panel !== null && recipe !== null && (
         <div className="dish-panel">
