@@ -1,7 +1,8 @@
 """From extracted memory items to decisions (spec 6.3-6.5): which dish, what is written, what
 is only offered, and the `memory_writes` row that records it all for undo.
 
-No model call here. Ratings and rules are written to the database, notes and preferences to
+The only model call is the given matcher's, for a dish name that matches no single title
+(spec 6.4). Ratings and rules are written to the database, notes and preferences to
 the Store.
 """
 
@@ -31,6 +32,14 @@ from minemydinner.memory.extraction import (
     RecentDish,
     RuleItem,
 )
+from minemydinner.memory.matching import (
+    MATCH_PROMPT_VERSION,
+    MATCH_TOP_K,
+    Matcher,
+    dictionary_aliases,
+    rank_dishes,
+    similar_recipes,
+)
 from minemydinner.memory.store import (
     add_note,
     add_taste_preference,
@@ -56,13 +65,27 @@ RULE_TYPES = {"restriction": "dietary restriction", "dislike": "dislike"}
 # Rule strength: a rule is covered by an equal-target rule of the same or a stronger type.
 STRENGTH = {"dislike": 0, "dietary restriction": 1, "allergy": 2}
 
-Library = Callable[[str], list[RecentDish]]
+
+class TitleMatches(BaseModel):
+    """What the library holds for a dish name: the one recipe it names (a single exact title,
+    else a single containing title), or else the candidates for the matching model (ranked,
+    at most MATCH_TOP_K)."""
+
+    single: RecentDish | None
+    candidates: list[RecentDish]
+
+
+Library = Callable[[str], TitleMatches]
 
 
 class DishResolution(BaseModel):
     kind: Literal["one", "choose", "none"]
     recipe: RecentDish | None = None
     candidates: list[RecentDish] = []
+    # The user's name for the dish, when the matching model chose the recipe for it.
+    matched_from: str | None = None
+    # The model that matched it.
+    match_model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -76,17 +99,33 @@ class MemoryTurn:
 
 
 def library_titles(session: Session) -> Library:
-    """Library recipes by title: the exact titles (case folded), else those containing it."""
+    """Library recipes by title (spec 6.4): the exact titles (case folded), else those
+    containing the name; exactly one is the recipe. Several are the candidates, ranked by the
+    matching score; none makes the similar titles the candidates."""
+    aliases: dict[str, str] | None = None
 
-    def find(name: str) -> list[RecentDish]:
+    def find(name: str) -> TitleMatches:
+        nonlocal aliases
         name = name.strip()
         columns = select(Recipe.id, Recipe.title).order_by(Recipe.id)
         same = func.lower(Recipe.title) == func.lower(name)
-        exact = session.execute(columns.where(same)).all()
-        rows = exact or session.execute(columns.where(title_contains(name))).all()
-        return [RecentDish(recipe_id=row.id, title=row.title, saved_on=None) for row in rows]
+        exact = _dishes(session.execute(columns.where(same)).all())
+        matches = exact or _dishes(session.execute(columns.where(title_contains(name))).all())
+        if len(matches) == 1:
+            return TitleMatches(single=matches[0], candidates=[])
+        if aliases is None:
+            aliases = dictionary_aliases(session)
+        if matches:
+            ranked = [dish for _, dish in rank_dishes(name, matches, aliases)][:MATCH_TOP_K]
+        else:
+            ranked = similar_recipes(session, name, aliases)
+        return TitleMatches(single=None, candidates=ranked)
 
     return find
+
+
+def _dishes(rows) -> list[RecentDish]:
+    return [RecentDish(recipe_id=row.id, title=row.title, saved_on=None) for row in rows]
 
 
 def _pick(dishes: list[RecentDish]) -> DishResolution:
@@ -97,11 +136,41 @@ def _pick(dishes: list[RecentDish]) -> DishResolution:
     return DishResolution(kind="none")
 
 
+def _by_name(name: str, library: Library, matcher: Matcher | None) -> DishResolution:
+    """A single exact or containing title, else the matching model over the candidates (spec
+    6.4: only after the plain title match finds no single recipe); no candidates is
+    not found, without a model call. Without a matcher, or when the model is unsure, names
+    an id outside the candidates, or fails, the user chooses."""
+    found = library(name)
+    if found.single is not None:
+        return DishResolution(kind="one", recipe=found.single)
+    candidates = found.candidates
+    if not candidates:
+        return DishResolution(kind="none")
+    choose = DishResolution(kind="choose", candidates=candidates)
+    answer = matcher(name, candidates) if matcher is not None else None
+    if answer is None or not answer.parsed.sure:
+        return choose
+    if answer.parsed.recipe_id is None:
+        return DishResolution(kind="none")
+    chosen = next((dish for dish in candidates if dish.recipe_id == answer.parsed.recipe_id), None)
+    if chosen is None:
+        return choose
+    return DishResolution(
+        kind="one", recipe=chosen, matched_from=name, match_model=answer.model_name
+    )
+
+
 def resolve_dish(
-    dish: str, recipe_id: int | None, context: MemoryContext, library: Library
+    dish: str,
+    recipe_id: int | None,
+    context: MemoryContext,
+    library: Library,
+    matcher: Matcher | None = None,
 ) -> DishResolution:
-    """Spec 6.4: a listed recipe id, else the library by name, else (no usable name) the
-    conversation's card or the recent dishes."""
+    """Spec 6.4: a listed recipe id, else the library by name (with the matching model when
+    no single title is equal to or contains it), else (no usable name) the conversation's card or the recent
+    dishes."""
     listed: dict[int, RecentDish] = {}
     for item in (*context.recent, *context.conversation_dishes):
         listed.setdefault(item.recipe_id, item)
@@ -109,7 +178,7 @@ def resolve_dish(
         return DishResolution(kind="one", recipe=listed[recipe_id])
     name = dish.strip()
     if name and name.casefold() not in DEICTIC_DISHES:
-        return _pick(library(name))
+        return _by_name(name, library, matcher)
     return _pick(list(context.conversation_dishes or context.recent))
 
 
@@ -123,8 +192,9 @@ def _dish_decision(
     context: MemoryContext,
     library: Library,
     write_id: int,
+    matcher: Matcher | None,
 ) -> dict[str, Any]:
-    found = resolve_dish(item.dish, item.recipe_id, context, library)
+    found = resolve_dish(item.dish, item.recipe_id, context, library, matcher)
     if found.kind == "none":
         return {"kind": item.type, "state": "not_found", "dish": item.dish.strip()}
     if found.kind == "choose":
@@ -139,8 +209,13 @@ def _dish_decision(
     recipe = found.recipe
     assert recipe is not None
     if isinstance(item, RatingItem):
-        return apply_rating(session, recipe, item.score)
-    return apply_note(store, recipe, item.text, write_id)
+        decision = apply_rating(session, recipe, item.score)
+    else:
+        decision = apply_note(store, recipe, item.text, write_id)
+    if found.matched_from is not None:
+        decision["said"] = found.matched_from
+        decision["match"] = {"prompt_version": MATCH_PROMPT_VERSION, "model": found.match_model}
+    return decision
 
 
 def apply_rating(session: Session, recipe: RecentDish, score: int) -> dict[str, Any]:
@@ -332,13 +407,15 @@ def apply_extraction(
     locale: str,
     result: StructuredResult[MemoryExtraction],
     context: MemoryContext,
+    matcher: Matcher | None = None,
 ) -> MemoryTurn | None:
     """Apply one message's items, one decision per item in order, and record them in a
     `memory_writes` row. None, and no row, when there are no items. Commits the session.
 
     The row is flushed first only for its id (the Store values carry it); it is committed
     with the database writes at the end, so a failed write (database or Store) rolls the row
-    back and no row claims a write that did not happen."""
+    back and no row claims a write that did not happen. `matcher` picks the dish a name that
+    matches no single title means (spec 6.4); without one, such a dish is the user's choice."""
     items = result.parsed.items
     if not items:
         return None
@@ -360,7 +437,9 @@ def apply_extraction(
         decisions: list[dict[str, Any]] = []
         for item in items:
             if isinstance(item, RatingItem | NoteItem):
-                decisions.append(_dish_decision(session, store, item, context, library, row.id))
+                decisions.append(
+                    _dish_decision(session, store, item, context, library, row.id, matcher)
+                )
             elif isinstance(item, PreferenceItem):
                 decisions.append(_preference_decision(store, item, row.id))
             else:

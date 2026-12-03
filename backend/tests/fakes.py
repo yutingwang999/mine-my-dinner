@@ -54,6 +54,7 @@ def write_config(
         # openai: make_llm_client's fallback fake, which is its primary fake unless one is given.
         "memory": {"primary": "openai", "requires": ["strict_json"]},
         "memory_eval": {"primary": "openai", "requires": ["strict_json"]},
+        "memory_match": {"primary": "openai", "requires": ["strict_json"]},
     }
     for settings in tasks.values():
         settings["timeout_seconds"] = 30

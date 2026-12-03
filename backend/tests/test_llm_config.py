@@ -102,7 +102,7 @@ def test_repository_config_matches_design():
     assert provider_of(config, "planning", "fallback") == "openai"
     assert config.tasks["embeddings"].fallback is None
     assert config.models[config.tasks["embeddings"].primary].model == "gemini-embedding-001"
-    for task in ("memory", "memory_eval"):
+    for task in ("memory", "memory_eval", "memory_match"):
         assert config.models[config.tasks[task].primary].model == "gpt-6-luna"
         assert config.tasks[task].requires == ["strict_json"]
 
@@ -117,6 +117,7 @@ def test_repository_config_lists_every_task_and_only_planning_is_essential():
         "planning_eval",
         "memory",
         "memory_eval",
+        "memory_match",
         "embeddings",
         "smoke",
     }

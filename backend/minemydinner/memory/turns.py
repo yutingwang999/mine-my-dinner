@@ -22,6 +22,7 @@ from minemydinner.agent.labels import LabelTable, labels_scope, load_label_conte
 from minemydinner.llm.client import LLMClient
 from minemydinner.memory.apply import MemoryTurn, apply_extraction
 from minemydinner.memory.extraction import extract_memory, load_memory_context
+from minemydinner.memory.matching import make_matcher
 from minemydinner.models import Diner
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ MEMORY_WAIT_SECONDS = 20
 MEMORY_REPLY = {"zh": "好的，记下了。", "en": "Got it."}
 # The LLMClient task of the extraction on chat messages.
 MEMORY_TASK = "memory"
+# The LLMClient task of the dish matching that follows it (spec 6.4).
+MATCH_TASK = "memory_match"
 
 Job = Callable[[], MemoryTurn | None]
 
@@ -121,8 +124,9 @@ def memory_job(
     values: dict,
 ) -> Job:
     """The extraction of one typed message: its own session, the conversation's label scope
-    (as the graph's nodes set it), the context, the model call, then the writes. Every
-    failure is logged and is no memory."""
+    (as the graph's nodes set it), the context, the model call, then the writes, matching a
+    dish name to a recipe with the matching model when needed. Every failure is logged and is
+    no memory; a failed matching call only leaves the dish to the user's choice."""
 
     def run() -> MemoryTurn | None:
         try:
@@ -134,7 +138,8 @@ def memory_job(
                     context = load_memory_context(session, store, values, locale)
                     result = extract_memory(client, MEMORY_TASK, text, context)
                 return apply_extraction(
-                    session, store, thread_id, user_index, text, locale, result, context
+                    session, store, thread_id, user_index, text, locale, result, context,
+                    matcher=make_matcher(client, MATCH_TASK),
                 )
         except Exception:
             logger.exception("Memory extraction failed")
