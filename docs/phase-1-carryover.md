@@ -19,11 +19,11 @@ Every item starts with its status. The statuses were checked against the code an
 
 A new item gets a status when it is added. When an item is done, change its status, add a status line, and move it under its section's "Closed items".
 
-Counts per section (2026-12-03; every row recounted from the status tags):
+Counts per section (2026-12-04; every row recounted from the status tags):
 
 | Section | Open | Note | Watch | Closed |
 |---|---|---|---|---|
-| Work Phase 0 explicitly handed to Phase 1 tasks | 2 | 0 | 0 | 3 |
+| Work Phase 0 explicitly handed to Phase 1 tasks | 1 | 0 | 0 | 4 |
 | Model and API behavior found during Phase 0 | 1 | 3 | 0 | 0 |
 | Before making the repository public (T1.11 checklist additions) | 4 | 0 | 0 | 1 |
 | Evaluation gaps to fix before Phase 2 model comparisons | 3 | 2 | 0 | 0 |
@@ -32,31 +32,33 @@ Counts per section (2026-12-03; every row recounted from the status tags):
 | Deferred from Phase 1 plan 2a | 24 | 10 | 0 | 2 |
 | Deferred from the import and dictionary plan | 19 | 0 | 0 | 1 |
 | Minor findings from the final Phase 0 review, deferred | 3 | 0 | 0 | 4 |
-| Deferred from Phase 1 plan 2b | 14 | 0 | 0 | 3 |
+| Deferred from Phase 1 plan 2b | 14 | 0 | 0 | 4 |
 | Deferred from Phase 1 plan 3a | 4 | 0 | 0 | 4 |
 | Deferred from Phase 1 plan 3b-1 | 7 | 0 | 0 | 16 |
 | Deferred from Phase 1 plan 3b-1b | 11 | 0 | 0 | 15 |
 | Deferred from Phase 1 plan 3b-2 (one) | 13 | 1 | 0 | 13 |
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
 | Deferred from Phase 1 plan 3b-2 (two) | 5 | 3 | 3 | 11 |
-| Deferred from Phase 1 plan 3c | 14 | 5 | 0 | 11 |
+| Deferred from Phase 1 plan 3c | 13 | 5 | 0 | 12 |
 | Deferred from Phase 1 plan 3b-3a | 5 | 2 | 0 | 2 |
 | Deferred from Phase 1 plan 3b-3b | 8 | 2 | 3 | 3 |
 | Deferred from the backend test speed-up | 3 | 0 | 0 | 1 |
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
-| Deferred from Phase 1 T1.6 (memory, part one) | 6 | 0 | 0 | 0 |
-| **Total** | **204** | **36** | **7** | **116** |
+| Deferred from Phase 1 T1.6 (memory, part one) | 20 | 2 | 1 | 0 |
+| **Total** | **216** | **38** | **8** | **119** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
-- `Open` **T1.6:** when a recipe is deleted, also delete its notes in the LangGraph Store (which does not exist in Phase 0). When a friend is deleted, clean up saved plans per design 7.6.
-  - Status (2026-11-29): T1.6. Saved plans exist since plan 3c; until the cleanup, a saved plan's `constraints` keeps the deleted friend's `diner_id` (see "Deferred from Phase 1 plan 3c").
 - `Open` **T1.9:** add the delete-friend warning about conversations to the dialog built in Phase 0 Task 7. Also decide where the "Phase 0 page usability" work lands: the design has no task for it, T1.9 covers only the new chat and plan pages, and the open issues are listed in `phase-0-import-feedback.md`.
   - Status (2026-11-29): the delete-friend notice says saved menus are not affected and says nothing about conversations. Conversation deletion, the conversation history list and the saved-plans page also land in T1.9 (see "Deferred from Phase 1 plan 3c"). The page-usability question was settled by the chat page redesign and the import and dictionary plan.
 
 <details>
-<summary>Closed items (3)</summary>
+<summary>Closed items (4)</summary>
+
+- `Done` **T1.6:** when a recipe is deleted, also delete its notes in the LangGraph Store (which does not exist in Phase 0). When a friend is deleted, clean up saved plans per design 7.6.
+  - Status (2026-11-29): T1.6. Saved plans exist since plan 3c; until the cleanup, a saved plan's `constraints` keeps the deleted friend's `diner_id` (see "Deferred from Phase 1 plan 3c").
+  - Status (2026-12-04): done in T1.6 part one, Task 4 (`feat: memory API, recipe notes cleanup, friend cleanup in saved plans`). `DELETE /api/recipes/{id}` removes the recipe's notes from the Store after the database commit (`delete_recipe_notes`, `api/recipes.py`); a Store failure is only logged, and the notes are then left unreachable. `DELETE /api/diners/{id}` removes the friend's `diner_id`, their meal rules and the overrides of their rules from every saved plan in the same transaction (`strip_diner`, `agent/saving.py`; design 7.6). The Store itself exists since the same task (`memory/store.py`).
 
 - `Done` **T1.1:** vector search in `search_recipes`, and tool-calling invocation on `LLMClient`.
   - Status (2026-11-24): plan 2a: vector search in `search_recipes`; tool calling through the planner's `create_agent` loop.
@@ -384,7 +386,8 @@ Each item's title or first sentence ends with where it goes next, such as "(→ 
   - Status (2026-11-28, plan 3b-2 (two)): the follow-up half is done (see the closed item "Settled diners and later changes: follow-ups" under this section's Closed items). What stays open is below.
   - Meal-only rules on a settled set are shown nowhere (the plan card's diners line shows names only), and within the thread they can be removed only by a new card or a new thread (→ T1.9b). Status (2026-11-28): the follow-up card now shows the confirmed set's meal-only rules as already chosen (design 5.2); the plan card's diners line still shows names only.
   - A skipped card leaves no settled set; "plan again" then reuses the parse and plans without a card, the user alone with the rest unconfirmed (S8), as before the card existed (→ T1.6 or the first-turn diner work). Status (2026-11-28): follow-ups now keep the confirmed set on a skipped card (design 5.1), and a people follow-up on a thread with no set takes the plan's own facts; a skipped first-turn card still leaves no settled set (unchanged).
-- `Open` **From the plan 2b design (spec Section 8 and non-goals) (→ T1.6).** Category rules ("吃素": no meat or seafood categories; a new rule target, a migration, H2 and search support, the card and the people page; until then diet words are refused with a hint). Taste preferences remembered across conversations ("最近不吃辣"; T1.6 memory). The friend-deletion cleanup of saved plans (design 7.6).
+- `Open` **From the plan 2b design (spec Section 8 and non-goals) (→ category rules: their own step; taste preferences in planning: T1.6 part two).** Category rules ("吃素": no meat or seafood categories; a new rule target, a migration, H2 and search support, the card and the people page; until then diet words are refused with a hint). Taste preferences used in planning ("最近不吃辣"): the planning models do not see them yet (T1.6 part two, spec 6.10).
+  - Status (2026-12-04): split. The friend-deletion cleanup of saved plans is closed (see this section's Closed items). Remembering taste preferences across conversations is built in T1.6 part one (kept in the Store, shown and edited on the people page); what stays open is giving them to planning.
 - `Open` **Left-out dishes (Task 6 review) (→ code health, any step).** No test covers an unknown-allergen dish of a requested type that the shortlist and searches never reached (it is not listed on a successful plan, by design). `present_plan` opens one more session to build the diners line.
 - `Open` **People API (Task 7 review) (→ code health, any step).** `list_diners`, create, and rename load every dictionary term and recipe title once per request to compute `nickname_warning` (fine at personal scale; cache if the dictionary grows). A one-letter Latin nickname ("a") always warns, since it appears inside many terms. `imports/web.py` keeps its own `_is_cjk` next to the public `agent.labels.is_cjk`.
 - `Open` **Diner card UI (Task 8 review) (→ T1.9b; the diet-word copy → code health, any step; the Next.js advisory → T1.11).** Guest rows have no select checkbox (Remove covers it; the mock shows one). A failed confirm keeps the card's edits but closes any open rule editor. The frontend keeps its own copy of the diet words (`DinerCard.tsx`, commented to change together with `constants.DIET_WORDS`), matching by substring like the rule API, while `RuleChoice` matches exactly. Next.js printed a security-advisory warning during `npm run build` (2026-11-17) suggesting `next upgrade`; packages are upgraded only by the user.
@@ -429,7 +432,10 @@ Each item's title or first sentence ends with where it goes next, such as "(→ 
   - Status (2026-11-24): see also "Prompt length" (plan 3b-1b section).
 
 <details>
-<summary>Closed items (3)</summary>
+<summary>Closed items (4)</summary>
+
+- `Done` **From the plan 2b design (spec Section 8 and non-goals): the friend-deletion cleanup of saved plans (design 7.6) (→ T1.6).**
+  - Status (2026-12-04): done in T1.6 part one, Task 4 (`feat: memory API, recipe notes cleanup, friend cleanup in saved plans`): see "Work Phase 0 explicitly handed to Phase 1 tasks" under its Closed items for what the delete does.
 
 - `Done` **Diner card total (final fix round 4 re-review) (→ T1.9b).** While a number is being typed in the card's total box, Confirm's disabled state still follows the last applied total, not the typed one (the typed total is applied on Confirm). A typed negative number is ignored rather than clamped. When someone is unticked, an auto-raised total keeps its value, so that person becomes an unmatched row the user lowers by hand (ruling at final fix round 4, consistent with the editable total; an unnoticed "unsure" adds only an S8 warning). The total is capped at the people on the card plus 50, so a larger party cannot be entered.
   - Status (2026-12-03): done in T1.9b (Confirm's enabled state follows the number being typed, and a typed negative number becomes 0, `typedTotal` in `DinerCard.tsx`; `fix: saved line, list status, stale confirm, amounts, plurals, diner total`). The unticked-person total and the cap of the people on the card plus 50 stay as ruled.
@@ -791,7 +797,6 @@ Findings judged safe to defer during plan 3b-2 (two)'s task reviews, development
 
 Findings judged safe to defer during plan 3c's task reviews (saving plans and the shopping list), and the user's decisions of 2026-11-29 that move work to later steps. Each ends with where it goes next. The browser check on the test database is reported in the plan's ledger, not here.
 
-- `Open` **T1.6: friend deletion leaves the deleted friend's `diner_id` in saved `constraints` (→ T1.6, with the friend-deletion cleanup).** A saved plan's `constraints` holds `diner_id` values and no names, so nothing leaks, but the id outlives the person until the cleanup of design 7.6 removes it from `meal_plans.constraints` and `meal_plans.edits`.
 - `Open` **A total line for a missing ingredient (user, 2026-11-29: not now) (→ later, if wanted).** A missing ingredient's line lists each dish's stated amount and no total, because a total across dishes would need the amounts to be comparable (grams with grams); the user chose to leave it out for now. Revisit when the list is used for real shopping.
 - `Open` **Stream lock release on client disconnect relies on generator garbage collection (Task 1 review) (→ code health, any step).** A run's stream releases the thread's lock in its generator's `finally`; when the client disconnects, the release waits for the generator to be collected, the same path the planning record already depends on. Worth a test or an explicit close.
 - `Open` **`editRefused` drops a pending diner draft without a `runCount` guard (Task 1 review) (→ code health, any step).** The refusal handler clears the pending diner draft without checking that no run started since (found in review, not yet reproduced).
@@ -814,7 +819,10 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 - `Note` **One list row per plan: a re-save replaces a confirmed list with a draft at once (final review; deviation from spec 6.2).** Spec 6.2 said the confirmed list is replaced when the new one is confirmed; the code keeps one `shopping_lists` row per plan, so saving the plan again rebuilds that row as an unconfirmed draft (with the user's work carried over) at once. Consequence for T1.9: "deletion keeps confirmed lists" must decide what to do with a list that was confirmed and then edited or re-saved (it is unconfirmed now, but was confirmed once).
 
 <details>
-<summary>Closed items (11)</summary>
+<summary>Closed items (12)</summary>
+
+- `Done` **T1.6: friend deletion leaves the deleted friend's `diner_id` in saved `constraints` (→ T1.6, with the friend-deletion cleanup).** A saved plan's `constraints` holds `diner_id` values and no names, so nothing leaks, but the id outlives the person until the cleanup of design 7.6 removes it from `meal_plans.constraints` and `meal_plans.edits`.
+  - Status (2026-12-04): done in T1.6 part one, Task 4 (`feat: memory API, recipe notes cleanup, friend cleanup in saved plans`). `strip_diner` (`agent/saving.py`), called by `DELETE /api/diners/{id}` for every `meal_plans` row in the delete's transaction, removes the id from `constraints.diner_ids` and the friend's rules from `constraints.guest_rules`, and drops the overrides of their rules from `edits` (each entry keeps its action, dish and time). The saved constraints hold only `headcount`, `diner_ids`, `guest_rules`, `unconfirmed_diners` and `meal_avoid` (`saved_constraints`), so no other field carries the id; the headcount stays.
 
 - `Done` **An older card with `saved.current` false shows the text of the earlier version (Task 6 review) (→ T1.9b).** The card shows the earlier text of the saved plan, not the version now saved; found in review and not yet judged.
   - Status (2026-12-03): done in T1.9b. Reproduced (Task 7): a saved card edited without saving again, then a newer card, left the old card showing the edited dishes with the saved list under it, so the saved dishes were visible nowhere. Fixed as the user chose: on a card whose saved mark is not current, the line names the saved dishes from the plan's list ("已保存的是修改前的版本：…", "Saved: the version before your changes (…)"), and keeps the old line when no list is loaded (`fix: name the saved dishes on an edited saved card`).
@@ -1112,3 +1120,38 @@ Findings deferred during the task reviews and browser checks of memory part one 
   - A reaction to a plan card ("this is too X") gave, besides the right preference, a rating and a note with an empty dish, so the app asks which card dish was meant (twice: once for the rating, once for the note), although only one card dish fits the reaction. The user accepts the question; naming the dish that fits would be better. The conflict call named that dish correctly in the same turn. Case `ho_pref_conflict_greasy_card_zh`.
 
   If taken up: new development cases for both (new sentences, never the held-out ones), then `memory_v3`, then a round against the thresholds in the history doc.
+
+- `Open` **An allergy-excluded dish is answered as "the library has none" (user 2026-12-04; pre-existing, not T1.6) (→ the reply text pass, "A pass over the assistant's reply text").** The user asked "来一道葱姜炒河蟹" with crustacean and shellfish rules on their profile. The dish exists in the library, but the rules exclude it, and the reply said the library has none of it. The reply names the library as the cause although the user's own rules are the cause. The exact sentence was not traced to one place; the planning reasons in `agent/card_text.py` and `agent/change_text.py` hold several "the library has none" sentences.
+
+- `Open` **`memory_v2` repeats an example and one example list leaves out `only_memory` (user 2026-12-04) (→ the next memory prompt version, with "Memory prompt: what round 1 showed").** The "第一个菜很咸" example (红烧肉 and 清炒白菜 on the card) appears twice: in the dish examples without `only_memory`, and again under "Examples of `only_memory`" with it. The first example list shows no `only_memory` key, while the text below it says the key is false whenever `items` is empty. `memory_v2` is frozen (records used it); the fix is a new version, tuned on the development set only, with a memory evaluation round.
+
+- `Open` **The replacement check of the memory question is looser than the real swap (Task 6b review, 2026-12-04) (→ code health, any step; the change path's shortlist).** `replaceable` (`agent/graph.py`) builds the meal's conditions from `state["constraints"]` directly (`with_meal_avoid`, `load_planning_context`) and calls `with_replacements` (`memory/conflict.py`), which searches with `search_recipes` for a recipe of the dish's type that is not on the plan, under the diners' rules, the meal's avoidances, the time limit and (in fridge-only mode) makeable recipes. It passes neither `all_use` nor `must_use`; the planner's shortlist applies `all_use` (`spec.all_use`, `agent/graph.py`), so a dish can count as replaceable here while the real swap finds nothing. Whether the shortlist treats `must_use` as a filter was not checked. A failure of the check is logged and the question is asked as before. Fix idea: build the check from the same shortlist function the change path uses.
+
+- `Watch` **Whether `memory_conflict` needs a fallback model (user 2026-12-04) (→ later memory rounds).** The task has one model and no fallback, an 8-second timeout, and runs inside the memory job's 20-second deadline (`config/models.yaml`), so a second try would not fit. Round 1 (`docs/memory-evaluation-history.md`) had 0 failures over 21 conflict calls (15 on the development set and 6 on the held-out set, three runs each; counts from the runs' `summary.json`, `cost_by_task.memory_conflict`). So no fallback for now: a failed call returns no conflict (`find_plan_conflicts`), which means no question about the plan, and the turn is unharmed. The Task 6b browser check saw one failure, from an expired OpenAI key (no fallback to take over). Look again in later memory rounds; add a fallback if failures appear and the remaining deadline allows a second call.
+
+- `Open` **"最近不吃X" is a rule, not a preference (user 2026-12-04) (→ a product question for the user; the next memory prompt version).** A food avoided for a while ("最近不吃面条", noodles after eating too many) names one food, so under `memory_v2` it is a `restriction` rule ("restriction for 不吃"), not a preference. A rule on the user's profile takes effect in planning at once and stays until the user deletes it, which is more than "for a while". A short-lived avoidance might fit a taste preference better (shown, reminded after 30 days), but preferences do not reach planning until part two. Decide with the user which is right, then change the prompt's rule/preference line in the next version and add development cases.
+
+- `Open` **Memory write paths are not atomic or complete in a few places (Tasks 1, 2 and 3 reviews, 2026-12-04) (→ code health, any step; single-user app, so low risk).**
+  - `add_note` (`memory/store.py`) checks for an equal note and then writes, so two writes at the same moment can both add it. One user, one browser: not seen.
+  - Two ratings of one dish in one message are not merged: each item makes its own decision, and the second overwrites the first with its own undo record (`apply_extraction`, `memory/apply.py`). Undoing in the wrong order is refused as `memory_changed`.
+  - Store writes made before a later failure in the same extraction are not rolled back: the database part rolls back with the `memory_writes` row, but the Store has its own connection. Only a failure of the first write is tested.
+  - A memory job that finishes after the client disconnected and the conversation was deleted can write its `memory_writes` row after `delete_conversation` removed the thread's rows (`agent/conversations.py`), leaving an orphan row (`MemoryTurns` lets a job outlive its client, `memory/turns.py`).
+
+- `Open` **The matching model is called inside the extraction's transaction (Task 2c review, 2026-12-04) (→ code health, any step).** `_by_name` (`memory/apply.py`) calls the matcher while `apply_extraction`'s transaction is open (the `memory_writes` row is flushed, ratings may be flushed). A slow match holds those row locks and uses up the job's 20-second deadline (`MEMORY_WAIT_SECONDS`, `memory/turns.py`); when it runs out, the turn goes on without the memory item and the line appears only after a reload. Fix idea: resolve every dish (matching included) before opening the transaction. Also `similar_recipes` (`memory/matching.py`) loads every library title and normalizes it again on each call; a per-run cache of the normalized titles would remove that (fine at personal scale).
+
+- `Open` **Undoing a "same" preference line can roll back a later "keep" (Task 4 review, 2026-12-04) (→ code health, any step).** A restated preference line stores `previous_confirmed_at`, and its undo sets `confirmed_at` back to it (`_undo_preference`, `memory/lines.py`). The check before undo compares only the preference's text and status, and the line does not record the time it set, so a "still applies" made on the people page after the line is undone away with the undo, and the reminder date goes back further than the user chose. Fix idea: record `confirmed_at` as the line set it, and refuse the undo as `memory_changed` when it differs.
+
+- `Open` **The dish chooser's candidates are not capped in the data (Task 2 review, 2026-12-04) (→ code health, any step).** A fuzzy or containing name gives at most `MATCH_TOP_K` = 5 candidates, but a name-less message ("这个菜") lists every dish of the conversation's card, or else of the recent plans (`_pick` in `memory/apply.py`), and the whole list is stored in the line. The chooser shows the first 5 (`MAX_CANDIDATES` in `MemoryNote.tsx`), so on a card or a recent list of more than 5 dishes the user may be unable to pick the one meant, and "都不是" is the only other answer. Fix idea: the same cap in the backend, or a "show all" in the chooser.
+
+- `Note` **The language of a shown name follows what was typed (Task 2 review, 2026-12-04).** A dictionary ingredient on a rule or allergy line is shown in the script of the food as the user said it (`_ingredient_shown`, `memory/apply.py`, as the diner card does), not in the UI language; an allergen is named by the UI's own messages (`MemoryNote.tsx`); a dish is shown by its stored title. Only the text the model reads (`rule_view`, `memory/extraction.py`) follows the request locale. Nothing to do unless a mixed-language line looks wrong in use.
+
+- `Open` **Small memory code-health findings (Tasks 1, 2b and 6 reviews, 2026-12-04) (→ code health, any step).**
+  - Some store tests rely on `datetime.now` advancing between two writes: `list_notes` and `list_taste_preferences` order by the `created_at` ISO string, and `test_notes_newest_first` (`tests/test_memory_store.py`) adds two notes back to back, so a clock that does not tick between them would fail it. Pass the time in or compare with a tie-break.
+  - A plan card with no dishes is written as `[plan: ]` in the extraction's earlier turns (`earlier_messages`, `memory/extraction.py`); the line should be left out.
+  - No unit test covers irregular role alternation in `earlier_messages` (two user messages in a row, a reply with no user message before it).
+  - `SEARCH_LIMIT` = 1000 (`memory/store.py`) is a hard cap on every Store search; tombstone collection and "clear all" assume fewer entries (one dish's notes or one person's preferences never come near it).
+  - `DELETE /api/memory/preferences/replaced` ("clear all history") answers 200 with `{"deleted": n}`, while deleting one preference or note answers 204 (`api/memory.py`).
+
+- `Open` **The "also checked" counts of spec 7.1 were not built (Task 7, 2026-12-04) (→ only if the user wants them, a later memory round).** The spec asked for counts of how the route and the reader classify the evaluation set's feedback-only messages. The memory-only gate (`only_memory`) replaced the route change those counts were meant to inform, so Task 7 left them out. The gate's own accuracy and false gates are measured instead (`docs/memory-evaluation-history.md`).
+
+- `Note` **Rescoring checks only the message and the locale for older runs (Task 7, 2026-12-04).** A record made since the input hashes were added carries the hashes of the case's inputs (`input_hashes`, `evaluation/memory.py`), and a rescore refuses it when the case's context changed. The records of round 1 (`results.jsonl`) were made before the hashes, so a rescore of them checks only the message and the locale; a case whose context changed after the run could be rescored against the wrong context (the script prints this when it meets such records). Nothing to do unless an old run is rescored after its cases changed.
