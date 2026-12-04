@@ -195,8 +195,7 @@ from minemydinner.memory.conflict import conflict_question, gated_decisions, wit
 from minemydinner.memory.turns import (
     MEMORY_WAIT_SECONDS,
     MemoryTurns,
-    memory_reply,
-    not_found_reply,
+    memory_turn_reply,
 )
 from minemydinner.models import Diner, Recipe
 from minemydinner.planning.composition import composition_gap, count_categories, side_ranges
@@ -1031,8 +1030,8 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 plan, _ = live_plan(session, state["current_plan"])
                 # A general taste change does not offer to swap a dish the user put on the
                 # card by hand (and after "yes" the change path's lock protection may or may
-                # not let it go, depending on how the reader quotes the answer). A note or a
-                # low rating judges that dish directly, so it is asked, locked or not.
+                # not let it go, depending on how the reader quotes the answer). A low
+                # rating judges that dish directly, so it is asked, locked or not.
                 held = locked_ids(plan) - open_conflict_ids(plan)
                 conflicts = [
                     c for c in conflicts
@@ -1072,12 +1071,10 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         if turn is not None and turn.decisions:
             # A memory-only turn that touches the plan card asks whether to adjust it; a
             # "yes" then goes through the reader as a normal follow-up.
-            if all(d.get("state") == "not_found" for d in turn.decisions):
-                # Nothing was written and nothing waits for a choice.
-                text = not_found_reply(locale)
-            else:
-                conflicts = replaceable(state, turn.conflicts)
-                text = conflict_question(conflicts, locale) or memory_reply(locale)
+            conflicts = replaceable(state, turn.conflicts)
+            text = conflict_question(conflicts, locale) or memory_turn_reply(
+                turn.decisions, locale
+            )
         else:
             text = other_reply(locale)
         # The turn ends without planning, so its route or reader call is not recorded anywhere.

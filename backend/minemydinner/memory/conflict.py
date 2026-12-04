@@ -1,7 +1,7 @@
 """Whether the memory a message stated touches the plan card (spec 6.3, added 2026-12-03).
 
 On a memory-only turn that reaches the `other` node, the reply asks whether to adjust the
-plan when the memory concerns a dish on the card: a bad rating or a note on that dish, or a
+plan when the memory concerns a dish on the card: a bad rating of that dish, or a
 preference that a small model call finds some dishes go against. Computed inside the memory
 job, so the `other` node only reads `MemoryTurn.conflicts`.
 """
@@ -93,9 +93,10 @@ def plan_conflicts(
     found: list[dict[str, Any]] = []
     for decision in decisions:
         recipe_id = decision.get("recipe_id")
-        if decision.get("kind") not in ("rating", "note") or recipe_id not in titles:
+        # Only a low rating asks to swap a dish; a note is stored and asks nothing.
+        if decision.get("kind") != "rating" or recipe_id not in titles:
             continue
-        if decision["kind"] == "rating" and decision.get("score", 5) > SWAP_MAX_SCORE:
+        if decision.get("score", 5) > SWAP_MAX_SCORE:
             continue
         if not any(c["recipe_id"] == recipe_id for c in found):
             found.append({"recipe_id": recipe_id, "title": titles[recipe_id], "reason": "dish"})

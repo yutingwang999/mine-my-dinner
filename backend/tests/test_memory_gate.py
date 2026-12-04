@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from minemydinner.memory.conflict import PlanConflict, load_conflict_prompt
 from minemydinner.memory.extraction import MemoryExtraction, load_memory_prompt
-from minemydinner.memory.turns import MEMORY_REPLY, NOT_FOUND_REPLY
+from minemydinner.memory.turns import MEMORY_REPLY, NOT_FOUND_REPLY, memory_turn_reply
 from minemydinner.models import MemoryWrite
 from tests.agentfakes import ScriptedChatModel
 from tests.planningfakes import L, make_recipe, stock
@@ -71,9 +71,8 @@ def test_feedback_after_plan_does_not_replan(client, tmp_path, session, recipe):
     extraction = {"items": [NOTE], "only_memory": True}
     model, tid, events, new_calls = after_plan(client, tmp_path, session, recipe, extraction)
 
-    assert of(events, "message") == [
-        {"role": "assistant", "text": "好的，记下了。要把“清炒白菜”换掉吗？"}
-    ]
+    # A note is stored and asks nothing.
+    assert of(events, "message") == [{"role": "assistant", "text": "好的，记下了。"}]
     assert "plan" not in names(events)
     assert of(events, "memory")
     # Only the reader and the extraction ran: no planner, picker or parse call.
@@ -334,7 +333,8 @@ def test_a_failed_replacement_check_asks_as_before(
 
     drop_replacement(session)
     monkeypatch.setattr(conflict_module, "search_recipes", boom)
-    extraction = {"items": [NOTE], "only_memory": True}
+    rating = {"type": "rating", "dish": "清炒白菜", "recipe_id": None, "score": 1}
+    extraction = {"items": [rating], "only_memory": True}
     _, _, events, _ = after_plan(client, tmp_path, session, recipe, extraction)
     assert of(events, "message") == [
         {"role": "assistant", "text": "好的，记下了。要把“清炒白菜”换掉吗？"}
@@ -377,10 +377,10 @@ def test_preference_names_only_the_unlocked_dish(client, tmp_path, session, reci
     assert "“清炒白菜”" in message["text"] and "蒜蓉小白菜" not in message["text"]
 
 
-def test_a_note_on_a_locked_dish_still_asks_to_swap(client, tmp_path, session, recipe):
+def test_a_low_rating_on_a_locked_dish_still_asks_to_swap(client, tmp_path, session, recipe):
     spare, lock = add_by_hand(client, session)
-    note = {"type": "note", "dish": "蒜蓉小白菜", "recipe_id": spare.id, "text": "咸了，减盐"}
-    extraction = {"items": [note], "only_memory": True}
+    rating = {"type": "rating", "dish": "蒜蓉小白菜", "recipe_id": spare.id, "score": 1}
+    extraction = {"items": [rating], "only_memory": True}
     _, _, events, _ = after_plan(client, tmp_path, session, recipe, extraction, between=lock)
     assert of(events, "message") == [
         {"role": "assistant", "text": "好的，记下了。要把“蒜蓉小白菜”换掉吗？"}
@@ -420,7 +420,7 @@ def test_restated_preference_without_conflict_gets_the_plain_reply(
     client, tmp_path, session, recipe
 ):
     _, _, events, _ = restated(client, tmp_path, session, recipe, [])
-    assert of(events, "message") == [{"role": "assistant", "text": MEMORY_REPLY["zh"]}]
+    assert of(events, "message") == [{"role": "assistant", "text": "这些之前都记过了。"}]
 
 
 def test_restated_preference_on_a_locked_dish_gets_the_plain_reply(
@@ -428,4 +428,74 @@ def test_restated_preference_on_a_locked_dish_gets_the_plain_reply(
 ):
     spare, lock = add_by_hand(client, session)
     _, _, events, _ = restated(client, tmp_path, session, recipe, [spare.id], between=lock)
-    assert of(events, "message") == [{"role": "assistant", "text": MEMORY_REPLY["zh"]}]
+    assert of(events, "message") == [{"role": "assistant", "text": "这些之前都记过了。"}]
+
+
+def line(kind, state, **extra):
+    return {"kind": kind, "state": state, **extra}
+
+
+CHOOSE = line("note", "choose", dish="酸菜鱼")
+OFFERED = line("allergy", "offered")
+WRITTEN_NOTE = line("note", "applied", recipe_id=1)
+RATING = line("rating", "applied", recipe_id=1, score=4)
+KNOWN = line("rule", "known")
+SAME = line("preference", "applied", action="same")
+HINT = line("diet_word", "hint", food="素")
+
+
+@pytest.mark.parametrize(
+    "decisions, zh, en",
+    [
+        ([CHOOSE], "记给哪道菜？请在下面选。", "Which dish is it for? Choose below."),
+        ([OFFERED], "要记为过敏吗？请在下面确认。", "Save it as an allergy? Confirm below."),
+        (
+            [CHOOSE, OFFERED],
+            "记给哪道菜、要不要记为过敏，请在下面选。",
+            "Pick the dish and confirm the allergy below.",
+        ),
+        ([KNOWN], "这些之前都记过了。", "I already had that."),
+        ([SAME], "这些之前都记过了。", "I already had that."),
+        ([KNOWN, SAME], "这些之前都记过了。", "I already had that."),
+        # A hint was never stored, so "already had that" would be wrong for it alone.
+        ([HINT], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
+        ([KNOWN, HINT], "这些之前都记过了。", "I already had that."),
+        ([line("note", "not_found")], NOT_FOUND_REPLY["zh"], NOT_FOUND_REPLY["en"]),
+        ([RATING], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
+        ([KNOWN, RATING], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
+    ],
+)
+def test_memory_turn_reply_follows_the_line_states(decisions, zh, en):
+    assert memory_turn_reply(decisions, "zh") == zh
+    assert memory_turn_reply(decisions, "en") == en
+
+
+def test_written_note_and_waiting_choice_gets_waiting_reply():
+    # A written line does not hide the line that still waits for the user.
+    assert memory_turn_reply([WRITTEN_NOTE, CHOOSE], "zh") == "记给哪道菜？请在下面选。"
+
+
+def test_rating_and_allergy_offer_gets_offer_reply():
+    assert memory_turn_reply([RATING, OFFERED], "zh") == "要记为过敏吗？请在下面确认。"
+
+
+def test_a_new_preference_is_not_already_known():
+    new = line("preference", "applied", action="add")
+    assert memory_turn_reply([SAME, new], "zh") == MEMORY_REPLY["zh"]
+
+
+def test_note_on_card_dish_asks_nothing(client, tmp_path, session, recipe):
+    extraction = {"items": [NOTE], "only_memory": True}
+    _, _, events, _ = after_plan(client, tmp_path, session, recipe, extraction)
+    assert of(events, "message") == [{"role": "assistant", "text": "好的，记下了。"}]
+
+
+def test_low_rating_on_card_dish_still_asks(client, tmp_path, session, recipe):
+    rating = {"type": "rating", "dish": "清炒白菜", "recipe_id": None, "score": 2}
+    extraction = {"items": [rating], "only_memory": True}
+    _, _, events, _ = after_plan(
+        client, tmp_path, session, recipe, extraction, text="清炒白菜太难吃了"
+    )
+    assert of(events, "message") == [
+        {"role": "assistant", "text": "好的，记下了。要把“清炒白菜”换掉吗？"}
+    ]
