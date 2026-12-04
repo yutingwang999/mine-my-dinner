@@ -80,14 +80,14 @@ def _target(rule) -> tuple:
     return (rule.allergen, rule.ingredient_id, text)
 
 
-def _same_target(rule, other) -> bool:
+def same_target(rule, other) -> bool:
     return _target(rule) == _target(other)
 
 
 def _unique(rules: Sequence[ProposedRule]) -> list[ProposedRule]:
     unique: list[ProposedRule] = []
     for rule in rules:
-        if not any(_same_target(rule, other) for other in unique):
+        if not any(same_target(rule, other) for other in unique):
             unique.append(rule)
     return unique
 
@@ -776,7 +776,7 @@ def _rule_fields(rule: RuleChoice) -> dict:
 
 def _add_meal_rule(meal_rules: list[RuleRef], key: str, rule: RuleChoice) -> None:
     same_key = [other for other in meal_rules if other.diner_key == key]
-    if not any(_same_target(rule, other) for other in same_key):
+    if not any(same_target(rule, other) for other in same_key):
         meal_rules.append(RuleRef(key, rule.rule_type, rule.allergen, rule.ingredient_id,
                                   rule.text))
 
@@ -808,7 +808,7 @@ def apply_answer(
     meal_rules: list[RuleRef] = []
     for diner_id in diner_ids:
         for rule in answer.stated.get(diner_id, []):
-            if any(_same_target(rule, other) for other in saved[diner_id]):
+            if any(same_target(rule, other) for other in saved[diner_id]):
                 continue
             if rule.save:
                 row = DietaryRule(diner_id=diner_id, **_rule_fields(rule))
@@ -825,7 +825,7 @@ def apply_answer(
             session.flush()
             kept: list[RuleChoice] = []
             for rule in guest.rules:
-                if not any(_same_target(rule, other) for other in kept):
+                if not any(same_target(rule, other) for other in kept):
                     kept.append(rule)
                     session.add(DietaryRule(diner_id=diner.id, **_rule_fields(rule)))
             diner_ids.append(diner.id)

@@ -3,7 +3,7 @@
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from minemydinner.models import Conversation, MealPlan, ShoppingList
+from minemydinner.models import Conversation, MealPlan, MemoryWrite, ShoppingList
 
 TITLE_LENGTH = 20
 EMPTY_TITLES = {"zh": "新对话"}
@@ -36,15 +36,17 @@ def record_activity(
 
 
 def delete_conversation(session: Session, checkpointer, thread_id: str) -> None:
-    """Delete a conversation: its unconfirmed shopping lists, then its checkpoints, then its
-    row. Saved plans, confirmed lists and the run records stay. The checkpoints go before the
-    row, so a failure leaves the row to retry; the session commits last."""
+    """Delete a conversation: its unconfirmed shopping lists and its memory write records,
+    then its checkpoints, then its row. Saved plans, confirmed lists, the run records and the
+    memories themselves stay. The checkpoints go before the row, so a failure leaves the row
+    to retry; the session commits last."""
     plan_ids = select(MealPlan.id).where(MealPlan.thread_id == thread_id)
     session.execute(
         delete(ShoppingList).where(
             ShoppingList.plan_id.in_(plan_ids), ShoppingList.confirmed.is_(False)
         )
     )
+    session.execute(delete(MemoryWrite).where(MemoryWrite.thread_id == thread_id))
     checkpointer.delete_thread(thread_id)
     session.execute(delete(Conversation).where(Conversation.thread_id == thread_id))
     session.commit()

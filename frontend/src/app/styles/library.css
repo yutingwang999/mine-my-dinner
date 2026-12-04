@@ -166,3 +166,83 @@
 .recipe-page-actions > button {
   white-space: nowrap;
 }
+
+/* Rating and notes on the recipe page (RecipeMemory); the plan card reuses the note list. */
+.memory-rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+.memory-stars {
+  display: inline-flex;
+  align-items: center;
+}
+
+.memory-star {
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-lg);
+  line-height: 1;
+  color: var(--muted);
+}
+
+.memory-star[data-filled="true"] {
+  color: var(--warning);
+}
+
+.memory-notes {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+}
+
+.memory-note {
+  padding: var(--sp-1) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.memory-note:last-child {
+  border-bottom: none;
+}
+
+.memory-note-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.memory-note-text {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memory-note-line > input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  --control-height: var(--control-height-small);
+}
+
+.memory-note-date {
+  white-space: nowrap;
+}
+
+.memory-note-actions {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+
+.memory-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.memory-add > input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}

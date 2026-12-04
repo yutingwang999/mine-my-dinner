@@ -139,6 +139,11 @@
     min-width: 0;
   }
 
+  .person-taste {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
   .person-actions {
     display: flex;
     flex-wrap: wrap;
@@ -210,3 +215,141 @@
 
 /* Its results open in the shared dictionary-search dropdown (import-review.css), so the
    other controls of the row stay on their line. */
+
+/* The user's taste preferences, under their own row: the title sits in the name column and
+   the list in the rules column, so they line up with the rules above. */
+.person-taste {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: var(--sp-3);
+}
+
+.taste {
+  display: contents;
+}
+
+.taste > * {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+
+/* The section label is a quiet sub-label of the user's row, not a second name. */
+.taste > .taste-title {
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: var(--control-height-small);
+}
+
+.taste > .hint {
+  margin: 0;
+  line-height: var(--control-height-small);
+}
+
+.taste-list,
+.taste-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One line per preference: the text, its age, then the actions at the row's right edge,
+   so the actions of every line form one column. */
+.taste-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  min-height: var(--control-height-small);
+}
+
+.taste-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.taste-line > input {
+  flex: 1 1 12rem;
+  max-width: 24rem;
+  min-width: 0;
+  --control-height: var(--control-height-small);
+}
+
+.taste-age,
+.taste-history-by {
+  font-size: var(--fs-sm);
+}
+
+.taste-age {
+  white-space: nowrap;
+}
+
+/* The same gap as the person row's columns, so "Edit" and "Delete" sit exactly under
+   "Rename" and "Delete" of the rows around them. */
+.taste-actions {
+  display: inline-flex;
+  gap: var(--sp-3);
+  margin-left: auto;
+}
+
+/* The 30-day question sits under its preference, quieter than it. */
+.taste-remind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+/* button.btn-text outranks a plain class; the text starts at the preferences' left edge. */
+.taste > button.taste-open,
+.taste-replaced button.taste-clear {
+  justify-self: start;
+  padding-left: 0;
+}
+
+.taste .memory-add {
+  gap: var(--sp-1) var(--sp-2);
+}
+
+.taste .memory-add > input {
+  flex: 1 1 12rem;
+  max-width: 24rem;
+  --control-height: var(--control-height-small);
+}
+
+/* Replaced and deleted preferences: a closed, muted list, framed by a line on its left. */
+.taste-replaced {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.taste-replaced > summary {
+  cursor: pointer;
+  line-height: var(--control-height-small);
+}
+
+.taste-history {
+  margin: var(--sp-1) 0;
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--border);
+}
+
+.taste-replaced .taste-clear {
+  margin-left: var(--sp-3);
+}
+
+/* On a small screen the person row is a flex row, so the section is a plain block. */
+@media (max-width: 40rem) {
+  .person-taste,
+  .taste {
+    display: block;
+  }
+
+  .taste > .taste-title {
+    display: block;
+  }
+}

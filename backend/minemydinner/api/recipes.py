@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -7,18 +8,20 @@ from pydantic import BaseModel, BeforeValidator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from minemydinner.api.deps import ApiError, get_llm_client
+from minemydinner.api.deps import ApiError, StoreDep, get_llm_client
 from minemydinner.api.recipe_match import recipe_text_match
 from minemydinner.constants import DISH_TYPES
 from minemydinner.db import get_session
 from minemydinner.extraction.schemas import ExtractedIngredient
 from minemydinner.imports.service import DraftCookware, DraftLine
 from minemydinner.llm.client import LLMClient
+from minemydinner.memory.store import delete_recipe_notes
 from minemydinner.extraction.extractor import ImageInput
 from minemydinner.models import (
     Cookware,
     Diner,
     ExtractionLog,
+    Rating,
     Recipe,
     RecipeCookware,
     RecipeIngredient,
@@ -45,6 +48,8 @@ from minemydinner.recipes.service import (
     update_recipe,
 )
 from minemydinner.settings import Settings, get_settings
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/recipes")
 images_router = APIRouter(prefix="/api/images")
@@ -116,6 +121,8 @@ class RecipeOut(BaseModel):
     images: list[ImageOut]
     embedded: bool
     created_at: datetime
+    # The user's 1-5 score, None when not rated.
+    rating: int | None = None
     # Set only in the reply to an edit.
     alias_conflicts: list[str] = []
 
@@ -131,7 +138,14 @@ def _cookware_name(cookware: Cookware, lang: str) -> str:
     return preferred or cookware.name_zh or cookware.name_en or ""
 
 
-def _recipe_out(recipe: Recipe) -> RecipeOut:
+def _ratings(session: Session, recipe_ids: list[int]) -> dict[int, int | None]:
+    rows = session.execute(
+        select(Rating.recipe_id, Rating.score).where(Rating.recipe_id.in_(recipe_ids))
+    )
+    return {row.recipe_id: row.score for row in rows}
+
+
+def _recipe_out(recipe: Recipe, rating: int | None = None) -> RecipeOut:
     return RecipeOut(
         id=recipe.id,
         lang=recipe.lang,
@@ -165,6 +179,7 @@ def _recipe_out(recipe: Recipe) -> RecipeOut:
         ],
         embedded=recipe.embedding is not None,
         created_at=recipe.created_at,
+        rating=rating,
     )
 
 
@@ -199,7 +214,10 @@ def list_recipes(
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
-    return RecipePage(items=[_recipe_out(row) for row in rows], total=total, page=page)
+    recipes = list(rows)
+    ratings = _ratings(session, [recipe.id for recipe in recipes])
+    items = [_recipe_out(recipe, ratings.get(recipe.id)) for recipe in recipes]
+    return RecipePage(items=items, total=total, page=page)
 
 
 @router.get("/{recipe_id}")
@@ -207,7 +225,7 @@ def get_recipe(recipe_id: int, session: SessionDep) -> RecipeOut:
     recipe = session.get(Recipe, recipe_id)
     if recipe is None:
         raise ApiError(404, "not_found")
-    return _recipe_out(recipe)
+    return _recipe_out(recipe, _ratings(session, [recipe.id]).get(recipe.id))
 
 
 @router.put("/{recipe_id}")
@@ -220,15 +238,24 @@ def put_recipe(
         recipe, conflicts = update_recipe(session, client, recipe_id, data)
     except InvalidRecipe as error:
         raise _not_found(error) from error
-    return _recipe_out(recipe).model_copy(update={"alias_conflicts": conflicts})
+    out = _recipe_out(recipe, _ratings(session, [recipe.id]).get(recipe.id))
+    return out.model_copy(update={"alias_conflicts": conflicts})
 
 
 @router.delete("/{recipe_id}", status_code=204)
-def remove_recipe(recipe_id: int, session: SessionDep, settings: SettingsDep) -> Response:
+def remove_recipe(
+    recipe_id: int, session: SessionDep, settings: SettingsDep, store: StoreDep
+) -> Response:
+    """The recipe's notes go too, after the commit: a Store failure is only logged (the
+    recipe is gone; its notes are left unreachable)."""
     try:
         delete_recipe(session, recipe_id, settings.image_dir)
     except InvalidRecipe as error:
         raise _not_found(error) from error
+    try:
+        delete_recipe_notes(store, recipe_id)
+    except Exception:
+        logger.exception("Deleting the notes of recipe %s failed", recipe_id)
     return Response(status_code=204)
 
 

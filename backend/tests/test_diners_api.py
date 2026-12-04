@@ -1,6 +1,7 @@
 import pytest
 
-from minemydinner.models import DietaryRule
+from minemydinner.agent.saving import strip_diner
+from minemydinner.models import DietaryRule, MealPlan
 from minemydinner.seed import ensure_self_diner
 from tests.planningfakes import make_recipe
 from tests.recipefakes import *  # noqa: F403
@@ -117,3 +118,56 @@ def test_nickname_warning_normal(client, self_diner):
     renamed = client.patch(f"/api/diners/{friend['id']}", json={"display_name": "鱼"}).json()
     assert renamed["nickname_warning"] is True
     assert client.get("/api/diners").json()[0]["nickname_warning"] is False
+
+
+def test_delete_friend_strips_saved_plans(client, session, self_diner):
+    friend = client.post("/api/diners", json={"display_name": "小李"}).json()
+    key = f"diner:{friend['id']}"
+    plan = MealPlan(
+        thread_id="t-friend",
+        constraints={
+            "headcount": 3,
+            "diner_ids": [self_diner.id, friend["id"]],
+            "guest_rules": [
+                {"diner_key": key, "rule_type": "allergy", "allergen": "egg",
+                 "ingredient_id": None, "text": None},
+                {"diner_key": "guest:1", "rule_type": "dislike", "allergen": None,
+                 "ingredient_id": None, "text": "香菜"},
+            ],
+            "unconfirmed_diners": 0,
+            "meal_avoid": [],
+        },
+        edits=[
+            {"action": "add", "recipe_id": 7, "at": "2026-12-01T00:00:00+00:00",
+             "overrides": [{"diner_key": key, "allergen": "egg"},
+                           {"diner_key": "guest:1", "text": "香菜"}]},
+            {"action": "remove", "recipe_id": 8, "at": "2026-12-01T00:01:00+00:00"},
+        ],
+    )
+    session.add(plan)
+    session.flush()
+
+    assert client.delete(f"/api/diners/{friend['id']}").status_code == 204
+
+    session.expire_all()
+    saved = session.get(MealPlan, plan.id)
+    assert saved.constraints["diner_ids"] == [self_diner.id]
+    assert saved.constraints["headcount"] == 3
+    assert [r["diner_key"] for r in saved.constraints["guest_rules"]] == ["guest:1"]
+    assert saved.edits == [
+        {"action": "add", "recipe_id": 7, "at": "2026-12-01T00:00:00+00:00",
+         "overrides": [{"diner_key": "guest:1", "text": "香菜"}]},
+        {"action": "remove", "recipe_id": 8, "at": "2026-12-01T00:01:00+00:00"},
+    ]
+
+
+def test_strip_diner_leaves_input_alone():
+    constraints = {"headcount": 2, "diner_ids": [1, 2], "guest_rules": []}
+    edits = [{"action": "keep", "recipe_id": 3, "at": "x", "overrides": [{"diner_key": "diner:2"}]}]
+
+    new_constraints, new_edits = strip_diner(constraints, edits, 2)
+
+    assert new_constraints == {"headcount": 2, "diner_ids": [1], "guest_rules": []}
+    assert new_edits == [{"action": "keep", "recipe_id": 3, "at": "x", "overrides": []}]
+    assert constraints["diner_ids"] == [1, 2]
+    assert edits[0]["overrides"] == [{"diner_key": "diner:2"}]

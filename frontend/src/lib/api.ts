@@ -164,6 +164,8 @@ export type SavedRecipe = RecipeFields & {
   images: RecipeImage[];
   embedded: boolean;
   created_at: string;
+  /** The user's rating, 1 to 5; null or absent when not rated. */
+  rating?: number | null;
 };
 
 export type RecipeImage = { file_name: string; mime_type: string; position: number };
@@ -347,6 +349,54 @@ function query(params: Record<string, string | number | null | undefined>): stri
   return text ? `?${text}` : "";
 }
 
+/** One candidate dish of a rating or note line that waits for the user's choice. */
+export type MemoryCandidate = { recipe_id: number; title: string };
+
+/**
+ * One line of a memory item (backend memory/apply.py decisions). Which fields are set depends
+ * on `kind` and `state`; the kinds are rating, note, preference, rule, allergy and diet_word.
+ */
+export type MemoryLine = {
+  index: number;
+  kind: string;
+  state: string;
+  title?: string;
+  score?: number;
+  text?: string | null;
+  /** The user's name for the dish, when the matching model picked the recipe. */
+  said?: string;
+  candidates?: MemoryCandidate[];
+  dish?: string;
+  action?: "add" | "same" | "replaces";
+  replaced_text?: string | null;
+  rule_type?: string;
+  shown?: string;
+  upgraded_from?: string | null;
+  target?: "allergen" | "ingredient" | "text";
+  allergen?: string;
+  ingredient_name?: string;
+  food?: string;
+};
+
+/** What the chat remembered from one user message, shown right under it. */
+export type MemoryItem = { type: "memory"; write_id: number; user_index: number; lines: MemoryLine[] };
+
+/** A note on a recipe (backend memory/store.py). */
+export type RecipeNote = { key: string; recipe_id: number; text: string; created_at: string; source: string };
+
+/** A taste preference of the user; `replaced_text` names the one that replaced it. */
+export type TastePreference = {
+  key: string;
+  text: string;
+  created_at: string;
+  confirmed_at: string;
+  status: "active" | "replaced" | "deleted";
+  replaced_by: string | null;
+  replaced_text?: string | null;
+  /** True when the preference that replaced this one was deleted. */
+  replaced_deleted?: boolean;
+};
+
 export const api = {
   importText: (text: string) => postJson<RecipeDraft>("/api/imports/text", { text }),
   importUrl: (url: string) => postJson<RecipeDraft>("/api/imports/url", { url }),
@@ -424,6 +474,33 @@ export const api = {
   deleteIngredient: (id: number) => remove(`/api/ingredients/${id}`),
   listUserCookware: () => get<DictionaryEntry[]>("/api/cookware?source=user"),
   deleteCookware: (id: number) => remove(`/api/cookware/${id}`),
+  undoMemory: (writeId: number, index: number) =>
+    postJson<MemoryItem>(`/api/memory/writes/${writeId}/lines/${index}/undo`, {}),
+  chooseMemoryDish: (writeId: number, index: number, recipeId: number | null) =>
+    postJson<MemoryItem>(`/api/memory/writes/${writeId}/lines/${index}/choose`, { recipe_id: recipeId }),
+  confirmMemoryAllergy: (writeId: number, index: number, accept: boolean) =>
+    postJson<MemoryItem>(`/api/memory/writes/${writeId}/lines/${index}/confirm`, { accept }),
+  listNotes: (recipeId: number) => get<RecipeNote[]>(`/api/memory/recipes/${recipeId}/notes`),
+  addNote: (recipeId: number, text: string) =>
+    postJson<RecipeNote>(`/api/memory/recipes/${recipeId}/notes`, { text }),
+  updateNote: (recipeId: number, key: string, text: string) =>
+    sendJson<RecipeNote>("PATCH", `/api/memory/recipes/${recipeId}/notes/${encodeURIComponent(key)}`, { text }),
+  deleteNote: (recipeId: number, key: string) =>
+    remove(`/api/memory/recipes/${recipeId}/notes/${encodeURIComponent(key)}`),
+  noteCounts: (recipeIds: number[]) =>
+    get<Record<string, number>>(`/api/memory/notes/counts${query({ recipe_ids: recipeIds.join(",") })}`),
+  setRating: (recipeId: number, score: number | null) =>
+    sendJson<{ score: number | null }>("PUT", `/api/memory/recipes/${recipeId}/rating`, { score }),
+  listTastePreferences: (includeReplaced = false) =>
+    get<TastePreference[]>(`/api/memory/preferences${query({ include_replaced: includeReplaced ? "true" : null })}`),
+  addTastePreference: (text: string) => postJson<TastePreference>("/api/memory/preferences", { text }),
+  updateTastePreference: (key: string, text: string) =>
+    sendJson<TastePreference>("PATCH", `/api/memory/preferences/${encodeURIComponent(key)}`, { text }),
+  deleteTastePreference: (key: string) => remove(`/api/memory/preferences/${encodeURIComponent(key)}`),
+  clearReplacedTastePreferences: () =>
+    request<{ deleted: number }>("/api/memory/preferences/replaced", { method: "DELETE" }),
+  keepTastePreference: (key: string) =>
+    postJson<TastePreference>(`/api/memory/preferences/${encodeURIComponent(key)}/keep`, {}),
   listUnresolved: () => get<Unresolved>("/api/allergens/unresolved"),
   /** The category and stock mode are used only when a new entry is created for a name. */
   resolveAllergens: (

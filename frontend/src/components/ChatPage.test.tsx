@@ -106,6 +106,28 @@ describe("ChatPage", () => {
     await waitFor(() => expect(screen.queryByText("Searching your recipes…")).toBeNull());
   });
 
+  it("shows the replying line for the reply progress step", async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const encoder = new TextEncoder();
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              controller = c;
+              c.enqueue(encoder.encode(frame("progress", { step: "reply" })));
+            },
+          }),
+        ),
+    });
+    await send("hi");
+    expect(await screen.findByText(en.chat.progress.reply)).toBeInTheDocument();
+    expect(en.chat.progress.reply).toBe("Replying…");
+    controller.enqueue(encoder.encode(frame("message", { role: "assistant", text: "Got it." }) + DONE));
+    controller.close();
+    expect(await screen.findByText("Got it.")).toBeInTheDocument();
+  });
+
   it("asks the request-style question and resumes with the choice", async () => {
     setup({
       "POST /api/chat/threads/t1/messages": () =>
@@ -1525,5 +1547,137 @@ describe("ChatPage conversation sidebar", () => {
     expect(screen.getByText("Reply two.")).toBeInTheDocument();
     expect(screen.queryByText("Late reply one.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Ask me first" })).toBeNull();
+  });
+
+  it("puts a streamed memory item right under the user's message, before the reply", async () => {
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(
+          frame("message", { role: "assistant", text: "Got it." }),
+          frame("memory", {
+            type: "memory",
+            write_id: 5,
+            user_index: 0,
+            lines: [{ index: 0, kind: "rating", state: "applied", title: "番茄炒蛋", score: 4 }],
+          }),
+          DONE,
+        ),
+    });
+    await send("I'd give the tomato eggs 4");
+    expect(await screen.findByText("Noted: 番茄炒蛋, 4 out of 5")).toBeInTheDocument();
+    const order = Array.from(document.querySelector(".chat-log")!.children).map((li) => li.textContent ?? "");
+    expect(order[0]).toContain("I'd give the tomato eggs 4");
+    expect(order[1]).toContain("Noted: 番茄炒蛋, 4 out of 5");
+    expect(order[2]).toContain("Got it.");
+  });
+
+  it("shows a loaded thread's memory item after its user message and undoes a line in place", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t9");
+    setup({
+      "GET /api/chat/threads/t9": () => ({
+        items: [
+          { type: "user", text: "dinner" },
+          {
+            type: "memory",
+            write_id: 5,
+            user_index: 0,
+            lines: [{ index: 0, kind: "preference", state: "applied", action: "add", text: "少油" }],
+          },
+          { type: "assistant", id: "a1", text: "Earlier reply.", plan: null },
+        ],
+        pending: null,
+      }),
+      "POST /api/memory/writes/5/lines/0/undo": () => ({
+        type: "memory",
+        write_id: 5,
+        user_index: 0,
+        lines: [{ index: 0, kind: "preference", state: "undone", action: "add", text: "少油" }],
+      }),
+    });
+    expect(await screen.findByText("Preference saved: 少油")).toBeInTheDocument();
+    const order = Array.from(document.querySelector(".chat-log")!.children).map((li) => li.textContent ?? "");
+    expect(order[0]).toContain("dinner");
+    expect(order[1]).toContain("Preference saved: 少油");
+    expect(order[2]).toContain("Earlier reply.");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Undone")).toBeInTheDocument();
+    expect(screen.getAllByText("Earlier reply.")).toHaveLength(1);
+  });
+
+  it("does not remount a reply that streamed in when its turn's memory item is inserted before it", async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const encoder = new TextEncoder();
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              controller = c;
+              c.enqueue(
+                encoder.encode(
+                  frame("message", { role: "assistant", text: "Here is a plan." }) +
+                    frame("plan", { ...plan(), reply_id: "a1" }),
+                ),
+              );
+            },
+          }),
+        ),
+    });
+    await send("dinner");
+    const reply = (await screen.findByText("Here is a plan.")).closest("li");
+    expect(reply).not.toBeNull();
+    controller.enqueue(
+      encoder.encode(
+        frame("memory", {
+          type: "memory",
+          write_id: 5,
+          user_index: 0,
+          lines: [{ index: 0, kind: "preference", state: "applied", action: "add", text: "少油" }],
+        }) + DONE,
+      ),
+    );
+    controller.close();
+    expect(await screen.findByText("Preference saved: 少油")).toBeInTheDocument();
+    expect(screen.getByText("Here is a plan.").closest("li")).toBe(reply);
+  });
+
+  it("keeps each memory item under its own message, and an action replaces only that item", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t9");
+    const item = (writeId: number, userIndex: number, text: string, state = "applied") => ({
+      type: "memory",
+      write_id: writeId,
+      user_index: userIndex,
+      lines: [{ index: 0, kind: "preference", state, action: "add", text }],
+    });
+    setup({
+      "GET /api/chat/threads/t9": () => ({
+        items: [
+          { type: "user", text: "first" },
+          item(5, 0, "少油"),
+          { type: "assistant", id: "a1", text: "Reply one.", plan: null },
+          { type: "user", text: "second" },
+          item(6, 1, "少盐"),
+          { type: "assistant", id: "a2", text: "Reply two.", plan: null },
+        ],
+        pending: null,
+      }),
+      "POST /api/memory/writes/6/lines/0/undo": () => item(6, 1, "少盐", "undone"),
+    });
+    await screen.findByText("Preference saved: 少盐");
+    const order = () => Array.from(document.querySelector(".chat-log")!.children).map((li) => li.textContent ?? "");
+    expect(order()).toEqual([
+      expect.stringContaining("first"),
+      expect.stringContaining("Preference saved: 少油"),
+      expect.stringContaining("Reply one."),
+      expect.stringContaining("second"),
+      expect.stringContaining("Preference saved: 少盐"),
+      expect.stringContaining("Reply two."),
+    ]);
+    const undo = screen.getAllByRole("button", { name: "Undo" });
+    expect(undo).toHaveLength(2);
+    await userEvent.click(undo[1]);
+    expect(await screen.findByText("Undone")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+    expect(screen.getByText("Preference saved: 少油")).toBeInTheDocument();
   });
 });

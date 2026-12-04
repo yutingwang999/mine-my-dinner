@@ -19,11 +19,11 @@ Every item starts with its status. The statuses were checked against the code an
 
 A new item gets a status when it is added. When an item is done, change its status, add a status line, and move it under its section's "Closed items".
 
-Counts per section (2026-12-03; every row recounted from the status tags):
+Counts per section (2026-12-04; every row recounted from the status tags):
 
 | Section | Open | Note | Watch | Closed |
 |---|---|---|---|---|
-| Work Phase 0 explicitly handed to Phase 1 tasks | 2 | 0 | 0 | 3 |
+| Work Phase 0 explicitly handed to Phase 1 tasks | 1 | 0 | 0 | 4 |
 | Model and API behavior found during Phase 0 | 1 | 3 | 0 | 0 |
 | Before making the repository public (T1.11 checklist additions) | 4 | 0 | 0 | 1 |
 | Evaluation gaps to fix before Phase 2 model comparisons | 3 | 2 | 0 | 0 |
@@ -32,30 +32,33 @@ Counts per section (2026-12-03; every row recounted from the status tags):
 | Deferred from Phase 1 plan 2a | 24 | 10 | 0 | 2 |
 | Deferred from the import and dictionary plan | 19 | 0 | 0 | 1 |
 | Minor findings from the final Phase 0 review, deferred | 3 | 0 | 0 | 4 |
-| Deferred from Phase 1 plan 2b | 14 | 0 | 0 | 3 |
+| Deferred from Phase 1 plan 2b | 14 | 0 | 0 | 4 |
 | Deferred from Phase 1 plan 3a | 4 | 0 | 0 | 4 |
 | Deferred from Phase 1 plan 3b-1 | 7 | 0 | 0 | 16 |
 | Deferred from Phase 1 plan 3b-1b | 11 | 0 | 0 | 15 |
 | Deferred from Phase 1 plan 3b-2 (one) | 13 | 1 | 0 | 13 |
 | Deferred from Phase 1 plan 3b-2 change fixes | 7 | 1 | 1 | 3 |
 | Deferred from Phase 1 plan 3b-2 (two) | 5 | 3 | 3 | 11 |
-| Deferred from Phase 1 plan 3c | 14 | 5 | 0 | 11 |
+| Deferred from Phase 1 plan 3c | 13 | 5 | 0 | 12 |
 | Deferred from Phase 1 plan 3b-3a | 5 | 2 | 0 | 2 |
 | Deferred from Phase 1 plan 3b-3b | 8 | 2 | 3 | 3 |
 | Deferred from the backend test speed-up | 3 | 0 | 0 | 1 |
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
-| **Total** | **198** | **36** | **7** | **116** |
+| Deferred from Phase 1 T1.6 (memory, part one) | 27 | 3 | 1 | 0 |
+| **Total** | **223** | **39** | **8** | **119** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
-- `Open` **T1.6:** when a recipe is deleted, also delete its notes in the LangGraph Store (which does not exist in Phase 0). When a friend is deleted, clean up saved plans per design 7.6.
-  - Status (2026-11-29): T1.6. Saved plans exist since plan 3c; until the cleanup, a saved plan's `constraints` keeps the deleted friend's `diner_id` (see "Deferred from Phase 1 plan 3c").
 - `Open` **T1.9:** add the delete-friend warning about conversations to the dialog built in Phase 0 Task 7. Also decide where the "Phase 0 page usability" work lands: the design has no task for it, T1.9 covers only the new chat and plan pages, and the open issues are listed in `phase-0-import-feedback.md`.
   - Status (2026-11-29): the delete-friend notice says saved menus are not affected and says nothing about conversations. Conversation deletion, the conversation history list and the saved-plans page also land in T1.9 (see "Deferred from Phase 1 plan 3c"). The page-usability question was settled by the chat page redesign and the import and dictionary plan.
 
 <details>
-<summary>Closed items (3)</summary>
+<summary>Closed items (4)</summary>
+
+- `Done` **T1.6:** when a recipe is deleted, also delete its notes in the LangGraph Store (which does not exist in Phase 0). When a friend is deleted, clean up saved plans per design 7.6.
+  - Status (2026-11-29): T1.6. Saved plans exist since plan 3c; until the cleanup, a saved plan's `constraints` keeps the deleted friend's `diner_id` (see "Deferred from Phase 1 plan 3c").
+  - Status (2026-12-04): done in T1.6 part one, Task 4 (`feat: memory API, recipe notes cleanup, friend cleanup in saved plans`). `DELETE /api/recipes/{id}` removes the recipe's notes from the Store after the database commit (`delete_recipe_notes`, `api/recipes.py`); a Store failure is only logged, and the notes are then left unreachable. `DELETE /api/diners/{id}` removes the friend's `diner_id`, their meal rules and the overrides of their rules from every saved plan in the same transaction (`strip_diner`, `agent/saving.py`; design 7.6). The Store itself exists since the same task (`memory/store.py`).
 
 - `Done` **T1.1:** vector search in `search_recipes`, and tool-calling invocation on `LLMClient`.
   - Status (2026-11-24): plan 2a: vector search in `search_recipes`; tool calling through the planner's `create_agent` loop.
@@ -383,7 +386,8 @@ Each item's title or first sentence ends with where it goes next, such as "(→ 
   - Status (2026-11-28, plan 3b-2 (two)): the follow-up half is done (see the closed item "Settled diners and later changes: follow-ups" under this section's Closed items). What stays open is below.
   - Meal-only rules on a settled set are shown nowhere (the plan card's diners line shows names only), and within the thread they can be removed only by a new card or a new thread (→ T1.9b). Status (2026-11-28): the follow-up card now shows the confirmed set's meal-only rules as already chosen (design 5.2); the plan card's diners line still shows names only.
   - A skipped card leaves no settled set; "plan again" then reuses the parse and plans without a card, the user alone with the rest unconfirmed (S8), as before the card existed (→ T1.6 or the first-turn diner work). Status (2026-11-28): follow-ups now keep the confirmed set on a skipped card (design 5.1), and a people follow-up on a thread with no set takes the plan's own facts; a skipped first-turn card still leaves no settled set (unchanged).
-- `Open` **From the plan 2b design (spec Section 8 and non-goals) (→ T1.6).** Category rules ("吃素": no meat or seafood categories; a new rule target, a migration, H2 and search support, the card and the people page; until then diet words are refused with a hint). Taste preferences remembered across conversations ("最近不吃辣"; T1.6 memory). The friend-deletion cleanup of saved plans (design 7.6).
+- `Open` **From the plan 2b design (spec Section 8 and non-goals) (→ category rules: their own step; taste preferences in planning: T1.6 part two).** Category rules ("吃素": no meat or seafood categories; a new rule target, a migration, H2 and search support, the card and the people page; until then diet words are refused with a hint). Taste preferences used in planning ("最近不吃辣"): the planning models do not see them yet (T1.6 part two, spec 6.10).
+  - Status (2026-12-04): split. The friend-deletion cleanup of saved plans is closed (see this section's Closed items). Remembering taste preferences across conversations is built in T1.6 part one (kept in the Store, shown and edited on the people page); what stays open is giving them to planning.
 - `Open` **Left-out dishes (Task 6 review) (→ code health, any step).** No test covers an unknown-allergen dish of a requested type that the shortlist and searches never reached (it is not listed on a successful plan, by design). `present_plan` opens one more session to build the diners line.
 - `Open` **People API (Task 7 review) (→ code health, any step).** `list_diners`, create, and rename load every dictionary term and recipe title once per request to compute `nickname_warning` (fine at personal scale; cache if the dictionary grows). A one-letter Latin nickname ("a") always warns, since it appears inside many terms. `imports/web.py` keeps its own `_is_cjk` next to the public `agent.labels.is_cjk`.
 - `Open` **Diner card UI (Task 8 review) (→ T1.9b; the diet-word copy → code health, any step; the Next.js advisory → T1.11).** Guest rows have no select checkbox (Remove covers it; the mock shows one). A failed confirm keeps the card's edits but closes any open rule editor. The frontend keeps its own copy of the diet words (`DinerCard.tsx`, commented to change together with `constants.DIET_WORDS`), matching by substring like the rule API, while `RuleChoice` matches exactly. Next.js printed a security-advisory warning during `npm run build` (2026-11-17) suggesting `next upgrade`; packages are upgraded only by the user.
@@ -428,7 +432,10 @@ Each item's title or first sentence ends with where it goes next, such as "(→ 
   - Status (2026-11-24): see also "Prompt length" (plan 3b-1b section).
 
 <details>
-<summary>Closed items (3)</summary>
+<summary>Closed items (4)</summary>
+
+- `Done` **From the plan 2b design (spec Section 8 and non-goals): the friend-deletion cleanup of saved plans (design 7.6) (→ T1.6).**
+  - Status (2026-12-04): done in T1.6 part one, Task 4 (`feat: memory API, recipe notes cleanup, friend cleanup in saved plans`): see "Work Phase 0 explicitly handed to Phase 1 tasks" under its Closed items for what the delete does.
 
 - `Done` **Diner card total (final fix round 4 re-review) (→ T1.9b).** While a number is being typed in the card's total box, Confirm's disabled state still follows the last applied total, not the typed one (the typed total is applied on Confirm). A typed negative number is ignored rather than clamped. When someone is unticked, an auto-raised total keeps its value, so that person becomes an unmatched row the user lowers by hand (ruling at final fix round 4, consistent with the editable total; an unnoticed "unsure" adds only an S8 warning). The total is capped at the people on the card plus 50, so a larger party cannot be entered.
   - Status (2026-12-03): done in T1.9b (Confirm's enabled state follows the number being typed, and a typed negative number becomes 0, `typedTotal` in `DinerCard.tsx`; `fix: saved line, list status, stale confirm, amounts, plurals, diner total`). The unticked-person total and the cap of the people on the card plus 50 stay as ruled.
@@ -790,7 +797,6 @@ Findings judged safe to defer during plan 3b-2 (two)'s task reviews, development
 
 Findings judged safe to defer during plan 3c's task reviews (saving plans and the shopping list), and the user's decisions of 2026-11-29 that move work to later steps. Each ends with where it goes next. The browser check on the test database is reported in the plan's ledger, not here.
 
-- `Open` **T1.6: friend deletion leaves the deleted friend's `diner_id` in saved `constraints` (→ T1.6, with the friend-deletion cleanup).** A saved plan's `constraints` holds `diner_id` values and no names, so nothing leaks, but the id outlives the person until the cleanup of design 7.6 removes it from `meal_plans.constraints` and `meal_plans.edits`.
 - `Open` **A total line for a missing ingredient (user, 2026-11-29: not now) (→ later, if wanted).** A missing ingredient's line lists each dish's stated amount and no total, because a total across dishes would need the amounts to be comparable (grams with grams); the user chose to leave it out for now. Revisit when the list is used for real shopping.
 - `Open` **Stream lock release on client disconnect relies on generator garbage collection (Task 1 review) (→ code health, any step).** A run's stream releases the thread's lock in its generator's `finally`; when the client disconnects, the release waits for the generator to be collected, the same path the planning record already depends on. Worth a test or an explicit close.
 - `Open` **`editRefused` drops a pending diner draft without a `runCount` guard (Task 1 review) (→ code health, any step).** The refusal handler clears the pending diner draft without checking that no run started since (found in review, not yet reproduced).
@@ -813,7 +819,10 @@ Findings judged safe to defer during plan 3c's task reviews (saving plans and th
 - `Note` **One list row per plan: a re-save replaces a confirmed list with a draft at once (final review; deviation from spec 6.2).** Spec 6.2 said the confirmed list is replaced when the new one is confirmed; the code keeps one `shopping_lists` row per plan, so saving the plan again rebuilds that row as an unconfirmed draft (with the user's work carried over) at once. Consequence for T1.9: "deletion keeps confirmed lists" must decide what to do with a list that was confirmed and then edited or re-saved (it is unconfirmed now, but was confirmed once).
 
 <details>
-<summary>Closed items (11)</summary>
+<summary>Closed items (12)</summary>
+
+- `Done` **T1.6: friend deletion leaves the deleted friend's `diner_id` in saved `constraints` (→ T1.6, with the friend-deletion cleanup).** A saved plan's `constraints` holds `diner_id` values and no names, so nothing leaks, but the id outlives the person until the cleanup of design 7.6 removes it from `meal_plans.constraints` and `meal_plans.edits`.
+  - Status (2026-12-04): done in T1.6 part one, Task 4 (`feat: memory API, recipe notes cleanup, friend cleanup in saved plans`). `strip_diner` (`agent/saving.py`), called by `DELETE /api/diners/{id}` for every `meal_plans` row in the delete's transaction, removes the id from `constraints.diner_ids` and the friend's rules from `constraints.guest_rules`, and drops the overrides of their rules from `edits` (each entry keeps its action, dish and time). The saved constraints hold only `headcount`, `diner_ids`, `guest_rules`, `unconfirmed_diners` and `meal_avoid` (`saved_constraints`), so no other field carries the id; the headcount stays.
 
 - `Done` **An older card with `saved.current` false shows the text of the earlier version (Task 6 review) (→ T1.9b).** The card shows the earlier text of the saved plan, not the version now saved; found in review and not yet judged.
   - Status (2026-12-03): done in T1.9b. Reproduced (Task 7): a saved card edited without saving again, then a newer card, left the old card showing the edited dishes with the saved list under it, so the saved dishes were visible nowhere. Fixed as the user chose: on a card whose saved mark is not current, the line names the saved dishes from the plan's list ("已保存的是修改前的版本：…", "Saved: the version before your changes (…)"), and keeps the old line when no list is loaded (`fix: name the saved dishes on an edited saved card`).
@@ -964,3 +973,277 @@ Findings deferred during the task reviews and browser checks of the UI polish (d
 - `Open` **Chat page style leftovers (Task 4 review) (→ code health, any step).** The plans view's 🗑 is an emoji, which keeps its own colours instead of the danger text colour; the remove × buttons are `btn-small` (1.75rem) inside the shopping list's 1.5rem lines, so a line is slightly taller than its text (not raised at the browser checks).
 - `Open` **`AllergenPicker` props (Task 4 review) (→ code health, any step).** `onSave` and `busy` apply only to `mode="save"`; a discriminated union would let the type checker catch a wrong mix. Its `mode` comment still says both modes have two buttons, but the confirm mode now has checkboxes only.
 - `Open` **Style test and token gaps (Task 10 review) (→ code health, any step).** `people.css` has a raw `line-height: 1.6rem` (the rule chip), and `styles.test.ts` does not scan `line-height`; its named-colour list is a subset of the CSS names (for example `darkorange` is missing), so it should not be read as complete. In `inventory.css`, the hover shadow of `.segmented button:not(:first-child)` has no `z-index` and may sit under the neighbour's border (likely invisible, both the same colour).
+
+## Deferred from Phase 1 T1.6 (memory, part one)
+
+Findings deferred during the task reviews and browser checks of memory part one (design `docs/superpowers/specs/2026-12-03-phase-1-t1-6-memory-design.md`, plan `docs/superpowers/plans/2026-12-03-phase-1-t1-6-memory-part-one.md`).
+
+- `Open` **A pass over the assistant's reply text (user 2026-12-03) (→ its own plan after T1.6).** The user finds the replies after planning and changes often redundant and sometimes wrong. A reply is put together from several sources that do not see each other: fixed sentences in code (`agent/change_text.py`, `agent/card_text.py`), the planner's and the picker's own notes, and hints the chat page adds (`MessageList.tsx`). The pass would:
+  1. list every sentence a reply can carry, where it comes from and when it appears;
+  2. set rules for combining them: one reason per dish, one sentence per fact, only what this turn changed, no model text quoting the user's words back as a wish;
+  3. change the code and, where needed, new prompt versions (each with its evaluation round).
+
+  The items it gathers (by section):
+  - "A failed change's reply says the same thing three times" (this section), with its second sighting and the wish taken from a dish complaint.
+  - Plan 1: "The assistant's reply text after a plan is unchecked model text" and "`PlanProposal.note` and the planner prompt disagree on length".
+  - Plan 2a: "The note checks are heuristics".
+  - Plan 3b-1b: "What each model sees" (the planner's `wish_unmet_reason` never reaches the user) and "`planner_v5` claims a taste wish met on dishes that do not meet it".
+  - Plan 3b-2 change fixes: "“Any mix” and the capped sentence" (its wording part).
+  - This section: the "fewer dishes" button, whose wording should name the short category.
+  - Seen 2026-12-03 (planning run 87, check database): "做两个菜，要一个辣的" with the default mode fridge only. The library holds several spicy dishes (麻婆豆腐, 麻辣香锅, 辣椒炒肚, 辣白菜炒五花肉), but none can be made from what is at home, so the shortlist had none. The reply said "菜谱库里没有符合“辣的”的菜", which blames the library. The planner's own `wish_unmet_reason` said the same. The sentence should name the real cause (nothing at home for it) and could offer the shopping mode.
+
+- `Open` **A failed change's reply says the same thing three times (browser check, user 2026-12-03) (→ code health, any step; the change path's reply).** Seen on the check database: with a plan card on screen (edited by hand earlier), the user sent "最近爱吃辣的". The reply was five lines:
+  1. "没能按这次的要求改好方案，所以方案保持原样。下面是原因和可以调整的地方。"
+  2. "这次没找到既合储藏、又能做成辣味的新肉菜，葱爆拆骨肉先留着。"
+  3. "没找到合适的菜来换葱爆拆骨肉，先保留了它。"
+  4. "菜谱库里没有完全符合“最近爱吃辣的”的菜。"
+  5. "以上说明针对原方案"
+
+  Lines 2 to 4 all say "no spicy dish was found, so the dish stays".
+
+  How the turn ran:
+  - The thread already had a plan with dishes, so the follow-up reader ran instead of the route. Under `follow_up_v12` it read the message as `change`, with the wish "最近爱吃辣的".
+  - At the same time, memory extraction wrote the preference "最近爱吃辣的" in place of "最近不太爱吃辣的". That memory line is correct.
+  - `build_change` aimed the wish at a dish, then `pick_dishes` found no meat dish that fits both the stock and the wish.
+  - `present_change` (`agent/graph.py`) built the reply from four sources, none of them checking the others:
+    - line 1: `failed_note` (`agent/change_text.py`), because something was left undone;
+    - line 2: the picker's own `note`;
+    - line 3: `unfinished_sentence`, kind `unfilled`, for the dish that was kept;
+    - line 4: `change_wish_unmet`, because the wish was unmet.
+  - Line 5 is the chat page's `noteForOriginal` hint (`MessageList.tsx`). It is shown whenever the reply has text and its card is marked `edited`. Here the card was edited by hand before this turn, not after the reply, so the hint is misleading.
+
+  Task 6b stops this message from starting a change at all: a memory-only turn goes to `other`. The stacking stays for any real change request that fails the same way.
+
+  Fix ideas:
+  - drop the `unfilled` sentence for a dish the picker's note already names;
+  - drop the wish-unmet sentence when an `unfilled` or picker sentence already covers that wish;
+  - show `noteForOriginal` only when the card was edited after this reply was given.
+
+  A change to the picker's note needs a new picker prompt version and an evaluation round; the code-side de-duplication does not.
+
+  Seen again after Task 6b (planning run 77 on the check database):
+  - The user sent "第一个菜很咸". The gate replied "好的，记下了。要把“葱爆拆骨肉”换掉吗？", as designed.
+  - The user answered "改吧". The reader (`follow_up_v12`) read it as `change`: remove dish 36 (`replace`, `for_wish`), with the earlier complaint as the wish (`wish: "第一个菜很咸"`).
+  - The picker's shortlist had no meat dish at all for this meal (fridge only, 20-minute limit), so the swap could not succeed with any wish.
+  - The reply stacked the same four lines as above. The wish-unmet line quoted the complaint: "菜谱库里没有完全符合“第一个菜很咸”的菜。"
+
+  Two more things this shows:
+  - The reader can turn a dish complaint into the meal's taste wish. Quoting it back as a wish reads as nonsense. The fix belongs in a later reader prompt version, which needs its own evaluation round; until then, code could leave out the wish-unmet sentence when the wish is only the reason for removing a dish.
+  - The memory question offered a swap without checking that one was possible. Fixed in T1.6 Task 6b (user 2026-12-03): before asking, code checks that each dish has a replacement candidate under the meal's conditions (no model call), and otherwise says only "好的，记下了。"
+- `Open` **"Fewer dishes" cannot fix a plan that failed on a soup, staple, dessert or snack count (browser check, user 2026-12-03; pre-existing, not T1.6) (→ code health, any step; the planning card's next actions).**
+
+  Seen: the library has no soup, the meal asks for one (stated, or a default soup for the headcount), so no plan comes out. The card offers "少做几道菜". Pressing it plans again and fails the same way.
+
+  Why:
+  - `_fewer_dishes` (`agent/actions.py`) lowers only `dishes`, the meat plus vegetable total, by one; `soups`, `staples`, `desserts` and `snacks` stay. When every count was a default, it even copies the card's other counts into the request on purpose, so a default soup stays.
+  - `next_actions` (`agent/card_text.py`) offers `fewer_dishes` whenever the total over all five counts is above 1 and a reason is in `_FEWER_DISHES_CODES`. It does not look at which category fell short.
+
+  The same holds for any count outside `dishes`: a shortfall in staples, desserts or snacks gets the same button, which cannot help.
+
+  Fix ideas:
+  - offer `fewer_dishes` only when a meat or vegetable category fell short (the `short_categories` that `relax_split` already uses);
+  - for a short soup, staple, dessert or snack count, offer a button that drops that category (for example "不要汤了"), which needs zh and en copy and a new action;
+  - a wording that names the short category ("菜谱库里没有汤") so the user knows why.
+
+  Tests: a library with no soup and a meal with one soup → the card does not offer "少做几道菜", or offers the drop-soup action, and pressing it gives a plan.
+- `Open` **Lifting the condition that blocked a wish does not try the wish again (browser check, user 2026-12-03; pre-existing, not T1.6) (→ the change path, code health or its own step).**
+
+  Seen on the check database:
+  - Run 87: "做两个菜，要一个辣的" was planned in the default fridge-only mode. No spicy dish could be made from what is at home, so the plan came without one ("菜谱库里没有符合“辣的”的菜", see "A pass over the assistant's reply text").
+  - Run 88: the user then said "可以去买菜". The reader (`follow_up_v12`) read `change` with only `conditions.mode = shopping`, an empty `wish`, no `wish_targets` and no removals ("你把采购方式改成可以去买菜，其他安排不变"), although its input listed "Taste wish: 辣的".
+  - The frame kept both dishes, because nothing broke the new conditions, and nothing went back to the unmet wish. The user got the same two dishes.
+  - The empty wish is what `follow_up_v12` asks for, not model noise: "wish is in the user's words" and "guides the new dishes of this message", and "可以去买菜" states no wish. The meal's wish stays in the conditions, but code uses it only for slots, and this reading made none. No rule in the prompt or the code says to try an unmet wish again when the blocking condition is lifted.
+
+  Why: the change path changes as little as it can. A dish goes only when the user's words point at it, it breaks a rule or condition, or a wish targets it. A lifted condition (fridge only to shopping, a time limit dropped) breaks no dish, and the meal's earlier unmet wish is not tried again.
+
+  Fix ideas:
+  - when a change lifts a condition and the card's wish was unmet, let code turn the wish into targets: for example, the dish of the wished type that the wish could replace, within the usual cap;
+  - or tell the reader in a new version that lifting a condition after an unmet wish means "try the wish again". This needs a new reader prompt version and an evaluation round.
+
+  Tests: a card with an unmet wish in fridge-only mode, then "可以去买菜" → a dish meeting the wish replaces one dish.
+- `Open` **"N spicy dishes" is met with one (browser check, user 2026-12-03; pre-existing, not T1.6) (→ T1.10, with "`planner_v5` claims a taste wish met on dishes that do not meet it"; the parse part → a later parse version).**
+
+  Seen in planning run 89 on the check database: "可以买菜，出两个辣菜".
+  - The parse (`parse_v10`) gave `dishes: 2` and the query "辣菜". A request has one meal-level taste wish and no count for it, so "both dishes spicy" was lost.
+  - The shortlist held spicy meat dishes (辣椒炒肚, 麻婆豆腐, 宫保鸡丁, each with something to buy) and vegetable dishes with chilli (炒甘蓝, 皮蛋豆腐). It also held 韭菜炒鸡蛋, which needs nothing bought.
+  - The planner chose 辣椒炒肚 and 韭菜炒鸡蛋 and returned `wish_met: true`. The split was free, so two spicy dishes were possible.
+  - Code does not check `wish_met`, so the reply did not say that one dish is not spicy.
+
+  Fix ideas:
+  - a wish count in the request ("辣菜 2", or "every dish") in a new parse version;
+  - a planner prompt rule that "N 个 X 菜" means N dishes that are X;
+  - a check after planning on how many dishes meet the wish. Telling whether a dish is spicy from its title and ingredients is not reliable, so this may need a model judgment.
+
+- `Open` **The same few dishes come back (browser check, user 2026-12-03; pre-existing, not T1.6) (→ planning design, its own step; needs an evaluation round).**
+
+  Seen on the check database across planning runs 69 to 92: 葱爆拆骨肉 and the egg dishes (西红柿炒鸡蛋, 韭菜炒鸡蛋, 洋葱炒鸡蛋, 胡萝卜炒鸡蛋) come back in most plans, also in shopping mode.
+
+  Why:
+  - A request that does not state the mode is fridge only (`agent/request.py`, `mode = "fridge_only"` when parse gives none). The check database's 14 stock rows make only 葱爆拆骨肉 among meat dishes and only the egg dishes among vegetable dishes.
+  - In shopping mode without a taste query, `search_recipes` (`planning/search.py`) ranks by tags, query relevance, prefer-use, then fewer missing lines. With no query, "fewer missing lines" decides: dishes that need nothing bought come first, and the planner tends to take the top of the shortlist. Runs 69, 78 and 84 were in shopping mode and still chose them.
+  - Rating is the last tie-breaker, so the 4-star ratings the user gave 葱爆拆骨肉 and 西红柿炒鸡蛋 during the check push them up a little more.
+  - Nothing favours variety: a dish proposed or eaten recently is not ranked lower unless the user asks to leave out recent dishes (`exclude_recent_days`).
+
+  Fix ideas:
+  - rank dishes of recent plans (saved, or proposed in the last days) lower;
+  - in shopping mode, weigh "fewer missing lines" less, for example only as a tie-breaker after variety;
+  - give the planner a line about variety.
+
+  All of these change planning results, so they need a design and a regression run.
+
+- `Open` **A dish name matches inside a longer word: "egg" offers "Garlic Eggplant" (T1.6 Task 7 review, 2026-12-04) (→ T1.6 part two or code health; memory dish resolution).**
+
+  `apply.library_titles` (`memory/apply.py`) finds titles with `title_contains`, a plain `ilike '%name%'` (`api/recipe_match.py`). For "The egg was way too salty." with nothing listed, the titles containing "egg" include "Garlic Eggplant", so the eggplant dish is offered in the chooser (or picked, if the matching model is sure). Worse, when exactly one title contains the name, `library_titles` returns it as the single match and the rating or note is written to it at once, with no model call and no "你说的是…" hint (corrected after the final review, 2026-12-04): "鱼太咸了" with 鱼香肉丝 as the only title containing "鱼" puts the note on 鱼香肉丝 (the same false match design.md 7.6 uses as its example). Chinese is not affected the same way ("茄子" is not inside "番茄炒蛋"), but any short Chinese name inside a longer title can do the same.
+
+  The dev case `alias_egg_by_name_en` measures this and fails on every run until it is fixed; read it apart from model misses in the evaluation history.
+
+  Fix ideas: a word-boundary match for Latin-script names; or rank contained titles by `rank_dishes` and drop those below `MATCH_MIN_SCORE`; or let the dictionary alias normalization run before the containment check. Tests: "egg" with "Garlic Eggplant" and "Scrambled Eggs" in the library offers only the egg dish. "鱼太咸了" with only 鱼香肉丝 containing "鱼" writes nothing without the user choosing.
+
+- `Open` **The memory evaluation copies two production rules (T1.6 Task 7 review, 2026-12-04) (→ code health, any step).**
+
+  `evaluation/memory.py` re-expresses `apply._preference_decision` as `preference_after_code`, and `apply.library_titles` (SQL) plus `similar_recipes` as `case_library` (in memory, from the case's library). They match production today but will drift silently when production changes. Fix: pure helpers in `memory/apply.py` (the preference decision on a list of saved preferences; the title lookup on a list of titles) used by both. Task 7 left production code untouched on purpose.
+
+- `Open` **The memory extraction does not know today's date (user 2026-12-04) (→ after the T1.6 baseline; a context change, measured by a memory evaluation round).**
+
+  The extraction's context block (`context_block` in `memory/extraction.py`) lists the recent dishes with the date their plan was saved (`- 1: 糖醋排骨 (saved 2026-12-02)`; the last `RECENT_PLANS` = 3 saved plans within `RECENT_DAYS` = 14 days, a dish listed once at its newest plan), and the card's dishes without dates. It does not give today's date, so the model cannot tell which dish "昨天的排骨" or "上周那个鱼" means when two recent dishes fit by name; it can only guess from the dates' order.
+
+  Two more points:
+  - The date is the day the plan was saved, not the day it was eaten.
+  - `saved_on` is `confirmed_at.date()`, a `timestamptz` read in the database session's time zone (UTC in the local Docker setup, not yet checked), so a plan saved in the user's evening or early morning can show the day before or after the user's own date.
+
+  Fix ideas: add a line "Today: YYYY-MM-DD" in the user's time zone to the context block, and compute `saved_on` in the same time zone; if the prompt must say how to use it, that is `memory_v3`. Any of these changes what the model sees, so it needs a memory evaluation round (development cases with relative days, e.g. two dishes of the same name saved on different days). The baseline shows how often relative-day messages miss today.
+
+- `Open` **Memory prompt: what round 1 showed (T1.6 Task 7, round 1, 2026-12-04) (→ the next memory prompt version, `memory_v3`, if wanted; tune on the development set only).**
+
+  Round 1 (`docs/memory-evaluation-history.md`) passed every case once the user widened two held-out expectations after reading the output. Two behaviours are accepted but could be better:
+  - A listed preference said again with a short-lived reason (an illness, the weather) gave no item and `only_memory` false: the turn re-plans instead of replying "noted". The user accepts either reading. `memory_v2` has a "this meal only is nothing" example and a "same" rule, but nothing on a restatement that gives a reason. Case `ho_pref_restated_light_zh`.
+  - A reaction to a plan card ("this is too X") gave, besides the right preference, a rating and a note with an empty dish, so the app asks which card dish was meant (twice: once for the rating, once for the note), although only one card dish fits the reaction. The user accepts the question; naming the dish that fits would be better. The conflict call named that dish correctly in the same turn. Case `ho_pref_conflict_greasy_card_zh`.
+
+  If taken up: new development cases for both (new sentences, never the held-out ones), then `memory_v3`, then a round against the thresholds in the history doc.
+
+- `Open` **An allergy-excluded dish is answered as "the library has none" (user 2026-12-04; pre-existing, not T1.6) (→ the reply text pass, "A pass over the assistant's reply text").** The user asked "来一道葱姜炒河蟹" with crustacean and shellfish rules on their profile. The dish exists in the library, but the rules exclude it, and the reply said the library has none of it. The reply names the library as the cause although the user's own rules are the cause. The exact sentence was not traced to one place; the planning reasons in `agent/card_text.py` and `agent/change_text.py` hold several "the library has none" sentences.
+
+- `Open` **`memory_v2` repeats an example and one example list leaves out `only_memory` (user 2026-12-04) (→ the next memory prompt version, with "Memory prompt: what round 1 showed").** The "第一个菜很咸" example (红烧肉 and 清炒白菜 on the card) appears twice: in the dish examples without `only_memory`, and again under "Examples of `only_memory`" with it. The first example list shows no `only_memory` key, while the text below it says the key is false whenever `items` is empty. `memory_v2` is frozen (records used it); the fix is a new version, tuned on the development set only, with a memory evaluation round.
+
+- `Open` **The replacement check of the memory question is looser than the real swap (Task 6b review, 2026-12-04) (→ code health, any step; the change path's shortlist).** `replaceable` (`agent/graph.py`) builds the meal's conditions from `state["constraints"]` directly (`with_meal_avoid`, `load_planning_context`) and calls `with_replacements` (`memory/conflict.py`), which searches with `search_recipes` for a recipe of the dish's type that is not on the plan, under the diners' rules, the meal's avoidances, the time limit and (in fridge-only mode) makeable recipes. It passes neither `all_use` nor `must_use`; the planner's shortlist applies `all_use` (`spec.all_use`, `agent/graph.py`), so a dish can count as replaceable here while the real swap finds nothing. Whether the shortlist treats `must_use` as a filter was not checked. A failure of the check is logged and the question is asked as before. Fix idea: build the check from the same shortlist function the change path uses.
+
+- `Watch` **Whether `memory_conflict` needs a fallback model (user 2026-12-04) (→ later memory rounds).** The task has one model and no fallback, an 8-second timeout, and runs inside the memory job's 20-second deadline (`config/models.yaml`), so a second try would not fit. Round 1 (`docs/memory-evaluation-history.md`) had 0 failures over 21 conflict calls (15 on the development set and 6 on the held-out set, three runs each; counts from the runs' `summary.json`, `cost_by_task.memory_conflict`). So no fallback for now: a failed call returns no conflict (`find_plan_conflicts`), which means no question about the plan, and the turn is unharmed. The Task 6b browser check saw one failure, from an expired OpenAI key (no fallback to take over). Look again in later memory rounds; add a fallback if failures appear and the remaining deadline allows a second call.
+
+- `Open` **"最近不吃X" is a rule, not a preference (user 2026-12-04) (→ a product question for the user; the next memory prompt version).** A food avoided for a while ("最近不吃面条", noodles after eating too many) names one food, so under `memory_v2` it is a `restriction` rule ("restriction for 不吃"), not a preference. A rule on the user's profile takes effect in planning at once and stays until the user deletes it, which is more than "for a while". A short-lived avoidance might fit a taste preference better (shown, reminded after 30 days), but preferences do not reach planning until part two. Decide with the user which is right, then change the prompt's rule/preference line in the next version and add development cases.
+
+- `Open` **Memory write paths are not atomic or complete in a few places (Tasks 1, 2 and 3 reviews, 2026-12-04) (→ code health, any step; single-user app, so low risk).**
+  - `add_note` (`memory/store.py`) checks for an equal note and then writes, so two writes at the same moment can both add it. One user, one browser: not seen.
+  - Two ratings of one dish in one message are not merged: each item makes its own decision, and the second overwrites the first with its own undo record (`apply_extraction`, `memory/apply.py`). Undoing in the wrong order is refused as `memory_changed`.
+  - Store writes made before a later failure in the same extraction are not rolled back: the database part rolls back with the `memory_writes` row, but the Store has its own connection. Only a failure of the first write is tested.
+  - A memory job that finishes after the client disconnected and the conversation was deleted can write its `memory_writes` row after `delete_conversation` removed the thread's rows (`agent/conversations.py`), leaving an orphan row (`MemoryTurns` lets a job outlive its client, `memory/turns.py`).
+
+- `Open` **The matching model is called inside the extraction's transaction (Task 2c review, 2026-12-04) (→ code health, any step).** `_by_name` (`memory/apply.py`) calls the matcher while `apply_extraction`'s transaction is open (the `memory_writes` row is flushed, ratings may be flushed). A slow match holds those row locks and uses up the job's 20-second deadline (`MEMORY_WAIT_SECONDS`, `memory/turns.py`); when it runs out, the turn goes on without the memory item and the line appears only after a reload. Fix idea: resolve every dish (matching included) before opening the transaction. Also `similar_recipes` (`memory/matching.py`) loads every library title and normalizes it again on each call; a per-run cache of the normalized titles would remove that (fine at personal scale).
+
+- `Open` **Undoing a "same" preference line can roll back a later "keep" (Task 4 review, 2026-12-04) (→ code health, any step).** A restated preference line stores `previous_confirmed_at`, and its undo sets `confirmed_at` back to it (`_undo_preference`, `memory/lines.py`). The check before undo compares only the preference's text and status, and the line does not record the time it set, so a "still applies" made on the people page after the line is undone away with the undo, and the reminder date goes back further than the user chose. Fix idea: record `confirmed_at` as the line set it, and refuse the undo as `memory_changed` when it differs.
+
+- `Open` **The dish chooser's candidates are not capped in the data (Task 2 review, 2026-12-04) (→ code health, any step).** A fuzzy or containing name gives at most `MATCH_TOP_K` = 5 candidates, but a name-less message ("这个菜") lists every dish of the conversation's card, or else of the recent plans (`_pick` in `memory/apply.py`), and the whole list is stored in the line. The chooser shows the first 5 (`MAX_CANDIDATES` in `MemoryNote.tsx`), so on a card or a recent list of more than 5 dishes the user may be unable to pick the one meant, and "都不是" is the only other answer. Fix idea: the same cap in the backend, or a "show all" in the chooser. Seen in the browser check (2026-12-04, memory write 29): "那个太腻了" in a new thread gave 8 recent dishes; 洋葱炒鸡蛋, 西红柿炒鸡蛋 and 丸子汤 were not shown.
+
+- `Note` **The language of a shown name follows what was typed (Task 2 review, 2026-12-04).** A dictionary ingredient on a rule or allergy line is shown in the script of the food as the user said it (`_ingredient_shown`, `memory/apply.py`, as the diner card does), not in the UI language; an allergen is named by the UI's own messages (`MemoryNote.tsx`); a dish is shown by its stored title. Only the text the model reads (`rule_view`, `memory/extraction.py`) follows the request locale. Nothing to do unless a mixed-language line looks wrong in use.
+
+- `Open` **Small memory code-health findings (Tasks 1, 2b and 6 reviews, 2026-12-04) (→ code health, any step).**
+  - Some store tests rely on `datetime.now` advancing between two writes: `list_notes` and `list_taste_preferences` order by the `created_at` ISO string, and `test_notes_newest_first` (`tests/test_memory_store.py`) adds two notes back to back, so a clock that does not tick between them would fail it. Pass the time in or compare with a tie-break.
+  - A plan card with no dishes is written as `[plan: ]` in the extraction's earlier turns (`earlier_messages`, `memory/extraction.py`); the line should be left out.
+  - No unit test covers irregular role alternation in `earlier_messages` (two user messages in a row, a reply with no user message before it).
+  - `SEARCH_LIMIT` = 1000 (`memory/store.py`) is a hard cap on every Store search; tombstone collection and "clear all" assume fewer entries (one dish's notes or one person's preferences never come near it).
+  - `DELETE /api/memory/preferences/replaced` ("clear all history") answers 200 with `{"deleted": n}`, while deleting one preference or note answers 204 (`api/memory.py`).
+
+- `Open` **The "also checked" counts of spec 7.1 were not built (Task 7, 2026-12-04) (→ only if the user wants them, a later memory round).** The spec asked for counts of how the route and the reader classify the evaluation set's feedback-only messages. The memory-only gate (`only_memory`) replaced the route change those counts were meant to inform, so Task 7 left them out. The gate's own accuracy and false gates are measured instead (`docs/memory-evaluation-history.md`).
+
+- `Note` **Rescoring checks only the message and the locale for older runs (Task 7, 2026-12-04).** A record made since the input hashes were added carries the hashes of the case's inputs (`input_hashes`, `evaluation/memory.py`), and a rescore refuses it when the case's context changed. The records of round 1 (`results.jsonl`) were made before the hashes, so a rescore of them checks only the message and the locale; a case whose context changed after the run could be rescored against the wrong context (the script prints this when it meets such records). Nothing to do unless an old run is rescored after its cases changed.
+- `Open` **A note that was already saved looks newly saved (user 2026-12-04) (→ code health, any step; the chat page's memory lines).** When a note in chat equals one the dish already has (`add_note` in `memory/store.py` compares the text with case and outer spaces ignored), nothing is written and the line's state is `known`. `MemoryNote.tsx` shows a `known` note with the same "已记下笔记：{title}——{text}" as a new one. So the user thinks a second note was saved, and the line cannot be undone (undo answers `not_undoable`). Fix: a separate wording for a known note, like `ruleKnown` and `preferenceSame` ("这条笔记之前记过了：…").
+- `Open` **Notes that say nearly the same thing pile up (user 2026-12-04) (→ T1.6 part two or the next memory prompt version; needs a memory evaluation round).** A note is skipped only when its text equals an existing note's. "太咸了" and "有点咸" on the same dish are both saved, so after a few meals a dish can carry several notes that say one thing. Options: give the extraction the dish's existing notes and let it mark a note as the same (as preferences already get add/same/replaces), or merge on the recipe page by hand. Either way the recipe page and planning (part two) should not see the same point many times.
+- `Open` **The memory step and the change step can pick different dishes for one message (browser check, user 2026-12-04) (→ T1.6 part two, with giving notes and ratings to planning).** Seen on the check database (planning run 97, memory write 28): the card had 辣椒炒肚 and 麻婆豆腐, and the user sent "太咸了，换一个". The extraction gave a note with no dish, so the line asked which dish, and the note went to 辣椒炒肚 (it was already there, so the line was `known`). In the same turn the follow-up reader (`follow_up_v12`) guessed on its own that 麻婆豆腐 was the salty one, marked its reading `ambiguous`, and swapped it out. The two steps run side by side and do not see each other, so the note and the swap can name different dishes. Related: no planning model sees notes, and ratings reach only the picker's `search_recipes` hits (the shortlist has no rating; search uses rating only as a late tie-break). Options: when a complaint names no dish and the card has several, have the change step ask which one first (as the memory line does), or let the change step wait for and follow the dish the memory line settled on. Either needs care with the job order (the memory job runs beside planning) and a new reader prompt version with its evaluation round.
+- `Open` **The memory step and the main flow each read the same message: who decides (discussion with the user, 2026-12-04) (→ T1.6 part two design input; decided direction below).**
+
+  How it runs now: a typed message starts the memory job (extraction `memory_v2`, dish resolution with `match_v1`, decisions, writes, and on a memory-only turn with a card the conflict check `conflict_v1`) beside the main flow (`route_v6` and `parse_v10` without a card, `follow_up_v12` with one, then `planner_v5` / `pick_v6`). They meet only where the main flow waits for the job: the gate (`memory_gate`, for `plan` and `revise`, at most `MEMORY_WAIT_SECONDS` = 20) and the `other` node's reply. Everything else each side decides alone.
+
+  Where they disagree (1-5 and 9 seen on the check database; 6-8 read from the code, not yet reproduced):
+  1. Which dish: see "The memory step and the change step can pick different dishes for one message" (this section; planning run 97).
+  2. One sentence handled twice: "我不吃韭菜" (planning run 92) was saved as a lasting restriction by the memory job and put into this meal's `meal_avoid` by the reader (`follow_up_v12` sends "不吃 X" to `meal_avoid`). Undoing the memory line leaves the meal condition, and taking the food back from the meal leaves the rule.
+  3. A dish complaint read as the meal's taste wish (see "A failed change's reply says the same thing three times", this section).
+  4. The reply says "好的，记下了。" (`MEMORY_REPLY`) while the memory line still waits for the user to choose a dish, so nothing is saved yet (seen 2026-12-04: "那个太腻了" in a new thread, memory write 29). The final review (2026-12-04) found the same for other states: a turn whose decisions are all an allergy `offered`, a `diet_word` hint or `known` also gets "好的，记下了。" though nothing was written; for an allergy this can read as saved before the user pressed "记为过敏" (the line under the message does show the offer). Spec 6.3 allows it ("wrote or proposed something"), so the fix starts with that wording: short replies of their own for these states.
+  5. What memory saves does not reach planning: notes and preferences never, ratings only in the picker's `search_recipes` hits and as a late search tie-break (part two's planned work).
+  6. The path depends on the job's speed: a job later than the gate's wait, or a failed one, sends a feedback-only message down the planning or change path.
+  7. Two ways to match a dish name: the memory job's (title contains, similarity, `match_v1`) and the main flow's (the reader plus `planning/named.py`); the same words can land on different recipes ("egg" / "Garlic Eggplant" is memory-side only).
+  8. The conflict question names dishes, but a "yes" goes through the reader again, which may change other dishes than the ones named.
+  9. Without a card, `parse_v10` also reads "我不吃X" as a lasting rule (`self_rules`) and the diner card offers it; whether the offer repeats a rule the memory job just saved depends on which finished first (`not_yet_known` filters saved rules). Seen in the browser check (2026-12-04, memory write 30, rule 8): "我对花生过敏" in a thread with no card. The memory line offered the allergy (09:34:16) and nothing was saved yet when the parse finished (09:34:17), so the diner card listed "过敏：花生" as a newly stated rule, with its "use for this meal" box and "存到档案". The user then confirmed on the memory line ("已记下过敏：花生"), but the card, fixed when it was built, still offered the same allergy. No safety gap (the saved rule applies whatever the card's boxes say), but two places ask about one allergy. Small fix before the split (→ the code-only plan after this branch): leave out of the card's new rules any rule the memory line of the same turn extracted (offered or confirmed), or refresh that rule on the card when the memory line is confirmed.
+
+  Also seen with item 4: the chooser for a name-less message with no card lists the dishes of the last `RECENT_PLANS` = 3 saved plans within `RECENT_DAYS` = 14 mixed together, with no hint of which meal each came from (memory write 29 had 8 candidates; see also "The dish chooser's candidates are not capped in the data").
+
+  Direction decided with the user (2026-12-04): **memory first, and the main flow uses its result** (rejected: one model doing both reading and memory, because it merges `follow_up_v12` with `memory_v2` and `parse_v10` with `memory_v2`, forces one model where the two now differ, deepseek-flash and gpt-6-luna, and resets the reader, parser and memory baselines; rejected too: answering only "记给哪道菜？" and making the user ask for the swap again, as not smart enough).
+  - The turn waits for the memory job first; the job's result (the dish the message is about, the rules saved as lasting, whether it is memory only, whether it waits for a choice or a confirmation) goes into the reader's input.
+  - Prompts: see "Prompts under this split" below (only the reader gets a new version).
+  - Ask at most once, and use the one answer for both sides:
+
+    | Memory | Reader | What happens |
+    |---|---|---|
+    | sure of the dish | sure, same dish | no question |
+    | sure | names another dish (after seeing memory's dish) | no question. The note keeps memory's dish and the swap keeps the reader's; code overrules neither, and the turn's planning record gets an event for the disagreement. Decided with the user 2026-12-04: two cases look the same to code, (1) one dish meant and judged differently ("第一个太咸了，换一个": the swap should be the first dish) and (2) two dishes meant ("红烧肉太咸了，把白菜换了": note on 红烧肉, swap 白菜, both right); letting memory win breaks (2) and asking is clumsy in (2), so only the reader, which sees the words, can tell them apart. Its new version says: words that point at the judged dish ("换一个", "换掉它", "这个不要了") take memory's dish; words that name another dish take that one; unsure → `ambiguous`, and the one question. Evaluation cases: (1), (2), and an unclear one that asks |
+    | waiting for a choice | sure, not `ambiguous` | no question; the memory line takes the reader's dish |
+    | waiting for a choice | `ambiguous` and the turn changes the plan | one question "你说的是哪道？"; the answer sets the memory line and the swap, and the turn goes on |
+
+    A memory-only message keeps the chooser under the message, and its reply asks "记给哪道菜？" instead of "好的，记下了。".
+  - "Go on after the choice" reuses the graph's existing pause and resume (`interrupt` and `POST /threads/{id}/resume`, as the diner card and the style question do); the answer must also update the memory line, not go through the memory choose endpoint separately.
+  - The conflict question stores the dish ids it names, and a "yes" swaps those.
+  - Evaluation: see "Prompts under this split" below.
+  - **One judgement, one model (user 2026-12-04).** Five judgements are now made by two or three models each, which is where most of the disagreements above come from. Each gets one owner; the others take its result as input:
+
+    | Judgement | Made now by | Owner | What changes |
+    |---|---|---|---|
+    | A. Does the message ask anything of the meal? | memory (`only_memory`), route (`plan` / `revise` / `other`), reader (`kind`) | memory's `only_memory` | A memory-only message makes no route or reader call at all (one model call fewer per feedback message, and the gate goes away); any other message is routed or read as now |
+    | B. Which dish? | memory (code and `match_v1`), reader (`remove` ids) | memory | the reader gets the dish; when both are sure and differ, see the undecided row above |
+    | C. Lasting rule or this meal only? | memory (the user's own rules), parse (`self_rules`, `friend_rules`), reader (`meal_avoid`) | lasting rules of the user: memory; rules of friends and guests: parse (`memory_v2` returns nothing for other people); this meal only: reader or parse | the reader leaves a food just saved as the user's lasting rule out of `meal_avoid`; code keeps the diner card from offering an allergy that the memory line is already offering |
+    | D. Which card dishes go against a taste? | `conflict_v1`, reader (`wish_targets`) | `conflict_v1` | a "yes" to the conflict question swaps the dishes it named |
+    | E. The taste | memory (lasting preference), parse (`query`), reader (`wish`) | both kept: lasting to memory, this meal to the reader or parse | the reader is told the words were also saved as a preference, so the two agree |
+
+  - **Prompts under this split:**
+
+    | Prompt | Change? | Why |
+    |---|---|---|
+    | `follow_up_v12` | **new version** | B, C (this meal), D and E land here. An input block "what memory settled": the dish the message is about, the foods just saved as the user's lasting rules, the words saved as a preference, the dishes the last conflict question named. Rules: "那个 / 这道" is that dish; a food just saved as a lasting rule is not put in `meal_avoid`; a complaint about a dish is not the wish; "好" after a conflict question accepts swapping those dishes. About 8-10 of its 44 lines, plus 3-4 examples. Check `follow_up_v13` / `v14` (present, not in use) before numbering it. |
+    | `route_v6` | no | A is memory's; route works as now on every other message |
+    | `parse_v10` | no (optional later) | With memory first the rule is saved before `not_yet_known` runs, so the diner card does not offer it again. The one gap is an allergy: the memory line only offers it, nothing is saved yet, so code must exclude an allergy the memory line is offering. Dropping `self_rules` from parse can be its own later version. |
+    | `memory_v2` | not for this split | `only_memory` exists and was measured (0 false gates in round 1). As the only judge of A its mistakes now cost more: watch false gates in every memory round. |
+    | `match_v1`, `conflict_v1` | no | their results are reused, not changed |
+    | `pick_v6`, `planner_v5` | not now | new versions only when part two gives them notes, ratings and preferences |
+
+    Separate from the split but worth doing beside it: `memory_v3` with the open memory prompt items (a note marked as a complaint or not, first; the repeated example; "最近不吃X").
+
+    Evaluation: the new reader version needs a planning round, with cases that carry memory's result (both sides sure, one side sure, both unsure and asked, the swap after the answer, "好" after a conflict question, "我不吃韭菜" kept out of `meal_avoid`); skipping route and reader for memory-only messages and the allergy exclusion are tested in code, and every memory round reports false gates on its own; `memory_v3`, if made, needs a memory round on the development and held-out sets.
+- `Open` **What each model sees: slices and retold outputs (discussion with the user, 2026-12-04) (→ T1.6 part two design, its own section; after the two-flow split).** Besides doing overlapping work (see the two-flow item above), the models see different slices of the conversation, and several see only an earlier model's structured output, which the next model takes as fact:
+
+  | Model | Conversation | Other input | Kind |
+  |---|---|---|---|
+  | `route_v6` | all of it | none | full |
+  | `follow_up_v12` | all of it | plan, rules, conditions | full |
+  | `parse_v10` | all of it, with the app's questions and plan line | none | full |
+  | `memory_v2` | the last `CONTEXT_TURNS` = 3 exchanges, each cut to `EARLIER_MAX_CHARS` = 200 | preferences, rules, recent plans' dishes, the card's dishes | partial |
+  | `match_v1` | none, one dish name | up to 5 candidate titles | fragment |
+  | `conflict_v1` | none, not even the message | preference texts, card dish titles (no ingredients) | fragment |
+  | `planner_v5` | none | shortlist, parse's request summary | earlier model's output |
+  | `pick_v6` | none; a slot's quoted words only | the reader's `wish`, code's frame, plan, rules | earlier model's output |
+
+  How it goes wrong, planning run 97 as a chain: the user said "太咸了，换一个"; the reader wrote the wish "不太咸的辣菜", joining the earlier "辣菜" with the complaint, though its prompt asks for the user's own words; the picker, which sees no conversation and is told to choose from the wish and not from the quoted words, looked for a spicy dish that is not salty, chose 豆瓣鸡, and made up a reason ("不必靠大量酱油或盐"). The user may only have meant "this one is salty, swap it". Same pattern: "第一个菜很咸" taken as the wish and quoted back; `conflict_v1` judging "腻" from titles alone; memory's 3 exchanges of 200 characters losing what "那个" points at in a long thread.
+
+  Three patterns: (1) a retelling taken as the user's words (structured fields such as `wish`, `query` or the request summary are a model's reading, used downstream as what the user said; the most dangerous); (2) a model missing what it needs to judge (`conflict_v1` without ingredients, the picker without notes and ratings); (3) truncation (memory's context).
+
+  More is not simply better: the picker was kept from the words on purpose ("A removal's quote reads to the picker as what the user wants", plan 3b-2 (one), closed: with "今晚鸡肉就算了" it searched 鸡肉), and a full conversation costs more and lets old wishes leak in. The gap is that there is no shared version every model accepts, with each part marked by where it came from.
+
+  Proposal: one "turn record" after memory and the reader, given to every later model instead of each earlier model's output:
+
+  | Part | Content | Marked as |
+  |---|---|---|
+  | The words | this message verbatim, always carried | the user's |
+  | Settled facts | the dish (id), rules, preferences and notes saved, the dishes removed | memory, reader or code, saying which |
+  | Readings | this meal's taste wish and conditions | a model's reading, never the user's words |
+  | Related memory | the notes and ratings of the dishes involved, related preferences | added in part two |
+
+  Per pattern: (1) readings kept apart from the words, prompts saying the wish is the reader's reading and the basis is the words plus the settled facts; code can check that `wish` comes from this turn's words and flag it when not; (2) `conflict_v1` gets each dish's main ingredients, the picker gets notes and ratings in part two; (3) memory's turn and character limits revisited from evaluation results. Touches the input format of the reader, picker, planner and conflict prompts (new versions and evaluation rounds for each).
+- `Open` **Any note on a card dish asks to swap it, even a good one (code review with the user, 2026-12-04) (→ the next memory prompt version; first in line among the memory fixes).** `plan_conflicts` (`memory/conflict.py`) asks "要把“X”换掉吗？" for a rating only at `SWAP_MAX_SCORE` = 2 or lower, but for a note on a dish of the card whatever it says: "这道刚刚好，下次照这样做" saved as a note would be answered "好的，记下了。要把“X”换掉吗？". Code decides here what only the words can tell. Fix idea: the extraction marks each note as a complaint or not (a new field in the next memory prompt version, measured on the development and held-out sets), and only a complaint counts as a reason to swap.
+- `Note` **A restriction word list decides one notice on the diner card (code review with the user, 2026-12-04).** `RESTRICTION_WORDS` (`agent/diners.py`: "过敏", "不吃", "不能吃", "忌口", "吃素", "素食" and English ones) shows the card's notice when such a word is in the request and the parse found no rule. "今天不吃辣" or "不吃也行" match too. It changes only that notice, never the plan, so it is low risk; noted as one more place where code reads the user's words.
+- `Open` **The plan card's notes marker goes stale within the session (final review, 2026-12-04) (→ the code-only plan after this branch).** `PlanCard.tsx` fetches the note counts only when the card's recipe ids change, so after "第一个菜很咸" adds a note to a card dish the card shows no "笔记 1" until a reload, and after an undo it still shows the old count. Fix: refetch when a `memory` event or a memory line change touches a recipe on the card (for example a counter in `ChatPage` passed down as a key), or whenever the notes panel closes.

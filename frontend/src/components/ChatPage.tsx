@@ -10,7 +10,7 @@ import type { DinerDraft } from "@/components/DinerCard";
 import { MessageList } from "@/components/MessageList";
 import { PlansView } from "@/components/PlansView";
 import { RequestStyleSwitch } from "@/components/RequestStyleSwitch";
-import { ApiError } from "@/lib/api";
+import { ApiError, type MemoryItem } from "@/lib/api";
 import {
   type ChatEvent,
   type ChatPlan,
@@ -31,6 +31,7 @@ import {
   storedThreadId,
   storeThreadId,
   type ThreadItem,
+  threadItem,
 } from "@/lib/chat";
 import { type Conversation, listConversations } from "@/lib/history";
 import type { ListView, SaveResult } from "@/lib/shopping";
@@ -238,6 +239,17 @@ export function ChatPage() {
         );
         break;
       }
+      case "memory": {
+        // Under the message it came from: the last user item, before the assistant's reply.
+        const item = threadItem(event.data);
+        setItems((current) => {
+          const same = current.findIndex((other) => other.type === "memory" && other.writeId === event.data.write_id);
+          if (same !== -1) return current.map((other, i) => (i === same ? item : other));
+          const at = current.findLastIndex((other) => other.type === "user");
+          return at === -1 ? [...current, item] : [...current.slice(0, at + 1), item, ...current.slice(at + 1)];
+        });
+        break;
+      }
       case "saved":
         seen.saved = true;
         setSavedPlanId(event.data.plan_id);
@@ -432,6 +444,14 @@ export function ChatPage() {
     setPlansReload((count) => count + 1);
   }
 
+  /** A memory line was undone, chosen or answered: the returned item replaces the old one. */
+  function memoryChanged(updated: MemoryItem) {
+    const item = threadItem(updated);
+    setItems((current) =>
+      current.map((other) => (other.type === "memory" && other.writeId === updated.write_id ? item : other)),
+    );
+  }
+
   /** A manual edit returned the newest plan card: it replaces that reply's plan in place. */
   function edited(plan: ChatPlan) {
     // A run started since the edit was sent: its card is newer than this response.
@@ -611,6 +631,7 @@ export function ChatPage() {
           editable={editable && !loading}
           threadId={threadId}
           onEdited={edited}
+          onMemoryChange={memoryChanged}
           onEditRefused={editRefused}
           onEditing={editingChanged}
           savedPlanId={savedPlanId}

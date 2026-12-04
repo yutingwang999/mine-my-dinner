@@ -96,7 +96,15 @@
     "already_in_plan": "This dish is already in the plan.",
     "not_in_plan": "This dish is no longer in the plan.",
     "conversation_exists": "This conversation has new messages again, so the plan can't be deleted.",
-    "stream_interrupted": "The connection was interrupted. Please try again."
+    "stream_interrupted": "The connection was interrupted. Please try again.",
+    "not_undoable": "This line can't be undone.",
+    "not_choosable": "This line no longer needs a choice.",
+    "not_offered": "This line has already been handled.",
+    "memory_changed": "This memory was changed since, so it wasn't undone.",
+    "already_undone": "Already undone.",
+    "not_a_candidate": "Pick one of the listed dishes.",
+    "duplicate_note": "That note already exists.",
+    "duplicate_preference": "That preference already exists."
   },
   "review": {
     "amountVague": "Unspecified amount",
@@ -381,6 +389,34 @@
     "low": "Low",
     "none": "None"
   },
+  "recipeMemory": {
+    "title": "My notes",
+    "rating": "Rating",
+    "stars": "{n, plural, one {# star} other {# stars}}",
+    "clearRating": "Clear rating",
+    "noNotes": "No notes yet",
+    "noteText": "Note",
+    "addNote": "Add a note",
+    "notesTitle": "Notes",
+    "markerCount": "{n, plural, one {# note} other {# notes}}",
+    "markerLabel": "Notes for “{title}” ({n})"
+  },
+  "tasteMemory": {
+    "title": "My taste",
+    "none": "No preferences yet.",
+    "noted": "{days, plural, =0 {Noted today} one {Noted # day ago} other {Noted # days ago}}",
+    "stale": "{days, plural, one {Noted # day ago — still true?} other {Noted # days ago — still true?}}",
+    "stillTrue": "Still true",
+    "preferenceText": "Preference",
+    "addPreference": "Add a preference",
+    "replaced": "Replaced ({n})",
+    "replacedBy": "Replaced by “{replacement}”",
+    "replacedByDeleted": "Replaced by a deleted memory",
+    "deletedMemory": "This memory was deleted",
+    "clearHistory": "Clear all history",
+    "clearHistoryConfirm": "Clear all history?",
+    "addOpen": "Add preference"
+  },
   "people": {
     "title": "People",
     "me": "Me",
@@ -524,6 +560,30 @@
   },
   "chat": {
     "title": "Plan a meal",
+    "memory": {
+      "rating": "Noted: {title}, {score} out of 5",
+      "note": "Note saved for {title}: {text}",
+      "said": " (you said “{said}”)",
+      "preferenceAdd": "Preference saved: {text}",
+      "preferenceReplaces": "Preference saved: {text} (replaces “{old}”)",
+      "preferenceSame": "Already noted: {text}",
+      "ruleRestriction": "Saved as something you don't eat: {shown}",
+      "ruleDislike": "Saved as something you don't like: {shown}",
+      "ruleKnown": "Already saved: {shown}",
+      "allergyOffer": "Save “{name}” as your allergy?",
+      "allergyAccept": "Save as allergy",
+      "allergyDecline": "No",
+      "allergyConfirmed": "Allergy saved: {name}",
+      "textOffer": "“{food}” isn't in the dictionary, so it can't be saved as an allergy. Save it as a text rule for now? It only catches dishes that name it. To save it as an allergy, add it on the dictionary page and say it again.",
+      "textAccept": "Save as rule",
+      "allergyDeclined": "Not saved as an allergy",
+      "choose": "Which dish is this for?",
+      "chooseNone": "None of these",
+      "notFound": "Couldn't find “{dish}”, so nothing was saved.",
+      "dismissed": "Dismissed",
+      "undo": "Undo",
+      "undone": "Undone"
+    },
     "history": {
       "navLabel": "Conversations",
       "openMenu": "Open the conversation list",
@@ -585,7 +645,8 @@
       "search": "Searching your recipes…",
       "check": "Checking the plan against the rules…",
       "retry": "Adjusting the plan…",
-      "present": "Writing up the plan…"
+      "present": "Writing up the plan…",
+      "reply": "Replying…"
     },
     "requestStyle": {
       "title": "When you leave details out, such as how many people or whether to shop, how should I handle it?",

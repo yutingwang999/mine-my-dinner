@@ -15,8 +15,9 @@ import {
   useConflictText,
   usePlanEdit,
 } from "@/components/PlanEditor";
+import { DishNotes } from "@/components/RecipeMemory";
 import { RecipeToggles } from "@/components/RecipeToggles";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import {
   type ChatPlan,
   KNOWN_ACTIONS,
@@ -457,6 +458,29 @@ export function PlanCard({
   const tWarning = useTranslations("chat.warning");
   const tAction = useTranslations("chat.action");
   const tDish = useTranslations("dishType");
+  const tMemory = useTranslations("recipeMemory");
+  const [noteCounts, setNoteCounts] = useState<Record<string, number>>({});
+  const [notesOpen, setNotesOpen] = useState<Set<number>>(new Set());
+  // One counts request per render of the card's dishes; a failed one just shows no marker.
+  const recipeIdsKey = plan.recipes.map((recipe) => recipe.id).join(",");
+  useEffect(() => {
+    if (recipeIdsKey === "") return;
+    let active = true;
+    api
+      .noteCounts(recipeIdsKey.split(",").map(Number))
+      .then((counts) => active && setNoteCounts(counts))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [recipeIdsKey]);
+  function toggleNotes(recipeId: number) {
+    setNotesOpen((current) => {
+      const next = new Set(current);
+      if (!next.delete(recipeId)) next.add(recipeId);
+      return next;
+    });
+  }
   const tSource = useTranslations("timeSource");
   const tUnit = useTranslations("unit");
 
@@ -602,7 +626,23 @@ export function PlanCard({
               >
                 <RecipeToggles
                   recipeId={recipe.id}
-                  title={<strong>{recipe.title}</strong>}
+                  title={
+                    <span className="plan-dish-title">
+                      <strong>{recipe.title}</strong>
+                      {(noteCounts[recipe.id] ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          className="btn-small plan-note-marker"
+                          aria-expanded={notesOpen.has(recipe.id)}
+                          aria-label={tMemory("markerLabel", { title: recipe.title, n: noteCounts[recipe.id] })}
+                          onClick={() => toggleNotes(recipe.id)}
+                        >
+                          {tMemory("markerCount", { n: noteCounts[recipe.id] })}{" "}
+                          <span aria-hidden="true">{notesOpen.has(recipe.id) ? "▴" : "▾"}</span>
+                        </button>
+                      )}
+                    </span>
+                  }
                   missing={missing}
                   actions={
                     controls ? (
@@ -642,6 +682,12 @@ export function PlanCard({
                       controls={controls}
                       disabled={editDisabled}
                     />
+                  )}
+                  {notesOpen.has(recipe.id) && (
+                    <div className="dish-panel dish-notes-panel">
+                      <h3>{tMemory("notesTitle")}</h3>
+                      <DishNotes recipeId={recipe.id} />
+                    </div>
                   )}
                 </RecipeToggles>
               </li>

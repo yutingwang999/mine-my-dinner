@@ -1,5 +1,6 @@
 from minemydinner.models.agent import AppPreference, Conversation, PlanningRun
 from minemydinner.models.base import Base
+from minemydinner.models.memory import MemoryWrite
 from minemydinner.models.people import (
     AlwaysInStock,
     CookwareOwned,
@@ -39,6 +40,7 @@ __all__ = [
     "LlmCall",
     "MealPlan",
     "MealPlanItem",
+    "MemoryWrite",
     "PlanningRun",
     "Rating",
     "Recipe",

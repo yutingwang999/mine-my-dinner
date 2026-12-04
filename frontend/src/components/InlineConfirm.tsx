@@ -11,6 +11,8 @@ type Props = {
   onCancel: () => void;
   /** Disables the confirm button and Escape while the action runs. */
   busy?: boolean;
+  /** The small button size, for a row of small actions. */
+  small?: boolean;
   /** For layout only (position, width), never for look. */
   className?: string;
   /** Shown after the buttons, such as an error line. */
@@ -22,7 +24,7 @@ type Props = {
  * grey text, then a solid danger confirm and a text cancel. The confirm button gets the
  * focus when it opens, and Escape cancels. The caller returns the focus to its trigger.
  */
-export function InlineConfirm({ text, confirmLabel, onConfirm, onCancel, busy = false, className, children }: Props) {
+export function InlineConfirm({ text, confirmLabel, onConfirm, onCancel, busy = false, small = false, className, children }: Props) {
   const t = useTranslations("common");
   const textId = useId();
   const confirmButton = useRef<HTMLButtonElement>(null);
@@ -47,10 +49,10 @@ export function InlineConfirm({ text, confirmLabel, onConfirm, onCancel, busy = 
         {text}
       </span>
       <span className="inline-confirm-actions">
-        <button ref={confirmButton} type="button" className="btn-danger" disabled={busy} onClick={onConfirm}>
+        <button ref={confirmButton} type="button" className={small ? "btn-danger btn-small" : "btn-danger"} disabled={busy} onClick={onConfirm}>
           {confirmLabel}
         </button>
-        <button type="button" className="btn-text" onClick={onCancel}>
+        <button type="button" className={small ? "btn-text btn-small" : "btn-text"} onClick={onCancel}>
           {t("cancel")}
         </button>
       </span>

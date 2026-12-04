@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from minemydinner.agent.checkpoint import open_checkpointer
+from minemydinner.agent.checkpoint import open_checkpointer, open_store
 from minemydinner.api import (
     chat,
     conversations,
@@ -14,6 +14,7 @@ from minemydinner.api import (
     dictionary,
     imports,
     inventory,
+    memory,
     plan_edits,
     plan_history,
     preferences,
@@ -44,8 +45,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # A thread, so a slow provider never delays startup.
     threading.Thread(target=_retry_embeddings_in_background, daemon=True).start()
     # The chat endpoint builds its graph on this saver.
-    with open_checkpointer(database_url) as saver:
+    with open_checkpointer(database_url) as saver, open_store(database_url) as store:
         app.state.checkpointer = saver
+        app.state.store = store
         yield
     engine.dispose()
 
@@ -58,6 +60,7 @@ app.include_router(dictionary.router)
 app.include_router(inventory.router)
 app.include_router(diners.router)
 app.include_router(preferences.router)
+app.include_router(memory.router)
 app.include_router(chat.router)
 app.include_router(plan_edits.router)
 app.include_router(saved_plans.router)

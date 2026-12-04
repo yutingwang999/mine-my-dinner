@@ -52,6 +52,27 @@ def saved_constraints(values: dict) -> dict:
     }
 
 
+def strip_diner(constraints: dict, edits: list, diner_id: int) -> tuple[dict, list]:
+    """A saved plan without a deleted friend (spec 6.9): their id leaves `diner_ids`, their
+    meal rules leave `guest_rules`, and the edit log keeps each entry's action, dish and time
+    but drops the overrides of their rules. The headcount stays. Returns new objects."""
+    key = f"diner:{diner_id}"
+    stripped = {
+        **constraints,
+        "diner_ids": [i for i in constraints.get("diner_ids") or [] if i != diner_id],
+        "guest_rules": [
+            rule for rule in constraints.get("guest_rules") or [] if rule.get("diner_key") != key
+        ],
+    }
+    log = []
+    for entry in edits:
+        if "overrides" in entry:
+            kept = [o for o in entry["overrides"] or [] if o.get("diner_key") != key]
+            entry = {**entry, "overrides": kept}
+        log.append(dict(entry))
+    return stripped, log
+
+
 def write_saved_plan(
     session: Session, thread_id: str, values: dict, card: dict, plan_id: int | None
 ) -> int:

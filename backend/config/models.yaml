@@ -103,6 +103,38 @@ tasks:
     requires: [tool_calling]
     essential: false
     timeout_seconds: 60
+  # The memory extraction on each chat message (T1.6). Not essential: a failure or the
+  # monthly cap only skips remembering, never the turn.
+  memory:
+    primary: openai
+    fallback: gemini
+    requires: [strict_json]
+    essential: false
+    timeout_seconds: 30
+  # Which library recipe a dish name the user said means, when no single title is equal
+  # (T1.6). Same models as memory; a failure only leaves the dish to the user's choice.
+  memory_match:
+    primary: openai
+    fallback: gemini
+    requires: [strict_json]
+    essential: false
+    timeout_seconds: 30
+  # Which dishes of the current plan a newly stated taste goes against (T1.6 Task 6b). The
+  # call runs inside the memory job, which the turn's gate waits on within the job's 20 s
+  # deadline, so it has a short timeout and no fallback (a second try would not fit). A
+  # failure only means no question about the plan.
+  memory_conflict:
+    primary: openai
+    requires: [strict_json]
+    essential: false
+    timeout_seconds: 8
+  # The memory evaluation script. Same models as memory, counted and capped.
+  memory_eval:
+    primary: openai
+    fallback: gemini
+    requires: [strict_json]
+    essential: false
+    timeout_seconds: 30
   embeddings:
     primary: gemini_embedding
     requires: [embeddings]

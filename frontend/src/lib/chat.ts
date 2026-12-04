@@ -1,6 +1,7 @@
 import {
   type Allergen,
   type DishType,
+  type MemoryItem,
   fetchOrFail,
   type Rule,
   type RuleType,
@@ -197,6 +198,8 @@ export type ChatEvent =
   | { event: "interrupt"; data: Pending }
   | { event: "error"; data: { code: string } }
   | { event: "token"; data: { text: string } }
+  /** What this message made the chat remember (backend `client_memory`); it follows the graph run. */
+  | { event: "memory"; data: MemoryItem }
   | { event: "done"; data: Record<string, never> };
 
 /** One entry of the conversation as shown: a user line, an assistant reply (with its plan), or a question. */
@@ -210,7 +213,8 @@ export type ThreadItem =
       /** Set on the reply whose card was saved; `current` is false once that card changed. */
       saved?: SavedMark | null;
     }
-  | { type: "question"; value: AskedQuestion };
+  | { type: "question"; value: AskedQuestion }
+  | { type: "memory"; writeId: number; userIndex: number; lines: MemoryItem["lines"] };
 
 /** A question as the history records it; the diner card keeps only a summary (null when skipped). */
 export type AskedQuestion =
@@ -232,7 +236,7 @@ export type ThreadState = {
 };
 
 type RawThread = {
-  items: ThreadItem[];
+  items: (ThreadItem | MemoryItem)[];
   pending: Pending | null;
   editable: boolean;
   saved_plan_id: number | null;
@@ -358,10 +362,17 @@ export function resume(
   return post(`/api/chat/threads/${threadId}/resume`, { value, locale });
 }
 
+/** A memory item arrives in the backend's shape; the other items are used as they are. */
+export function threadItem(item: ThreadItem | MemoryItem): ThreadItem {
+  return "write_id" in item
+    ? { type: "memory", writeId: item.write_id, userIndex: item.user_index, lines: item.lines }
+    : item;
+}
+
 export async function loadThread(threadId: string): Promise<ThreadState> {
   const raw = (await (await get(`/api/chat/threads/${threadId}`)).json()) as RawThread;
   return {
-    items: raw.items,
+    items: raw.items.map(threadItem),
     pending: raw.pending,
     editable: raw.editable,
     savedPlanId: raw.saved_plan_id,

@@ -96,7 +96,15 @@
     "already_in_plan": "这道菜已在方案中。",
     "not_in_plan": "这道菜已不在方案中。",
     "conversation_exists": "这个对话又有了新内容，方案不能删除。",
-    "stream_interrupted": "连接中断了，请重试。"
+    "stream_interrupted": "连接中断了，请重试。",
+    "not_undoable": "这一条不能撤销。",
+    "not_choosable": "这一条已经不需要选择了。",
+    "not_offered": "这一条已经处理过了。",
+    "memory_changed": "这条记忆后来改过了，没有撤销。",
+    "already_undone": "已经撤销过了。",
+    "not_a_candidate": "请从列出的菜里选。",
+    "duplicate_note": "已经有一样的笔记了。",
+    "duplicate_preference": "这条偏好已经有了。"
   },
   "review": {
     "amountVague": "适量",
@@ -381,6 +389,34 @@
     "low": "少量",
     "none": "没有"
   },
+  "recipeMemory": {
+    "title": "我的评价",
+    "rating": "评分",
+    "stars": "{n} 星",
+    "clearRating": "清除评分",
+    "noNotes": "还没有笔记",
+    "noteText": "笔记",
+    "addNote": "加一条笔记",
+    "notesTitle": "笔记",
+    "markerCount": "笔记 {n}",
+    "markerLabel": "“{title}”的笔记（{n}）"
+  },
+  "tasteMemory": {
+    "title": "我的口味偏好",
+    "none": "还没有记录偏好。",
+    "noted": "{days, plural, =0 {今天记的} other {记了 # 天}}",
+    "stale": "已记了 {days} 天，还适用吗？",
+    "stillTrue": "仍然适用",
+    "preferenceText": "偏好",
+    "addPreference": "加一条偏好",
+    "replaced": "已替换的（{n}）",
+    "replacedBy": "被“{replacement}”替换",
+    "replacedByDeleted": "被已删除的记忆替换",
+    "deletedMemory": "此记忆已删除",
+    "clearHistory": "清空全部历史记忆",
+    "clearHistoryConfirm": "清空全部历史记忆？",
+    "addOpen": "加偏好"
+  },
   "people": {
     "title": "用餐者",
     "me": "我",
@@ -524,6 +560,30 @@
   },
   "chat": {
     "title": "规划一餐",
+    "memory": {
+      "rating": "已记下：{title} {score} 分",
+      "note": "已记下笔记：{title}——{text}",
+      "said": "（你说的是“{said}”）",
+      "preferenceAdd": "已记下偏好：{text}",
+      "preferenceReplaces": "已记下偏好：{text}（替换了“{old}”）",
+      "preferenceSame": "这条偏好之前记过了：{text}",
+      "ruleRestriction": "已记下忌口：{shown}",
+      "ruleDislike": "已记下不喜欢：{shown}",
+      "ruleKnown": "之前已经记过：{shown}",
+      "allergyOffer": "要把“{name}”记为你的过敏吗？",
+      "allergyAccept": "记为过敏",
+      "allergyDecline": "不用",
+      "allergyConfirmed": "已记下过敏：{name}",
+      "textOffer": "词典里没有“{food}”，没法记成过敏。先记成忌口文字，只能挡住名字里写着它的菜。想记成过敏，请先在词典页添加这个食材，再说一次。",
+      "textAccept": "记为忌口",
+      "allergyDeclined": "没有记为过敏",
+      "choose": "记给哪道菜？",
+      "chooseNone": "都不是",
+      "notFound": "没找到“{dish}”这道菜，没有记下。",
+      "dismissed": "已忽略",
+      "undo": "撤销",
+      "undone": "已撤销"
+    },
     "history": {
       "navLabel": "对话列表",
       "openMenu": "打开对话列表",
@@ -585,7 +645,8 @@
       "search": "正在搜索你的菜谱…",
       "check": "正在按规则检查方案…",
       "retry": "正在调整方案…",
-      "present": "正在整理方案…"
+      "present": "正在整理方案…",
+      "reply": "正在回复…"
     },
     "requestStyle": {
       "title": "当你没说清楚细节（比如几个人吃、要不要买菜）时，我该怎么处理？",

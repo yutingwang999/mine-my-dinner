@@ -13,6 +13,9 @@ CHECKPOINT_TABLES = {
     "checkpoint_blobs",
     "checkpoint_writes",
     "checkpoint_migrations",
+    # The memory Store creates and migrates these itself.
+    "store",
+    "store_migrations",
 }
 
 

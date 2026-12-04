@@ -7,6 +7,7 @@ import { ConfirmDelete } from "@/components/ConfirmDelete";
 import { Notice } from "@/components/Notice";
 import { PagedList } from "@/components/PagedList";
 import { AddRule, useRuleText } from "@/components/RuleFields";
+import { TastePreferences } from "@/components/TastePreferences";
 import { api, type Diner } from "@/lib/api";
 import { Link } from "@/i18n/navigation";
 import { useErrorText } from "@/lib/errors";
@@ -149,6 +150,11 @@ function DinerCard({ diner, onChanged }: { diner: Diner; onChanged: () => void }
         <Notice kind="warning" inline role="alert" className="person-note">
           {errorText(error)}
         </Notice>
+      )}
+      {diner.is_self && (
+        <div className="person-taste">
+          <TastePreferences />
+        </div>
       )}
     </li>
   );
