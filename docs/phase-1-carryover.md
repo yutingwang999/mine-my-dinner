@@ -46,8 +46,8 @@ Counts per section (2026-12-04; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 23 | 3 | 1 | 5 |
-| Deferred from the T1.6 memory fixes | 11 | 0 | 0 | 0 |
-| **Total** | **230** | **39** | **8** | **124** |
+| Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 0 |
+| **Total** | **231** | **39** | **8** | **124** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1282,3 +1282,4 @@ Minor findings deferred during the task reviews of the code-only plan after memo
 - `Open` **The chooser groups recent dishes by date, not by plan (Task 4 review) (→ only if it starts to matter).** Two saved plans of the same day fall under one label, and the label ("12月1日 的计划" / "Plan of Dec 1") has no year; with the 14-day window this only matters around New Year.
 - `Open` **Note-count tests miss three cases (Task 4 review) (→ the next change to the note-count map).** No test for switching conversations (map reset, a late answer from the previous conversation dropped), for the zh group label, or for a card whose ids were already requested.
 - `Open` **`.memory-group-label` has no CSS rule (Task 4 review) (→ the browser check of this branch).** The chooser's group label uses the default text style; the layout was not looked at in a browser before the browser check.
+- `Open` **A named dish missing its listed id ignores the listed dishes (memory evaluation round 2, 2026-12-04) (→ `memory_v3` or the next change to `resolve_dish`).** When the extraction gives a dish name without the recipe id of a listed (card or recent) dish, `resolve_dish` looks only at the library: titles containing the name go straight to the matcher, without the dictionary's alias-aware retrieval and without the listed dishes. Seen in round 2: "鸡蛋炒得太老了" with 番茄炒蛋 listed gave "鸡蛋" with no id in 2 of 3 runs, and the only candidate was 蒸鸡蛋羹 (asked, not written). Options: put the listed dishes that match the name by alias first among the candidates, or have the next prompt version always give a listed dish's id.

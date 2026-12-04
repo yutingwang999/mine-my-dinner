@@ -65,7 +65,8 @@ The thresholds agreed with the user after round 1 (2026-12-04), against the base
 
 | Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **1** | `20261204T043559Z-dev` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000098 | 3605 ms |
+| 1 | `20261204T043559Z-dev` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000098 | 3605 ms |
+| **2** | `20261204T125525Z-dev` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000100 | 3845 ms |
 
 ## Comparison: held-out set (`memory_heldout.yaml`)
 
@@ -98,3 +99,12 @@ Bold rounds in the tables hold the results of record for the current code.
   - Development set: at least 90% of cases pass all three runs.
   - Held-out set: at least 85% of cases pass all three runs (baseline: 27/27, round 1 rescored).
   - No step back: against the baseline (development round 1, held-out round 1 rescored), every case that passed and fails later is explained.
+
+### Round 2: dish matching by exact title only (2026-12-04)
+
+- **Commit:** `5243fd2` (branch `feat/phase-1-t1-6-memory-fixes`). Prompts unchanged (`memory_v2` + `match_v1` + `conflict_v1`), same models as round 1; no call fell back or failed. Test database, three runs of the development set only (the user agreed to a development rerun for this branch).
+- **What changed since round 1:** code only, in dish resolution (`2b4216a`): only an exact title (case folded) is written at once; titles that contain the name (a Latin name by whole word with a trailing s/es plural, a CJK name by containment) go to the matching model, even a single one. The extraction's input and the prompts did not change.
+- **Development set (66 cases):** 63 cases passed all three runs (95%, above the 90% threshold); false memory 0, false gates 0, rule precision and recall 1.00. Cost $0.0198 for the three runs ($0.000100 per message).
+  - `alias_egg_by_name_en` (0/3 in round 1) now passes 2 of 3: "egg" no longer finds "Garlic Eggplant", and the three egg dishes are offered. Run 3 failed only on `extra_item:rating`, the same extra rating the model gave in round 1's run 3 (a model reading, not code).
+  - **Step back, explained:** `alias_egg_listed_zh` (3/3 in round 1, now 1/3) and `alias_eggplant_listed_zh` (3/3, now 2/3) failed `wrong_dish:note`. In each failed run the extraction model gave the dish name ("鸡蛋", "茄子") without the listed dish's recipe id, which it gave in every round 1 run; the extraction's input is unchanged, so this is the model's run-to-run variation. Code then resolved the name against the library: for "茄子" it offered 鱼香茄子 and 肉末茄子 (round 1's code did the same); for "鸡蛋" the only containing title is 蒸鸡蛋羹, which the matcher was unsure of, so the user would be asked with that one dish. Round 1's code would have written the note to 蒸鸡蛋羹 without asking. The listed dish (番茄炒蛋, whose title says "蛋", the dictionary's alias of 鸡蛋) is not among the candidates, because a name with containing titles never goes to the alias-aware retrieval and never looks at the listed dishes (`docs/phase-1-carryover.md`, "A named dish missing its listed id ignores the listed dishes").
+- **Results of record** for the current code: round 2 for the development set; the held-out set was not rerun (round 1 rescored stays its baseline).
