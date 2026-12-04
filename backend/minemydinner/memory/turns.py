@@ -2,7 +2,7 @@
 
 A user's typed message starts one extraction job per thread, which runs alongside the turn's
 own route or reader call. The graph's `other` node waits for it (a feedback-only message gets
-the fixed `MEMORY_REPLY`), and the stream takes it at the end of the turn to send the memory
+the fixed reply `memory_turn_reply` chooses from the line states), and the stream takes it at the end of the turn to send the memory
 item. The job never decides the turn: a failed or slow job is the same as no memory.
 """
 
@@ -64,14 +64,6 @@ CONFLICT_TASK = "memory_conflict"
 Job = Callable[[], MemoryTurn | None]
 
 
-def memory_reply(locale: str) -> str:
-    return MEMORY_REPLY["zh"] if locale == "zh" else MEMORY_REPLY["en"]
-
-
-def not_found_reply(locale: str) -> str:
-    return NOT_FOUND_REPLY["zh"] if locale == "zh" else NOT_FOUND_REPLY["en"]
-
-
 def memory_turn_reply(decisions: list[dict], locale: str) -> str:
     """The fixed reply of a memory-only turn, from the lines' states and kinds only. A line
     that waits for the user (`choose`, `offered`) is named first, even beside written lines;
@@ -86,13 +78,18 @@ def memory_turn_reply(decisions: list[dict], locale: str) -> str:
         return CHOOSE_REPLY[key]
     if offered:
         return OFFERED_REPLY[key]
-    if all(state == "not_found" for state in states):
-        return NOT_FOUND_REPLY[key]
 
     def stored_before(d: dict) -> bool:
         return d.get("state") == "known" or (
             d.get("kind") == "preference" and d.get("action") == "same"
         )
+
+    # Nothing written and nothing waits, and a line found no dish: not-found takes precedence
+    # over the known reply.
+    if "not_found" in states and all(
+        stored_before(d) or d.get("state") in ("hint", "not_found") for d in decisions
+    ):
+        return NOT_FOUND_REPLY[key]
 
     if all(stored_before(d) or d.get("state") == "hint" for d in decisions) and any(
         stored_before(d) for d in decisions

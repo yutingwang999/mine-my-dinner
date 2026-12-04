@@ -461,6 +461,9 @@ HINT = line("diet_word", "hint", food="素")
         ([HINT], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
         ([KNOWN, HINT], "好的，之前已经记过了。", "Got it, I already had that."),
         ([line("note", "not_found")], NOT_FOUND_REPLY["zh"], NOT_FOUND_REPLY["en"]),
+        # Nothing written and nothing waits, but a line found no dish: not-found takes precedence.
+        ([KNOWN, line("note", "not_found")], NOT_FOUND_REPLY["zh"], NOT_FOUND_REPLY["en"]),
+        ([SAME, line("note", "not_found")], NOT_FOUND_REPLY["zh"], NOT_FOUND_REPLY["en"]),
         ([RATING], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
         ([KNOWN, RATING], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
     ],

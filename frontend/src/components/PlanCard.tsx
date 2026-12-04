@@ -674,10 +674,13 @@ export function PlanCard({
                       disabled={editDisabled}
                     />
                   )}
-                  {notesOpen.has(recipe.id) && (
+                  {notesOpen.has(recipe.id) && (noteCounts[recipe.id] ?? 0) > 0 && (
                     <div className="dish-panel dish-notes-panel">
                       <h3>{tMemory("notesTitle")}</h3>
-                      <DishNotes recipeId={recipe.id} />
+                      <DishNotes
+                        key={`${recipe.id}:${noteCounts[recipe.id]}`}
+                        recipeId={recipe.id}
+                      />
                     </div>
                   )}
                 </RecipeToggles>

@@ -1062,7 +1062,8 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
 
     def other(state: ChatState, config: RunnableConfig) -> dict:
         """The fixed reply. A message that is only feedback, whose memory extraction wrote or
-        offered something, gets the short `MEMORY_REPLY` instead (T1.6 spec 6.5); the memory
+        offered something, gets the reply `memory_turn_reply` chooses from the line states, or
+        the conflict question (T1.6 spec 6.5); the memory
         item itself reaches the client apart from the messages, so no model reads it."""
         locale = state.get("locale", "en")
         turn = None

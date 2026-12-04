@@ -1609,6 +1609,36 @@ describe("PlanCard note marker", () => {
     expect(screen.queryByText("少放糖")).toBeNull();
   });
 
+  function wrapped(counts: Record<string, number>) {
+    return (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <PlanCard plan={plan()} noteCounts={counts} />
+      </NextIntlClientProvider>
+    );
+  }
+
+  it("closes an open notes panel when the count drops to 0", async () => {
+    mockFetch({ "GET /api/memory/recipes/1/notes": () => [note] });
+    const { rerender } = render(wrapped({ "1": 1 }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Notes for/ }));
+    expect(await screen.findByText("少放糖")).toBeInTheDocument();
+    rerender(wrapped({ "1": 0 }));
+    expect(screen.queryByText("少放糖")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Notes for/ })).toBeNull();
+  });
+
+  it("reloads an open notes panel when the count rises", async () => {
+    const calls = mockFetch({ "GET /api/memory/recipes/1/notes": () => [note] });
+    const { rerender } = render(wrapped({ "1": 1 }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Notes for/ }));
+    expect(await screen.findByText("少放糖")).toBeInTheDocument();
+    expect(callsTo(calls, "GET", "/api/memory/recipes/1/notes")).toHaveLength(1);
+    rerender(wrapped({ "1": 2 }));
+    await waitFor(() =>
+      expect(callsTo(calls, "GET", "/api/memory/recipes/1/notes")).toHaveLength(2),
+    );
+  });
+
   it("shows no marker without counts or with a zero count, and makes no counts request", async () => {
     const calls = mockFetch({ "GET /api/memory/notes/counts": () => ({ "1": 3 }) });
     const { unmount } = renderWithProviders(<PlanCard plan={plan()} />);

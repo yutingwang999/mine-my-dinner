@@ -71,7 +71,7 @@ Goals 2 and 5.
   - a line in state `choose` → zh "记给哪道菜？请在下面选。", en "Which dish is it for? Choose below."
   - a line in state `offered` → zh "要记为过敏吗？请在下面确认。", en "Save it as an allergy? Confirm below."
   - both waiting → one reply naming both (the builder writes it, zh and en, and lists it in the report).
-  - nothing waiting, nothing written, every line `known`, preference `same`, or `hint` → zh "这些之前都记过了。", en "I already had that." (a `hint`-only turn: the builder may keep "好的，记下了。" if the line's hint reads better with it, and says so).
+  - nothing waiting, nothing written, every line `known`, preference `same`, or `hint` → zh "这些之前都记过了。", en "I already had that." (changed after the browser check, 2026-12-05: "好的，之前已经记过了。" / "Got it, I already had that.") (a `hint`-only turn: the builder may keep "好的，记下了。" if the line's hint reads better with it, and says so).
   - every line `not_found` → today's `NOT_FOUND_REPLY`.
   - otherwise → today's `MEMORY_REPLY`.
 - Produces: `plan_conflicts` asks about a dish only for a rating at or below `SWAP_MAX_SCORE` = 2; notes never add a `"dish"` conflict. Preference conflicts unchanged.

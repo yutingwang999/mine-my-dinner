@@ -19,7 +19,7 @@ Every item starts with its status. The statuses were checked against the code an
 
 A new item gets a status when it is added. When an item is done, change its status, add a status line, and move it under its section's "Closed items".
 
-Counts per section (2026-12-04; every row recounted from the status tags):
+Counts per section (2026-12-05; every row recounted from the status tags):
 
 | Section | Open | Note | Watch | Closed |
 |---|---|---|---|---|
@@ -46,8 +46,8 @@ Counts per section (2026-12-04; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 23 | 3 | 1 | 5 |
-| Deferred from the T1.6 memory fixes | 14 | 0 | 0 | 0 |
-| **Total** | **233** | **39** | **8** | **124** |
+| Deferred from the T1.6 memory fixes | 13 | 0 | 0 | 3 |
+| **Total** | **232** | **39** | **8** | **127** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1273,15 +1273,26 @@ Minor findings deferred during the task reviews of the code-only plan after memo
 
 - `Open` **Latin whole-word matching accepts "egges" (Task 1 review) (→ only if it starts to matter).** `title_has_name` (`memory/apply.py`) takes a trailing `(?:e?s)?`, so "egg" also matches a title word "egges". Harmless with real titles.
 - `Open` **Dish-matching tests miss two cases (Task 1 review) (→ the next change to `resolve_dish`).** No test for a tie among containing titles, or for a name whose SQL prefilter hits but no whole-word match does. `library_titles`' `ilike` prefilter must stay looser than `title_has_name` (it is: plain substring).
-- `Open` **"[known, not_found]" replies "好的，记下了。" (Task 2 review) (→ the reply pass after T1.6).** `memory_turn_reply` (`memory/turns.py`) falls through to `MEMORY_REPLY` when one line was already known and another found no dish, although nothing new was written. Untested.
-- `Open` **`memory_reply` / `not_found_reply` may be dead after `memory_turn_reply` (Task 2 review) (→ the final review of this branch).**
-- `Open` **`wait(thread_id, 0)` in `select_diners` logs a false timeout (Task 3 review) (→ the next change to `MemoryTurns`).** On a still-running job the zero wait raises the future's timeout, logs "Memory extraction did not finish in time" and sets the once-per-job log flag, so a real timeout later in the same job is not logged. A plain `future.done()` check would avoid it. For plan and revise turns the gate has already waited, so this hits only turns that reach `select_diners` without the gate.
+- `Open` **`wait(thread_id, 0)` in `select_diners` logs a false timeout (Task 3 review) (→ the next change to `MemoryTurns`).** On a still-running job the zero wait raises the future's timeout, logs "Memory extraction did not finish in time" and sets the once-per-job log flag, so a real timeout later in the same job is not logged. A plain `future.done()` check would avoid it. For plan and revise turns the gate has already waited, so this hits only turns that reach `select_diners` without the gate. It can also happen when a typed message resumes a pending card (the node re-runs while the new message's job is still running).
 - `Open` **Diner-card marking tests are thin (Task 3 review) (→ the next change to `mark_memory_rules`).** Two assertions in `tests/test_agent_diners.py` compare the returned card with itself (the function mutates in place); no test marks a `build_follow_up_card` card; the frontend `save: false` assertions would pass without the `memory_line` guard in `answer()`.
 - `Open` **`ProposedRule.memory_line` is required in the TS type (Task 3 review) (→ the next change to `lib/chat.ts`).** Cards stored before this branch lack the field; at run time `undefined` acts as false, so they behave as before, but `memory_line?: boolean` would say so. `_folded` in `memory/apply.py` repeats the folding in `_target` (`agent/diners.py`); one helper would keep them from drifting.
 - `Open` **A failed note-count request can drop a marker (Task 4 review) (→ the next change to the note-count map).** `loadCounts` in `ChatPage.tsx` keeps a sequence per recipe id and drops older answers; when the newer request fails while an older one for the same id is in flight, the older answer is dropped too, so that dish shows no "笔记 N" until the conversation is opened again.
-- `Open` **The chooser groups recent dishes by date, not by plan (Task 4 review) (→ only if it starts to matter).** Two saved plans of the same day fall under one label, and the label ("12月1日 的计划" / "Plan of Dec 1") has no year; with the 14-day window this only matters around New Year.
+- `Open` **The chooser groups recent dishes by date, not by plan (Task 4 review) (→ only if it starts to matter).** Two saved plans of the same day fall under one label, and the label ("12月1日 的计划" / "Plan of Dec 1") has no year; with the 14-day window this only matters around New Year. The label shows the plan's save date in UTC (`confirmed_at.date()`), so a plan saved before 08:00 in UTC+8 shows the day before.
 - `Open` **Note-count tests miss three cases (Task 4 review) (→ the next change to the note-count map).** No test for switching conversations (map reset, a late answer from the previous conversation dropped), for the zh group label, or for a card whose ids were already requested.
-- `Open` **`.memory-group-label` has no CSS rule (Task 4 review) (→ the browser check of this branch).** The chooser's group label uses the default text style; the layout was not looked at in a browser before the browser check.
 - `Open` **A named dish missing its listed id ignores the listed dishes (memory evaluation round 2, 2026-12-04) (→ `memory_v3` or the next change to `resolve_dish`).** When the extraction gives a dish name without the recipe id of a listed (card or recent) dish, `resolve_dish` looks only at the library: titles containing the name go straight to the matcher, without the dictionary's alias-aware retrieval and without the listed dishes. Seen in round 2: "鸡蛋炒得太老了" with 番茄炒蛋 listed gave "鸡蛋" with no id in 2 of 3 runs, and the only candidate was 蒸鸡蛋羹 (asked, not written). Options: put the listed dishes that match the name by alias first among the candidates, or have the next prompt version always give a listed dish's id.
 - `Open` **The memory replies say "below" though the choice is not always below (browser check, user 2026-12-05) (→ the reply pass after T1.6).** "记给哪道菜？请在下面选。" and "要记为过敏吗？请在下面确认。" point down, but the memory line sits under the user's message, above the reply and the diner card. Reword when the reply pass or the two-flow split moves these parts.
 - `Open` **An allergy to a food outside the allergen list shows as "忌口" on the diner card (browser check, user 2026-12-05) (→ the two-flow split).** "我对芒果过敏" with no card: the memory line asks "要把“芒果”记为你的过敏吗？", while the parse can only state allergies by the listed allergens, so the card proposes "忌口：芒果" (a restriction, ticked, no "存到档案" since this branch). The meal avoids mango either way, but the two parts name it differently. Another case of two models reading one sentence (see the two-flow item).
+- `Open` **A low rating's swap question replaces the reply naming a waiting choice (final review) (→ the reply pass after T1.6).** When a turn has both a low rating on a card dish (swap question) and a line waiting for a dish choice or allergy confirmation, the `other` node replies only with the swap question (a ruling during Task 2: the conflict question keeps precedence). The waiting line is still shown, but the reply does not point to it.
+- `Open` **A notes panel reopens by itself after its count went to 0 (final review re-review) (→ the next change to `PlanCard.tsx`).** The panel now shows only while the dish's note count is above 0, but the open state keeps the recipe id, so after an undo takes the count to 0 a later note on that dish opens the panel again without a click. Fix: drop ids whose count is 0 from the open state. Also left from the same re-review: two badly wrapped docstrings (`memory/turns.py`, the `other` node in `agent/graph.py`) and no test for a [hint, not_found] turn (it gets the not-found reply).
+
+<details>
+<summary>Closed items (3)</summary>
+
+- `Done` **`.memory-group-label` has no CSS rule (Task 4 review) (→ the browser check of this branch).** The chooser's group label uses the default text style; the layout was not looked at in a browser before the browser check.
+  - Status (2026-12-05): checked in the user's browser check (light and dark); no change needed.
+- `Done` **"[known, not_found]" replies "好的，记下了。" (Task 2 review) (→ the reply pass after T1.6).** `memory_turn_reply` (`memory/turns.py`) falls through to `MEMORY_REPLY` when one line was already known and another found no dish, although nothing new was written. Untested.
+  - Status (2026-12-05): done in the final review fix wave of this branch (final review fixes). `memory_turn_reply` now gives the not-found reply when nothing was written, nothing waits and a line found no dish ([known, not_found], [same, not_found]); an all-known turn keeps the known reply.
+- `Done` **`memory_reply` / `not_found_reply` may be dead after `memory_turn_reply` (Task 2 review) (→ the final review of this branch).**
+  - Status (2026-12-05): done in the final review fix wave of this branch (final review fixes). Both functions were dead and are deleted; the `turns.py` module docstring and the `other` node docstring now describe `memory_turn_reply`.
+
+</details>
