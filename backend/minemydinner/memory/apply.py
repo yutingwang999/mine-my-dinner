@@ -390,6 +390,30 @@ def _allergy_decision(
     }
 
 
+RULE_STATES = ("offered", "confirmed", "applied", "known")
+
+
+def memory_rule_targets(decisions: list[dict]) -> set[tuple[str | None, int | None, str | None]]:
+    """The targets of a turn's rule and allergy decisions the memory line holds (offered,
+    confirmed, applied or known; a declined offer does not), in the shape of the diner card's
+    `_target`: allergen, ingredient id, folded text."""
+    targets: set[tuple[str | None, int | None, str | None]] = set()
+    for decision in decisions:
+        if decision.get("state") not in RULE_STATES:
+            continue
+        kind = decision.get("kind")
+        if kind == "allergy":
+            text = decision.get("food") if decision.get("target") == "text" else None
+            targets.add((decision.get("allergen"), decision.get("ingredient_id"), _folded(text)))
+        elif kind == "rule":
+            targets.add((None, decision.get("ingredient_id"), _folded(decision.get("text"))))
+    return targets
+
+
+def _folded(text: str | None) -> str | None:
+    return text.strip().casefold() if text else None
+
+
 def _rule_decision(
     session: Session, item: RuleItem, saved: list[DietaryRule], diner_id: int
 ) -> dict[str, Any]:

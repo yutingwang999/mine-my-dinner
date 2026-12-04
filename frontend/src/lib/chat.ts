@@ -126,6 +126,8 @@ export type ProposedRule = {
   text: string | null;
   /** A text rule, which matches recipe lines by wording and may match loosely. */
   by_wording: boolean;
+  /** The same turn's memory line holds this rule, so the card offers no "save to profile". */
+  memory_line: boolean;
 };
 
 /** The user (name null) or a saved friend on the diner card. */

@@ -39,6 +39,23 @@ class ProposedRule(BaseModel):
     text: str | None = None
     # A text rule, which matches recipe lines by wording and may match loosely.
     by_wording: bool = False
+    # The same turn's memory line holds this rule (offered, confirmed, applied or known), so
+    # the card leaves its lasting storage to that line and shows no save box.
+    memory_line: bool = False
+
+
+def mark_memory_rules(card: dict, targets: set[tuple]) -> dict:
+    """Set `memory_line` on the user's own row's proposed rules whose target the memory line
+    holds. A friend's or a guest's rule is never marked. Returns the card."""
+    if not targets:
+        return card
+    for row in card["rows"]:
+        if not row.get("is_self"):
+            continue
+        for proposed in row["proposed"]:
+            if _target(_RuleView(proposed)) in targets:
+                proposed["memory_line"] = True
+    return card
 
 
 def _has_cjk(text: str) -> bool:

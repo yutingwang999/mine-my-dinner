@@ -98,6 +98,7 @@ from minemydinner.agent.diners import (
     card_needed,
     constraints_from,
     guest_key,
+    mark_memory_rules,
     match_unnamed,
     not_yet_known,
     profile_rules,
@@ -191,6 +192,7 @@ from minemydinner.agent.request import (
 )
 from minemydinner.agent.state import ChatState
 from minemydinner.llm.client import map_strings
+from minemydinner.memory.apply import memory_rule_targets
 from minemydinner.memory.conflict import conflict_question, gated_decisions, with_replacements
 from minemydinner.memory.turns import (
     MEMORY_WAIT_SECONDS,
@@ -1296,7 +1298,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             self_diet_words=parsed.self_rules.diet_words if parsed.self_rules else (),
         )
 
-    def select_diners(state: ChatState) -> dict:
+    def select_diners(state: ChatState, config: RunnableConfig) -> dict:
         """The diner card (spec 5.2, 5.3). A confirmed answer (a dict) is applied by code and
         becomes the conversation's settled diner set; guests get labels in the table. A
         skipped card (None or text) plans as before the card existed: the user alone with
@@ -1326,6 +1328,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 )
             else:
                 card = build_card(session, parsed, ctx.table, matched, "\n".join(texts))
+        if deps.memory_turns is not None:
+            # No extra wait: a running or failed job leaves the card as it is.
+            turn = deps.memory_turns.wait(config["configurable"]["thread_id"], 0)
+            if turn is not None:
+                card = mark_memory_rules(card, memory_rule_targets(turn.decisions))
         answer = interrupt(card)
         update: dict[str, Any] = {}
         if not isinstance(answer, dict):

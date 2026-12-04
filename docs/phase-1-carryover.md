@@ -46,7 +46,8 @@ Counts per section (2026-12-04; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 27 | 3 | 1 | 0 |
-| **Total** | **223** | **39** | **8** | **119** |
+| Deferred from the T1.6 memory fixes | 7 | 0 | 0 | 0 |
+| **Total** | **230** | **39** | **8** | **119** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1247,3 +1248,15 @@ Findings deferred during the task reviews and browser checks of memory part one 
 - `Open` **Any note on a card dish asks to swap it, even a good one (code review with the user, 2026-12-04) (→ the next memory prompt version; first in line among the memory fixes).** `plan_conflicts` (`memory/conflict.py`) asks "要把“X”换掉吗？" for a rating only at `SWAP_MAX_SCORE` = 2 or lower, but for a note on a dish of the card whatever it says: "这道刚刚好，下次照这样做" saved as a note would be answered "好的，记下了。要把“X”换掉吗？". Code decides here what only the words can tell. Fix idea: the extraction marks each note as a complaint or not (a new field in the next memory prompt version, measured on the development and held-out sets), and only a complaint counts as a reason to swap.
 - `Note` **A restriction word list decides one notice on the diner card (code review with the user, 2026-12-04).** `RESTRICTION_WORDS` (`agent/diners.py`: "过敏", "不吃", "不能吃", "忌口", "吃素", "素食" and English ones) shows the card's notice when such a word is in the request and the parse found no rule. "今天不吃辣" or "不吃也行" match too. It changes only that notice, never the plan, so it is low risk; noted as one more place where code reads the user's words.
 - `Open` **The plan card's notes marker goes stale within the session (final review, 2026-12-04) (→ the code-only plan after this branch).** `PlanCard.tsx` fetches the note counts only when the card's recipe ids change, so after "第一个菜很咸" adds a note to a card dish the card shows no "笔记 1" until a reload, and after an undo it still shows the old count. Fix: refetch when a `memory` event or a memory line change touches a recipe on the card (for example a counter in `ChatPage` passed down as a key), or whenever the notes panel closes.
+
+## Deferred from the T1.6 memory fixes
+
+Minor findings deferred during the task reviews of the code-only plan after memory part one (design `docs/superpowers/specs/2026-12-04-phase-1-t1-6-memory-fixes-design.md`, plan `docs/superpowers/plans/2026-12-04-phase-1-t1-6-memory-fixes.md`). None changes what the user sees today.
+
+- `Open` **Latin whole-word matching accepts "egges" (Task 1 review) (→ only if it starts to matter).** `title_has_name` (`memory/apply.py`) takes a trailing `(?:e?s)?`, so "egg" also matches a title word "egges". Harmless with real titles.
+- `Open` **Dish-matching tests miss two cases (Task 1 review) (→ the next change to `resolve_dish`).** No test for a tie among containing titles, or for a name whose SQL prefilter hits but no whole-word match does. `library_titles`' `ilike` prefilter must stay looser than `title_has_name` (it is: plain substring).
+- `Open` **"[known, not_found]" replies "好的，记下了。" (Task 2 review) (→ the reply pass after T1.6).** `memory_turn_reply` (`memory/turns.py`) falls through to `MEMORY_REPLY` when one line was already known and another found no dish, although nothing new was written. Untested.
+- `Open` **`memory_reply` / `not_found_reply` may be dead after `memory_turn_reply` (Task 2 review) (→ the final review of this branch).**
+- `Open` **`wait(thread_id, 0)` in `select_diners` logs a false timeout (Task 3 review) (→ the next change to `MemoryTurns`).** On a still-running job the zero wait raises the future's timeout, logs "Memory extraction did not finish in time" and sets the once-per-job log flag, so a real timeout later in the same job is not logged. A plain `future.done()` check would avoid it. For plan and revise turns the gate has already waited, so this hits only turns that reach `select_diners` without the gate.
+- `Open` **Diner-card marking tests are thin (Task 3 review) (→ the next change to `mark_memory_rules`).** Two assertions in `tests/test_agent_diners.py` compare the returned card with itself (the function mutates in place); no test marks a `build_follow_up_card` card; the frontend `save: false` assertions would pass without the `memory_line` guard in `answer()`.
+- `Open` **`ProposedRule.memory_line` is required in the TS type (Task 3 review) (→ the next change to `lib/chat.ts`).** Cards stored before this branch lack the field; at run time `undefined` acts as false, so they behave as before, but `memory_line?: boolean` would say so. `_folded` in `memory/apply.py` repeats the folding in `_target` (`agent/diners.py`); one helper would keep them from drifting.
