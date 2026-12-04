@@ -829,7 +829,7 @@ def test_a_dirty_tree_is_refused_and_runs_are_excluded(monkeypatch):
     import minemydinner.evaluation.planning as module
 
     def status(lines):
-        monkeypatch.setattr(module, "_git", lambda *a: lines)
+        monkeypatch.setattr(module, "git_output", lambda *a: lines)
 
     status("")
     assert ensure_clean_tree() is None
@@ -850,7 +850,7 @@ def test_new_schema_archive_files_do_not_count_as_uncommitted(monkeypatch):
     import minemydinner.evaluation.planning as module
 
     def status(lines):
-        monkeypatch.setattr(module, "_git", lambda *a: lines)
+        monkeypatch.setattr(module, "git_output", lambda *a: lines)
 
     schemas = "backend/eval_data/planning/schemas/"
     status(f"?? {schemas}parse_abcdef123456.json\n")
@@ -915,7 +915,7 @@ def test_a_failing_save_never_hides_the_run_error(tmp_path, monkeypatch, capsys)
     settings = Settings(_env_file=None, database_url=TEST_URL, test_database_url=TEST_URL)
     monkeypatch.setattr(module, "get_settings", lambda: settings)
     monkeypatch.setattr(module, "ensure_clean_tree", lambda: None)
-    monkeypatch.setattr(module, "_git", lambda *a: "abc\n")
+    monkeypatch.setattr(module, "git_output", lambda *a: "abc\n")
     monkeypatch.setattr(module, "read_library", lambda path: [])
     monkeypatch.setattr(module, "load_scenarios", lambda path: [_scenario()])
     monkeypatch.setattr(
@@ -944,7 +944,7 @@ def test_a_failing_save_never_hides_the_run_error(tmp_path, monkeypatch, capsys)
 def test_a_dirty_tree_stops_main_before_anything_runs(tmp_path, monkeypatch, capsys):
     import minemydinner.evaluation.planning as module
 
-    monkeypatch.setattr(module, "_git", lambda *a: " M backend/x.py\n")
+    monkeypatch.setattr(module, "git_output", lambda *a: " M backend/x.py\n")
     called = []
     monkeypatch.setattr(module, "get_settings", lambda: called.append(1))
     code = main(["--scenarios", str(tmp_path / "s.yaml"), "--library", str(tmp_path / "l.yaml")])
@@ -1272,7 +1272,7 @@ def test_main_runs_on_the_named_planning_model(tmp_path, monkeypatch):
 
     monkeypatch.setattr(module, "get_settings", lambda: settings)
     monkeypatch.setattr(module, "ensure_clean_tree", lambda: None)
-    monkeypatch.setattr(module, "_git", lambda *a: "abc\n")
+    monkeypatch.setattr(module, "git_output", lambda *a: "abc\n")
     monkeypatch.setattr(module, "read_library", lambda path: [])
     monkeypatch.setattr(module, "load_scenarios", lambda path: [_scenario()])
     monkeypatch.setattr(

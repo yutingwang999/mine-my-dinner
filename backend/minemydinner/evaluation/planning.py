@@ -2241,7 +2241,7 @@ SCHEMAS_PREFIX = "backend/eval_data/planning/schemas/"
 _ARCHIVE_NAME = re.compile(r"[a-z][a-z0-9_]*_[0-9a-f]{12}\.json")
 
 
-def _git(*args: str) -> str | None:
+def git_output(*args: str) -> str | None:
     """Output of a read-only git command, or None when git is unavailable or fails."""
     try:
         done = subprocess.run(
@@ -2252,15 +2252,16 @@ def _git(*args: str) -> str | None:
     return done.stdout
 
 
-def ensure_clean_tree() -> None:
-    """Refuse to run with uncommitted changes (outside the run folders) or without git, so
-    every run's recorded commit is exactly the code that ran."""
-    status = _git("status", "--porcelain", "--untracked-files=all")
+def ensure_clean_tree(skip_prefixes: tuple[str, ...] = (RUNS_PREFIX,)) -> None:
+    """Refuse to run with uncommitted changes (outside the run folders under `skip_prefixes`,
+    and new schema archive files) or without git, so every run's recorded commit is exactly
+    the code that ran."""
+    status = git_output("status", "--porcelain", "--untracked-files=all")
     if status is None:
         raise UnsafeWorkingTree("git is unavailable, so the working tree cannot be checked; refusing to run")
     for line in status.splitlines():
         path = line[3:].split(" -> ")[-1].strip().strip('"')
-        if not line.strip() or path.startswith(RUNS_PREFIX):
+        if not line.strip() or path.startswith(skip_prefixes):
             continue
         if (
             line.startswith("?? ")
@@ -2279,7 +2280,7 @@ def _file_info(path: Path) -> dict[str, str]:
     return {"path": shown, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def _task_models(client: LLMClient, task: str) -> dict[str, Any] | None:
+def task_models(client: LLMClient, task: str) -> dict[str, Any] | None:
     config = client.config.tasks.get(task)
     if config is None:
         return None
@@ -2363,8 +2364,8 @@ def run_info(
                 "SHORTLIST_SAME_MAIN": shortlist.SHORTLIST_SAME_MAIN,
             },
             "models": {
-                EVAL_TASK: _task_models(client, EVAL_TASK),
-                "embeddings": _task_models(client, "embeddings"),
+                EVAL_TASK: task_models(client, EVAL_TASK),
+                "embeddings": task_models(client, "embeddings"),
                 "prices_updated": client.config.prices_updated.isoformat(),
             },
         },
@@ -2822,7 +2823,7 @@ def main(argv: list[str] | None = None) -> int:
         if collected:
             finished = datetime.now(timezone.utc)
             try:
-                commit = (_git("rev-parse", "HEAD") or "").strip() or None
+                commit = (git_output("rev-parse", "HEAD") or "").strip() or None
                 info = run_info(
                     args.scenarios,
                     args.library,

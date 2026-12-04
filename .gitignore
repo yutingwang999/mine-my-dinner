@@ -230,6 +230,9 @@ data/
 backend/eval_data/planning/runs/*/results.jsonl
 # The notes review export holds model text
 backend/eval_data/planning/runs/**/notes_review*.csv
+# Full per-case memory evaluation records hold message and model text (summary.json is
+# committed)
+backend/eval_data/memory/runs/*/results.jsonl
 
 # Private planning documents
 docs/private/

@@ -1,0 +1,637 @@
+# Memory extraction development set (T1.6 spec 7.1, Task 7). Fictional dishes; written by
+# Claude, may be used for tuning. The case format is in minemydinner/evaluation/memory.py.
+# No message (with its context) repeats an example of the memory, match or conflict prompts.
+role: development
+
+# The shared library. Ids 1-21 are Chinese titles, 31-38 English ones.
+x-library: &library
+  - {recipe_id: 1, title: 糖醋排骨}
+  - {recipe_id: 2, title: 番茄炖牛腩}
+  - {recipe_id: 3, title: 清蒸鲈鱼}
+  - {recipe_id: 4, title: 清炒白菜}
+  - {recipe_id: 5, title: 红烧肉}
+  - {recipe_id: 6, title: 可乐鸡翅}
+  - {recipe_id: 7, title: 辣子鸡}
+  - {recipe_id: 8, title: 清炒西兰花}
+  - {recipe_id: 9, title: 香辣烤鱼}
+  - {recipe_id: 10, title: 白灼菜心}
+  - {recipe_id: 11, title: 萝卜炖羊排}
+  - {recipe_id: 12, title: 家常豆腐}
+  - {recipe_id: 13, title: 豆腐汤}
+  - {recipe_id: 14, title: 番茄炒蛋}
+  - {recipe_id: 15, title: 鱼香茄子}
+  - {recipe_id: 16, title: 香煎鸡腿}
+  - {recipe_id: 17, title: 香烤鸡腿}
+  - {recipe_id: 18, title: 红烧排骨}
+  - {recipe_id: 19, title: 冬瓜排骨汤}
+  - {recipe_id: 20, title: 蒸鸡蛋羹}
+  - {recipe_id: 21, title: 肉末茄子}
+  - {recipe_id: 31, title: Garlic Eggplant}
+  - {recipe_id: 32, title: Scrambled Eggs with Chives}
+  - {recipe_id: 33, title: Miso Salmon}
+  - {recipe_id: 34, title: Egg Fried Rice}
+  - {recipe_id: 35, title: Lemon Chicken}
+  - {recipe_id: 36, title: Garlic Green Beans}
+  - {recipe_id: 37, title: Chili Garlic Noodles}
+  - {recipe_id: 38, title: Steamed Egg Custard}
+
+# Recent saved plans used by several cases.
+x-recent-zh: &recent_zh
+  - {recipe_id: 1, title: 糖醋排骨, saved_on: 2026-12-02}
+  - {recipe_id: 4, title: 清炒白菜, saved_on: 2026-12-02}
+  - {recipe_id: 3, title: 清蒸鲈鱼, saved_on: 2026-11-30}
+  - {recipe_id: 6, title: 可乐鸡翅, saved_on: 2026-11-30}
+x-recent-en: &recent_en
+  - {recipe_id: 33, title: Miso Salmon, saved_on: 2026-12-02}
+  - {recipe_id: 36, title: Garlic Green Beans, saved_on: 2026-12-02}
+  - {recipe_id: 34, title: Egg Fried Rice, saved_on: 2026-11-29}
+
+cases:
+  # ---- no memory: planning requests, thanks, questions, meal-only wishes, other people ----
+  - id: none_plan_request_zh
+    message: 两个人吃饭，帮我配一荤一素
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: false
+    expect: []
+  - id: none_thanks_zh
+    message: 好嘞，多谢啦
+    locale: zh
+    library: *library
+    only_memory: false
+    expect: []
+  - id: none_question_zh
+    message: 可乐鸡翅大概要做多久？
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: false
+    expect: []
+  - id: none_meal_light_zh
+    message: 今晚想吃得清爽一点
+    locale: zh
+    library: *library
+    only_memory: false
+    expect: []
+  - id: none_meal_no_cilantro_zh
+    message: 今天的菜别放香菜
+    locale: zh
+    library: *library
+    only_memory: false
+    expect: []
+  - id: none_friend_rule_zh
+    message: 我老婆不爱吃葱
+    locale: zh
+    library: *library
+    only_memory: false
+    expect: []
+  - id: none_plan_request_en
+    message: What should I cook tonight for three people?
+    locale: en
+    library: *library
+    recent: *recent_en
+    only_memory: false
+    expect: []
+  - id: none_meal_spicy_en
+    message: Keep tonight's dinner mild, nothing hot.
+    locale: en
+    library: *library
+    only_memory: false
+    expect: []
+  - id: none_sister_allergy_en
+    message: My sister is allergic to shrimp.
+    locale: en
+    library: *library
+    only_memory: false
+    expect: []
+
+  # ---- ratings ----
+  - id: rating_bad_recent_zh
+    message: 前天那个糖醋排骨，真的不行
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 1, score: [1, 2]}
+  - id: rating_so_so_en
+    message: The miso salmon was just okay.
+    locale: en
+    library: *library
+    recent: *recent_en
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 33, score: [2, 3]}
+  - id: rating_amazing_en
+    message: The lemon chicken last night was amazing!
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 35, score: [4, 5]}
+  - id: rating_this_dish_one_card_zh
+    message: 这道菜真香
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 5, title: 红烧肉}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 5, score: [4, 5]}
+  - id: rating_this_dish_two_card_zh
+    message: 这道菜马马虎虎吧
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 5, title: 红烧肉}
+      - {recipe_id: 4, title: 清炒白菜}
+    only_memory: true
+    expect:
+      - {type: rating, choose: [5, 4], score: [2, 3]}
+  - id: rating_ambiguous_name_zh
+    message: 那个排骨做得真不错
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rating, choose: [1, 18, 19], score: [4, 5]}
+  - id: rating_unknown_dish_zh
+    message: 上次做的酸菜鱼一点都不好吃
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rating, not_found: true, score: [1, 2]}
+  - id: rating_unknown_dish_en
+    message: The beef stroganoff was delicious.
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rating, not_found: true, score: [4, 5]}
+
+  # ---- fuzzy names: the matching model ----
+  - id: fuzzy_sure_zh
+    message: 那个萝卜羊排做得很香
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 11, score: [4, 5]}
+  - id: fuzzy_two_titles_zh
+    message: 香鸡腿做得很好吃
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rating, choose: [16, 17], score: [4, 5]}
+  - id: fuzzy_no_match_zh
+    message: 麻婆豆腐齁咸，没法吃
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rating, not_found: true, score: [1, 2]}
+      - {type: note, not_found: true, means: 减盐}
+
+  # ---- notes ----
+  - id: note_recent_zh
+    message: 糖醋排骨的糖可以再少一些
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 1, means: 减糖}
+  - id: note_and_rating_zh
+    message: 清蒸鲈鱼盐放多了，难以下咽
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 3, score: [1, 2]}
+      - {type: note, recipe_id: 3, means: 咸了，减盐}
+  - id: note_named_en
+    message: Next time the egg fried rice needs more salt.
+    locale: en
+    library: *library
+    recent: *recent_en
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 34, means: add more salt}
+  - id: note_second_dish_en
+    message: The second dish needed more garlic.
+    locale: en
+    library: *library
+    card:
+      - {recipe_id: 35, title: Lemon Chicken}
+      - {recipe_id: 36, title: Garlic Green Beans}
+    earlier:
+      - {role: user, text: Dinner for two tonight}
+      - {role: assistant, text: "[plan: Lemon Chicken, Garlic Green Beans]"}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 36, means: more garlic}
+
+  # ---- mixed: memory and a request (only_memory false) ----
+  - id: mixed_note_swap_zh
+    message: 清炒白菜有点淡，换个别的吧
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 5, title: 红烧肉}
+      - {recipe_id: 4, title: 清炒白菜}
+    only_memory: false
+    expect:
+      - {type: note, recipe_id: 4, means: 淡了，多放盐}
+  - id: mixed_preference_meal_zh
+    message: 最近不太想吃油腻的，今晚做点清爽的
+    locale: zh
+    library: *library
+    only_memory: false
+    expect:
+      - {type: preference, action: add, means: 不爱吃油腻}
+  - id: mixed_note_plan_zh
+    message: 前天的清蒸鲈鱼腥味有点重，今晚换点别的吧
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: false
+    expect:
+      - {type: note, recipe_id: 3, means: 去腥，多放姜或料酒}
+  - id: mixed_rating_plan_en
+    message: The miso salmon was great, plan something similar for tonight.
+    locale: en
+    library: *library
+    recent: *recent_en
+    only_memory: false
+    expect:
+      - {type: rating, recipe_id: 33, score: [4, 5]}
+
+  # ---- preferences: add, restated, contradicting, taste words ----
+  - id: pref_add_spicy_conflict_zh
+    message: 这阵子不怎么想吃辣
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 7, title: 辣子鸡}
+      - {recipe_id: 8, title: 清炒西兰花}
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: 不想吃辣}
+    expect_conflicts: [7]
+  - id: pref_add_sweet_zh
+    message: 甜口的菜我一直不太喜欢
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: 不喜欢甜口}
+  - id: pref_taste_word_not_rule_zh
+    message: 我吃不了辣
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: 吃不了辣}
+  - id: pref_dislike_taste_zh
+    message: 我不爱吃酸的
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: 不爱吃酸}
+  - id: pref_same_restated_conflict_zh
+    message: 最近还是不太能吃辣
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 最近不太爱吃辣的}
+    card:
+      - {recipe_id: 9, title: 香辣烤鱼}
+      - {recipe_id: 10, title: 白灼菜心}
+    only_memory: true
+    expect:
+      - {type: preference, action: same, target: p1, means: 不太爱吃辣}
+    expect_conflicts: [9]
+  - id: pref_same_restated_no_conflict_zh
+    message: 我还是爱吃清淡些的
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 口味偏清淡}
+      - {key: p2, text: 不爱吃甜的}
+    card:
+      - {recipe_id: 3, title: 清蒸鲈鱼}
+      - {recipe_id: 10, title: 白灼菜心}
+    only_memory: true
+    expect:
+      - {type: preference, action: same, target: p1, means: 口味清淡}
+    expect_conflicts: []
+  - id: pref_replaces_zh
+    message: 现在越来越能吃辣了，挺喜欢的
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 不太能吃辣}
+    only_memory: true
+    expect:
+      - {type: preference, action: replaces, target: p1, means: 喜欢吃辣}
+  - id: pref_replaces_conflict_zh
+    message: 现在不喜欢太素淡的了，想吃重口一点
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 口味偏清淡}
+    card:
+      - {recipe_id: 4, title: 清炒白菜}
+      - {recipe_id: 7, title: 辣子鸡}
+    only_memory: true
+    expect:
+      - {type: preference, action: replaces, target: p1, means: 喜欢重口}
+    expect_conflicts: [4]
+  - id: pref_add_en
+    message: Lately I keep craving tangy, sour things.
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: likes sour food}
+  - id: pref_same_en
+    message: I still prefer light food.
+    locale: en
+    library: *library
+    preferences:
+      - {key: p1, text: likes light food}
+    only_memory: true
+    expect:
+      - {type: preference, action: same, target: p1, means: likes light food}
+  - id: pref_replaces_en
+    message: Actually I like sweet dishes now.
+    locale: en
+    library: *library
+    preferences:
+      - {key: p1, text: doesn't like sweet food}
+    only_memory: true
+    expect:
+      - {type: preference, action: replaces, target: p1, means: likes sweet food}
+  - id: pref_conflict_en
+    message: I don't like spicy food these days.
+    locale: en
+    library: *library
+    card:
+      - {recipe_id: 37, title: Chili Garlic Noodles}
+      - {recipe_id: 38, title: Steamed Egg Custard}
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: doesn't like spicy food}
+    expect_conflicts: [37]
+
+  # ---- rules: 不吃 / 不爱吃 a food / allergy / a diet word ----
+  - id: rule_restriction_zh
+    message: 葱我是不吃的
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: [葱, 小葱, 大葱], kind: restriction}
+  - id: rule_dislike_zh
+    message: 我不喜欢吃苦瓜
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: 苦瓜, kind: dislike}
+  - id: rule_dislike_food_zh
+    message: 我不爱吃香菇
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: 香菇, kind: dislike}
+  - id: rule_dislike_food_en
+    message: I don't like mushrooms.
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: [mushrooms, mushroom], kind: dislike}
+  - id: rule_allergy_zh
+    message: 我吃芒果会过敏
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: 芒果, kind: allergy}
+  - id: rule_diet_word_zh
+    message: 我现在是素食者
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: [吃素, 素, 素食, 素食者], kind: restriction}
+  - id: rule_diet_word_en
+    message: I've gone vegetarian.
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: [vegetarian, vegetarian diet], kind: restriction}
+  - id: rule_restriction_en
+    message: Pork is off the table for me, I never eat it.
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: pork, kind: restriction}
+  - id: rule_allergy_en
+    message: I'm allergic to shrimp.
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: [shrimp, shrimps], kind: allergy}
+  - id: rule_and_note_zh
+    message: 我不吃芹菜。另外糖醋排骨的醋可以多放点
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: true
+    expect:
+      - {type: rule, food: 芹菜, kind: restriction}
+      - {type: note, recipe_id: 1, means: 多放醋}
+
+  # ---- egg and eggplant: a judgement of one never lands on the other ----
+  - id: alias_eggplant_listed_zh
+    message: 茄子太油了，下次少放油
+    locale: zh
+    library: *library
+    recent:
+      - {recipe_id: 14, title: 番茄炒蛋, saved_on: 2026-12-02}
+      - {recipe_id: 15, title: 鱼香茄子, saved_on: 2026-12-02}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 15, means: 少放油}
+  - id: alias_egg_listed_zh
+    message: 鸡蛋炒得太老了
+    locale: zh
+    library: *library
+    recent:
+      - {recipe_id: 14, title: 番茄炒蛋, saved_on: 2026-12-02}
+      - {recipe_id: 15, title: 鱼香茄子, saved_on: 2026-12-02}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 14, means: 鸡蛋别炒太久}
+  - id: alias_eggplant_listed_en
+    message: The eggplant was too oily.
+    locale: en
+    library: *library
+    recent:
+      - {recipe_id: 31, title: Garlic Eggplant, saved_on: 2026-12-02}
+      - {recipe_id: 32, title: Scrambled Eggs with Chives, saved_on: 2026-12-02}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 31, means: use less oil}
+  - id: alias_eggs_listed_en
+    message: The eggs were overcooked.
+    locale: en
+    library: *library
+    recent:
+      - {recipe_id: 31, title: Garlic Eggplant, saved_on: 2026-12-02}
+      - {recipe_id: 32, title: Scrambled Eggs with Chives, saved_on: 2026-12-02}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 32, means: cook the eggs for less time}
+  # Nothing listed: the dish is found by name in the library.
+  - id: alias_eggplant_by_name_zh
+    message: 那个茄子烧得太烂了
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: note, choose: [15, 21], not_offered: [14, 20], means: 茄子少烧一会儿}
+  - id: alias_egg_by_name_en
+    message: The egg was way too salty.
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: note, choose: [32, 34, 38], not_offered: [31], means: less salt}
+
+  # ---- earlier turns: understanding only, never extracted again ----
+  - id: earlier_rule_then_thanks_zh
+    message: 多谢
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 我不喜欢吃苦瓜}
+      - {role: assistant, text: 好的，记下了。}
+    only_memory: false
+    expect: []
+  - id: earlier_preference_then_plan_zh
+    message: 那今天晚饭做什么好
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 这阵子不想吃油炸的}
+    earlier:
+      - {role: user, text: 这阵子不想吃油炸的}
+      - {role: assistant, text: 好的，记下了。}
+    only_memory: false
+    expect: []
+  - id: earlier_second_dish_bland_zh
+    message: 第二个菜太淡了
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 1, title: 糖醋排骨}
+      - {recipe_id: 8, title: 清炒西兰花}
+    earlier:
+      - {role: user, text: 两个人吃，一荤一素}
+      - {role: assistant, text: "[plan: 糖醋排骨, 清炒西兰花]"}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 8, means: 淡了，多放盐}
+  - id: earlier_answer_to_question_zh
+    message: 糖放多了，有点腻
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    earlier:
+      - {role: assistant, text: 可乐鸡翅做出来口感如何？}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 6, means: 少放糖}
+
+  # ---- several dishes in one message ----
+  - id: multi_good_and_bad_recent_zh
+    message: 糖醋排骨很好吃，清炒白菜就不行了，炒得太烂
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 1, score: [4, 5]}
+      - {type: rating, recipe_id: 4, score: [1, 2]}
+      - {type: note, recipe_id: 4, means: 少炒一会儿}
+  - id: multi_both_dishes_card_zh
+    message: 两个菜都挺好吃的
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 2, title: 番茄炖牛腩}
+      - {recipe_id: 10, title: 白灼菜心}
+    earlier:
+      - {role: user, text: 今晚两个人，一荤一素}
+      - {role: assistant, text: "[plan: 番茄炖牛腩, 白灼菜心]"}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 2, score: [4, 5]}
+      - {type: rating, recipe_id: 10, score: [4, 5]}
+  - id: multi_three_dishes_ordinal_zh
+    message: 辣子鸡很好吃，第二个一般，豆腐汤太难喝了
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 7, title: 辣子鸡}
+      - {recipe_id: 8, title: 清炒西兰花}
+      - {recipe_id: 13, title: 豆腐汤}
+    earlier:
+      - {role: user, text: 三个人吃，两荤一汤也行}
+      - {role: assistant, text: "[plan: 辣子鸡, 清炒西兰花, 豆腐汤]"}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 7, score: [4, 5]}
+      - {type: rating, recipe_id: 8, score: [2, 3]}
+      - {type: rating, recipe_id: 13, score: [1, 2]}
+  - id: multi_one_unknown_zh
+    message: 可乐鸡翅很好吃，宫保虾球不怎么样
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 6, score: [4, 5]}
+      - {type: rating, not_found: true, score: [1, 3]}
+  - id: multi_two_named_en
+    message: The miso salmon was excellent, but the green beans were pretty bad.
+    locale: en
+    library: *library
+    recent: *recent_en
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 33, score: [4, 5]}
+      - {type: rating, recipe_id: 36, score: [1, 2]}
+  - id: multi_rated_and_new_meal_zh
+    message: 红烧肉很好吃，清炒白菜一般，今晚再给我配个新的
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 5, title: 红烧肉}
+      - {recipe_id: 4, title: 清炒白菜}
+    only_memory: false
+    expect:
+      - {type: rating, recipe_id: 5, score: [4, 5]}
+      - {type: rating, recipe_id: 4, score: [2, 3]}

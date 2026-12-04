@@ -195,3 +195,22 @@ def test_extract_sends_the_earlier_block_and_the_card_order(tmp_path, session, s
 def test_the_schema_version_with_only_memory():
     # Changed from 5701c56143ec when `only_memory` joined the schema (Task 6b).
     assert MEMORY_SCHEMA_VERSION == "91aefd0f71dc"
+
+
+def test_used_memory_prompts_are_frozen():
+    import hashlib
+
+    from minemydinner.memory.extraction import PROMPT_DIR
+
+    # Each was used by records, so a change is a new version, never an edit: memory_v1 and
+    # memory_v2 by memory_writes and llm_calls rows on the check database and in browser
+    # checks; match_v1 and conflict_v1 by llm_calls rows of memory_match and memory_conflict.
+    frozen = {
+        "memory_v1": "1298669d565323427ba98e7ecc11eece224e4240325bbb209753167183191e1d",
+        "memory_v2": "cd7fc690ac034eb6771081cd35e62efb731a6c71748b77809b8a056e30450fbb",
+        "match_v1": "72d64ec092108653e96c7a6f376bab0df56ff32e6ce78e6486b6f8b6de1e11ed",
+        "conflict_v1": "e31b91fcecfa1bcf5de185ee622263fa03585c1dd174106fbfb439e5cd7b651e",
+    }
+    for version, digest in frozen.items():
+        text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
+        assert hashlib.sha256(text).hexdigest() == digest, version

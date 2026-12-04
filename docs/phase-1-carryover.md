@@ -1082,3 +1082,25 @@ Findings deferred during the task reviews and browser checks of memory part one 
   - give the planner a line about variety.
 
   All of these change planning results, so they need a design and a regression run.
+
+- `Open` **A dish name matches inside a longer word: "egg" offers "Garlic Eggplant" (T1.6 Task 7 review, 2026-12-04) (→ T1.6 part two or code health; memory dish resolution).**
+
+  `apply.library_titles` (`memory/apply.py`) finds titles with `title_contains`, a plain `ilike '%name%'` (`api/recipe_match.py`). For "The egg was way too salty." with nothing listed, the titles containing "egg" include "Garlic Eggplant", so the eggplant dish is offered in the chooser (or picked, if the matching model is sure). Chinese is not affected the same way ("茄子" is not inside "番茄炒蛋"), but any short Chinese name inside a longer title can do the same.
+
+  The dev case `alias_egg_by_name_en` measures this and fails on every run until it is fixed; read it apart from model misses in the evaluation history.
+
+  Fix ideas: a word-boundary match for Latin-script names; or rank contained titles by `rank_dishes` and drop those below `MATCH_MIN_SCORE`; or let the dictionary alias normalization run before the containment check. Tests: "egg" with "Garlic Eggplant" and "Scrambled Eggs" in the library offers only the egg dish.
+
+- `Open` **The memory evaluation copies two production rules (T1.6 Task 7 review, 2026-12-04) (→ code health, any step).**
+
+  `evaluation/memory.py` re-expresses `apply._preference_decision` as `preference_after_code`, and `apply.library_titles` (SQL) plus `similar_recipes` as `case_library` (in memory, from the case's library). They match production today but will drift silently when production changes. Fix: pure helpers in `memory/apply.py` (the preference decision on a list of saved preferences; the title lookup on a list of titles) used by both. Task 7 left production code untouched on purpose.
+
+- `Open` **The memory extraction does not know today's date (user 2026-12-04) (→ after the T1.6 baseline; a context change, measured by a memory evaluation round).**
+
+  The extraction's context block (`context_block` in `memory/extraction.py`) lists the recent dishes with the date their plan was saved (`- 1: 糖醋排骨 (saved 2026-12-02)`; the last `RECENT_PLANS` = 3 saved plans within `RECENT_DAYS` = 14 days, a dish listed once at its newest plan), and the card's dishes without dates. It does not give today's date, so the model cannot tell which dish "昨天的排骨" or "上周那个鱼" means when two recent dishes fit by name; it can only guess from the dates' order.
+
+  Two more points:
+  - The date is the day the plan was saved, not the day it was eaten.
+  - `saved_on` is `confirmed_at.date()`, a `timestamptz` read in the database session's time zone (UTC in the local Docker setup, not yet checked), so a plan saved in the user's evening or early morning can show the day before or after the user's own date.
+
+  Fix ideas: add a line "Today: YYYY-MM-DD" in the user's time zone to the context block, and compute `saved_on` in the same time zone; if the prompt must say how to use it, that is `memory_v3`. Any of these changes what the model sees, so it needs a memory evaluation round (development cases with relative days, e.g. two dishes of the same name saved on different days). The baseline shows how often relative-day messages miss today.
