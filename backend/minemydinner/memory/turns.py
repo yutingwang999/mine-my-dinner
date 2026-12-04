@@ -53,7 +53,7 @@ WAITING_BOTH_REPLY = {
     "en": "Pick the dish and confirm the allergy below.",
 }
 # Every line was already stored: nothing new was written.
-KNOWN_REPLY = {"zh": "这些之前都记过了。", "en": "I already had that."}
+KNOWN_REPLY = {"zh": "好的，之前已经记过了。", "en": "Got it, I already had that."}
 # The LLMClient task of the extraction on chat messages.
 MEMORY_TASK = "memory"
 # The LLMClient task of the dish matching that follows it (spec 6.4).

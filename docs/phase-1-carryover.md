@@ -46,8 +46,8 @@ Counts per section (2026-12-04; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 23 | 3 | 1 | 5 |
-| Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 0 |
-| **Total** | **231** | **39** | **8** | **124** |
+| Deferred from the T1.6 memory fixes | 14 | 0 | 0 | 0 |
+| **Total** | **233** | **39** | **8** | **124** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1283,3 +1283,5 @@ Minor findings deferred during the task reviews of the code-only plan after memo
 - `Open` **Note-count tests miss three cases (Task 4 review) (→ the next change to the note-count map).** No test for switching conversations (map reset, a late answer from the previous conversation dropped), for the zh group label, or for a card whose ids were already requested.
 - `Open` **`.memory-group-label` has no CSS rule (Task 4 review) (→ the browser check of this branch).** The chooser's group label uses the default text style; the layout was not looked at in a browser before the browser check.
 - `Open` **A named dish missing its listed id ignores the listed dishes (memory evaluation round 2, 2026-12-04) (→ `memory_v3` or the next change to `resolve_dish`).** When the extraction gives a dish name without the recipe id of a listed (card or recent) dish, `resolve_dish` looks only at the library: titles containing the name go straight to the matcher, without the dictionary's alias-aware retrieval and without the listed dishes. Seen in round 2: "鸡蛋炒得太老了" with 番茄炒蛋 listed gave "鸡蛋" with no id in 2 of 3 runs, and the only candidate was 蒸鸡蛋羹 (asked, not written). Options: put the listed dishes that match the name by alias first among the candidates, or have the next prompt version always give a listed dish's id.
+- `Open` **The memory replies say "below" though the choice is not always below (browser check, user 2026-12-05) (→ the reply pass after T1.6).** "记给哪道菜？请在下面选。" and "要记为过敏吗？请在下面确认。" point down, but the memory line sits under the user's message, above the reply and the diner card. Reword when the reply pass or the two-flow split moves these parts.
+- `Open` **An allergy to a food outside the allergen list shows as "忌口" on the diner card (browser check, user 2026-12-05) (→ the two-flow split).** "我对芒果过敏" with no card: the memory line asks "要把“芒果”记为你的过敏吗？", while the parse can only state allergies by the listed allergens, so the card proposes "忌口：芒果" (a restriction, ticked, no "存到档案" since this branch). The meal avoids mango either way, but the two parts name it differently. Another case of two models reading one sentence (see the two-flow item).

@@ -420,7 +420,7 @@ def test_restated_preference_without_conflict_gets_the_plain_reply(
     client, tmp_path, session, recipe
 ):
     _, _, events, _ = restated(client, tmp_path, session, recipe, [])
-    assert of(events, "message") == [{"role": "assistant", "text": "这些之前都记过了。"}]
+    assert of(events, "message") == [{"role": "assistant", "text": "好的，之前已经记过了。"}]
 
 
 def test_restated_preference_on_a_locked_dish_gets_the_plain_reply(
@@ -428,7 +428,7 @@ def test_restated_preference_on_a_locked_dish_gets_the_plain_reply(
 ):
     spare, lock = add_by_hand(client, session)
     _, _, events, _ = restated(client, tmp_path, session, recipe, [spare.id], between=lock)
-    assert of(events, "message") == [{"role": "assistant", "text": "这些之前都记过了。"}]
+    assert of(events, "message") == [{"role": "assistant", "text": "好的，之前已经记过了。"}]
 
 
 def line(kind, state, **extra):
@@ -454,12 +454,12 @@ HINT = line("diet_word", "hint", food="素")
             "记给哪道菜、要不要记为过敏，请在下面选。",
             "Pick the dish and confirm the allergy below.",
         ),
-        ([KNOWN], "这些之前都记过了。", "I already had that."),
-        ([SAME], "这些之前都记过了。", "I already had that."),
-        ([KNOWN, SAME], "这些之前都记过了。", "I already had that."),
+        ([KNOWN], "好的，之前已经记过了。", "Got it, I already had that."),
+        ([SAME], "好的，之前已经记过了。", "Got it, I already had that."),
+        ([KNOWN, SAME], "好的，之前已经记过了。", "Got it, I already had that."),
         # A hint was never stored, so "already had that" would be wrong for it alone.
         ([HINT], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
-        ([KNOWN, HINT], "这些之前都记过了。", "I already had that."),
+        ([KNOWN, HINT], "好的，之前已经记过了。", "Got it, I already had that."),
         ([line("note", "not_found")], NOT_FOUND_REPLY["zh"], NOT_FOUND_REPLY["en"]),
         ([RATING], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
         ([KNOWN, RATING], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),

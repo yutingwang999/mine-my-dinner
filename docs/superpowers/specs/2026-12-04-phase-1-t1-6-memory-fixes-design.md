@@ -13,7 +13,7 @@ Seven small fixes found in the T1.6 part one browser check and final review, tak
    - a line waits for a dish choice → "记给哪道菜？请在下面选。" / "Which dish is it for? Choose below.";
    - a line waits for an allergy confirmation → "要记为过敏吗？请在下面确认。" / "Save it as an allergy? Confirm below.";
    - both wait → one reply naming both (wording left to the builder);
-   - nothing written and nothing waits, every line already known (`known`, preference `same`) → "这些之前都记过了。" / "I already had that.";
+   - nothing written and nothing waits, every line already known (`known`, preference `same`) → "好的，之前已经记过了。" / "Got it, I already had that.";
    - anything else that wrote something → "好的，记下了。" / "Got it." as today; all `not_found` keeps its reply.
    The reply is chosen by code from the line states; no model call.
 3. The dish chooser shows every candidate (changed from "cap in the backend", controller's call 2026-12-04, agreed): a name-less message's candidates come from the conversation's card or the last 3 saved plans within 14 days, so they are already bounded; fuzzy matches stay at most 5 (`MATCH_TOP_K`). Card dishes come first; recent dishes are grouped by plan and labelled with the plan's date (the candidates carry `saved_on`). `MAX_CANDIDATES` in `MemoryNote.tsx` goes.
