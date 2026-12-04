@@ -98,6 +98,7 @@ from minemydinner.agent.diners import (
     card_needed,
     constraints_from,
     guest_key,
+    mark_memory_rules,
     match_unnamed,
     not_yet_known,
     profile_rules,
@@ -191,12 +192,12 @@ from minemydinner.agent.request import (
 )
 from minemydinner.agent.state import ChatState
 from minemydinner.llm.client import map_strings
+from minemydinner.memory.apply import memory_rule_targets
 from minemydinner.memory.conflict import conflict_question, gated_decisions, with_replacements
 from minemydinner.memory.turns import (
     MEMORY_WAIT_SECONDS,
     MemoryTurns,
-    memory_reply,
-    not_found_reply,
+    memory_turn_reply,
 )
 from minemydinner.models import Diner, Recipe
 from minemydinner.planning.composition import composition_gap, count_categories, side_ranges
@@ -1031,8 +1032,8 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 plan, _ = live_plan(session, state["current_plan"])
                 # A general taste change does not offer to swap a dish the user put on the
                 # card by hand (and after "yes" the change path's lock protection may or may
-                # not let it go, depending on how the reader quotes the answer). A note or a
-                # low rating judges that dish directly, so it is asked, locked or not.
+                # not let it go, depending on how the reader quotes the answer). A low
+                # rating judges that dish directly, so it is asked, locked or not.
                 held = locked_ids(plan) - open_conflict_ids(plan)
                 conflicts = [
                     c for c in conflicts
@@ -1061,7 +1062,8 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
 
     def other(state: ChatState, config: RunnableConfig) -> dict:
         """The fixed reply. A message that is only feedback, whose memory extraction wrote or
-        offered something, gets the short `MEMORY_REPLY` instead (T1.6 spec 6.5); the memory
+        offered something, gets the reply `memory_turn_reply` chooses from the line states, or
+        the conflict question (T1.6 spec 6.5); the memory
         item itself reaches the client apart from the messages, so no model reads it."""
         locale = state.get("locale", "en")
         turn = None
@@ -1072,12 +1074,10 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
         if turn is not None and turn.decisions:
             # A memory-only turn that touches the plan card asks whether to adjust it; a
             # "yes" then goes through the reader as a normal follow-up.
-            if all(d.get("state") == "not_found" for d in turn.decisions):
-                # Nothing was written and nothing waits for a choice.
-                text = not_found_reply(locale)
-            else:
-                conflicts = replaceable(state, turn.conflicts)
-                text = conflict_question(conflicts, locale) or memory_reply(locale)
+            conflicts = replaceable(state, turn.conflicts)
+            text = conflict_question(conflicts, locale) or memory_turn_reply(
+                turn.decisions, locale
+            )
         else:
             text = other_reply(locale)
         # The turn ends without planning, so its route or reader call is not recorded anywhere.
@@ -1299,7 +1299,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
             self_diet_words=parsed.self_rules.diet_words if parsed.self_rules else (),
         )
 
-    def select_diners(state: ChatState) -> dict:
+    def select_diners(state: ChatState, config: RunnableConfig) -> dict:
         """The diner card (spec 5.2, 5.3). A confirmed answer (a dict) is applied by code and
         becomes the conversation's settled diner set; guests get labels in the table. A
         skipped card (None or text) plans as before the card existed: the user alone with
@@ -1329,6 +1329,11 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
                 )
             else:
                 card = build_card(session, parsed, ctx.table, matched, "\n".join(texts))
+        if deps.memory_turns is not None:
+            # No extra wait: a running or failed job leaves the card as it is.
+            turn = deps.memory_turns.wait(config["configurable"]["thread_id"], 0)
+            if turn is not None:
+                card = mark_memory_rules(card, memory_rule_targets(turn.decisions))
         answer = interrupt(card)
         update: dict[str, Any] = {}
         if not isinstance(answer, dict):

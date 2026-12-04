@@ -10,7 +10,7 @@ import type { DinerDraft } from "@/components/DinerCard";
 import { MessageList } from "@/components/MessageList";
 import { PlansView } from "@/components/PlansView";
 import { RequestStyleSwitch } from "@/components/RequestStyleSwitch";
-import { ApiError, type MemoryItem } from "@/lib/api";
+import { api, ApiError, type MemoryItem } from "@/lib/api";
 import {
   type ChatEvent,
   type ChatPlan,
@@ -45,6 +45,24 @@ type FixedAction = Exclude<NextAction, "update_inventory" | "register_cookware" 
  */
 function samePeople(a: ChatPlan, b: ChatPlan): boolean {
   return a.headcount === b.headcount && JSON.stringify(a.diners) === JSON.stringify(b.diners);
+}
+
+/** The recipe ids on a conversation's plan cards, each once, in the order they appear. */
+function cardRecipeIds(items: ThreadItem[]): number[] {
+  return [
+    ...new Set(
+      items.flatMap((item) => (item.type === "assistant" && item.plan ? item.plan.recipes.map((r) => r.id) : [])),
+    ),
+  ];
+}
+
+/** The recipes whose notes a memory item's lines changed or may have changed. */
+function touchedRecipeIds(item: MemoryItem): number[] {
+  return [
+    ...new Set(
+      item.lines.flatMap((line) => (line.kind === "note" && line.recipe_id !== undefined ? [line.recipe_id] : [])),
+    ),
+  ];
 }
 
 /** Closer than this to the bottom counts as "at the bottom" for following new items. */
@@ -120,6 +138,53 @@ export function ChatPage() {
   // Follow the newest item, unless the user scrolled up to read.
   const followRef = useRef(true);
 
+  // The one note-count map of the open conversation, by recipe id; the plan cards only read it.
+  const [noteCounts, setNoteCounts] = useState<Record<string, number>>({});
+  // Recipe ids a counts request was made for in this conversation, and the request that last asked
+  // for each, so a slower older answer never overwrites a newer one.
+  const countsAsked = useRef(new Set<number>());
+  const countsSeq = useRef<Record<number, number>>({});
+  const countsRuns = useRef(0);
+
+  /** Reads the counts of these recipes in one request and merges them in; a missing id counts 0. */
+  const loadCounts = useCallback((ids: number[]) => {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return;
+    const thread = threadRef.current;
+    const mine = ++countsRuns.current;
+    for (const id of unique) {
+      countsAsked.current.add(id);
+      countsSeq.current[id] = mine;
+    }
+    api
+      .noteCounts(unique)
+      .then((counts) => {
+        if (threadRef.current !== thread) return;
+        setNoteCounts((current) => {
+          const next = { ...current };
+          for (const id of unique) if (countsSeq.current[id] === mine) next[id] = counts[id] ?? 0;
+          return next;
+        });
+      })
+      .catch(() => {
+        // A failed request just shows no marker; the dish may be asked for again.
+        for (const id of unique) if (countsSeq.current[id] === mine) countsAsked.current.delete(id);
+      });
+  }, []);
+
+  /** Reads the counts of the recipes no request was made for yet in this conversation. */
+  const ensureCounts = useCallback(
+    (ids: number[]) => loadCounts(ids.filter((id) => !countsAsked.current.has(id))),
+    [loadCounts],
+  );
+
+  /** A conversation was opened or cleared: its counts start over. */
+  const resetCounts = useCallback(() => {
+    countsAsked.current.clear();
+    countsSeq.current = {};
+    setNoteCounts({});
+  }, []);
+
   useEffect(() => {
     const box = scrollRef.current;
     if (box && followRef.current) box.scrollTop = box.scrollHeight;
@@ -157,6 +222,7 @@ export function ChatPage() {
         setEditable(state.editable);
         setSavedPlanId(state.savedPlanId);
         setLists(state.lists);
+        loadCounts(cardRecipeIds(state.items));
       })
       .catch((caught) => {
         if (!active) return;
@@ -170,7 +236,7 @@ export function ChatPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadCounts]);
 
   const refreshConversations = useCallback(() => {
     listConversations()
@@ -230,10 +296,13 @@ export function ChatPage() {
         setItems((current) =>
           old && current.includes(old) ? current.map((item) => (item === old ? next : item)) : [...current, next],
         );
+        // One request for this card's dishes no earlier card brought.
+        ensureCounts(plan.recipes.map((recipe) => recipe.id));
         break;
       }
       case "card_updated": {
         const { reply_id: replyId, ...plan } = event.data;
+        ensureCounts(plan.recipes.map((recipe) => recipe.id));
         setItems((current) =>
           current.map((item) => (item.type === "assistant" && item.id === replyId ? { ...item, plan } : item)),
         );
@@ -242,6 +311,7 @@ export function ChatPage() {
       case "memory": {
         // Under the message it came from: the last user item, before the assistant's reply.
         const item = threadItem(event.data);
+        loadCounts(touchedRecipeIds(event.data));
         setItems((current) => {
           const same = current.findIndex((other) => other.type === "memory" && other.writeId === event.data.write_id);
           if (same !== -1) return current.map((other, i) => (i === same ? item : other));
@@ -390,6 +460,7 @@ export function ChatPage() {
     followRef.current = true;
     storeThreadId(null);
     setItems([]);
+    resetCounts();
     setPending(null);
     setDinerDraft(null);
     setError(null);
@@ -419,6 +490,8 @@ export function ChatPage() {
         storeThreadId(id);
         followRef.current = true;
         setItems(state.items);
+        resetCounts();
+        loadCounts(cardRecipeIds(state.items));
         setPending(state.pending);
         setDinerDraft(null);
         setEditable(state.editable);
@@ -447,6 +520,7 @@ export function ChatPage() {
   /** A memory line was undone, chosen or answered: the returned item replaces the old one. */
   function memoryChanged(updated: MemoryItem) {
     const item = threadItem(updated);
+    loadCounts(touchedRecipeIds(updated));
     setItems((current) =>
       current.map((other) => (other.type === "memory" && other.writeId === updated.write_id ? item : other)),
     );
@@ -456,6 +530,7 @@ export function ChatPage() {
   function edited(plan: ChatPlan) {
     // A run started since the edit was sent: its card is newer than this response.
     if (runCount.current !== editStartedAt.current) return;
+    ensureCounts(plan.recipes.map((recipe) => recipe.id));
     setItems((current) => {
       const index = current.findLastIndex((item) => item.type === "assistant" && item.plan !== null);
       if (index === -1) return current;
@@ -561,6 +636,7 @@ export function ChatPage() {
       .then((state) => {
         if (threadRef.current !== id) return;
         setItems(state.items);
+        ensureCounts(cardRecipeIds(state.items));
         setPending(state.pending);
         setEditable(state.editable);
         setSavedPlanId(state.savedPlanId);
@@ -639,6 +715,7 @@ export function ChatPage() {
           onSaved={saved}
           onListChange={listChanged}
           onListWrite={listWriting}
+          noteCounts={noteCounts}
         />
       </div>
       <div className="chat-bottom">

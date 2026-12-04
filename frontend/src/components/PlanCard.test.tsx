@@ -1590,16 +1590,14 @@ describe("PlanCard note marker", () => {
 
   const note = { key: "n1", recipe_id: 1, text: "少放糖", created_at: "2026-11-01T10:00:00Z", source: "page" };
 
-  it("shows the count from one counts request and toggles the notes", async () => {
+  it("shows the count from the noteCounts prop, makes no counts request, and toggles the notes", async () => {
     const two = { recipes: [plan().recipes[0], { ...plan().recipes[0], id: 2, title: "拍黄瓜" }] };
     const calls = mockFetch({
-      "GET /api/memory/notes/counts": () => ({ "1": 2 }),
       "GET /api/memory/recipes/1/notes": () => [note, { ...note, key: "n2", text: "多放葱" }],
     });
-    renderWithProviders(<PlanCard plan={plan(two)} />);
+    renderWithProviders(<PlanCard plan={plan(two)} noteCounts={{ "1": 2, "2": 0 }} />);
     const marker = await screen.findByRole("button", { name: "Notes for “葱花蛋” (2)" });
-    expect(callsTo(calls, "GET", "/api/memory/notes/counts")).toHaveLength(1);
-    expect(callsTo(calls, "GET", "/api/memory/notes/counts")[0].url).toContain("recipe_ids=1%2C2");
+    expect(callsTo(calls, "GET", "/api/memory/notes/counts")).toHaveLength(0);
     expect(screen.getAllByRole("button", { name: /^Notes for/ })).toHaveLength(1);
 
     expect(marker).toHaveAttribute("aria-expanded", "false");
@@ -1611,14 +1609,43 @@ describe("PlanCard note marker", () => {
     expect(screen.queryByText("少放糖")).toBeNull();
   });
 
-  it("shows no marker when no dish has notes, and no request without dishes", async () => {
-    const calls = mockFetch({ "GET /api/memory/notes/counts": () => ({}) });
+  function wrapped(counts: Record<string, number>) {
+    return (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <PlanCard plan={plan()} noteCounts={counts} />
+      </NextIntlClientProvider>
+    );
+  }
+
+  it("closes an open notes panel when the count drops to 0", async () => {
+    mockFetch({ "GET /api/memory/recipes/1/notes": () => [note] });
+    const { rerender } = render(wrapped({ "1": 1 }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Notes for/ }));
+    expect(await screen.findByText("少放糖")).toBeInTheDocument();
+    rerender(wrapped({ "1": 0 }));
+    expect(screen.queryByText("少放糖")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Notes for/ })).toBeNull();
+  });
+
+  it("reloads an open notes panel when the count rises", async () => {
+    const calls = mockFetch({ "GET /api/memory/recipes/1/notes": () => [note] });
+    const { rerender } = render(wrapped({ "1": 1 }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Notes for/ }));
+    expect(await screen.findByText("少放糖")).toBeInTheDocument();
+    expect(callsTo(calls, "GET", "/api/memory/recipes/1/notes")).toHaveLength(1);
+    rerender(wrapped({ "1": 2 }));
+    await waitFor(() =>
+      expect(callsTo(calls, "GET", "/api/memory/recipes/1/notes")).toHaveLength(2),
+    );
+  });
+
+  it("shows no marker without counts or with a zero count, and makes no counts request", async () => {
+    const calls = mockFetch({ "GET /api/memory/notes/counts": () => ({ "1": 3 }) });
     const { unmount } = renderWithProviders(<PlanCard plan={plan()} />);
-    await waitFor(() => expect(callsTo(calls, "GET", "/api/memory/notes/counts")).toHaveLength(1));
     expect(screen.queryByRole("button", { name: /^Notes for/ })).toBeNull();
     unmount();
-    const none = mockFetch({ "GET /api/memory/notes/counts": () => ({}) });
-    renderWithProviders(<PlanCard plan={plan({ recipes: [], passed: false })} />);
-    expect(callsTo(none, "GET", "/api/memory/notes/counts")).toHaveLength(0);
+    renderWithProviders(<PlanCard plan={plan()} noteCounts={{ "1": 0 }} />);
+    expect(screen.queryByRole("button", { name: /^Notes for/ })).toBeNull();
+    expect(callsTo(calls, "GET", "/api/memory/notes/counts")).toHaveLength(0);
   });
 });

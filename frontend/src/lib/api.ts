@@ -350,7 +350,14 @@ function query(params: Record<string, string | number | null | undefined>): stri
 }
 
 /** One candidate dish of a rating or note line that waits for the user's choice. */
-export type MemoryCandidate = { recipe_id: number; title: string };
+export type MemoryCandidate = {
+  recipe_id: number;
+  title: string;
+  /** The saved plan's date (ISO) of a recent dish; absent on items stored before the chooser grouped dishes. */
+  saved_on?: string | null;
+  /** The dish is on the conversation's card; absent on items stored before the chooser grouped dishes. */
+  on_card?: boolean;
+};
 
 /**
  * One line of a memory item (backend memory/apply.py decisions). Which fields are set depends
@@ -361,6 +368,8 @@ export type MemoryLine = {
   kind: string;
   state: string;
   title?: string;
+  /** The dish a rating or note line is about, once it is known (not on a line that waits for a choice). */
+  recipe_id?: number;
   score?: number;
   text?: string | null;
   /** The user's name for the dish, when the matching model picked the recipe. */

@@ -2,7 +2,7 @@
 
 A user's typed message starts one extraction job per thread, which runs alongside the turn's
 own route or reader call. The graph's `other` node waits for it (a feedback-only message gets
-the fixed `MEMORY_REPLY`), and the stream takes it at the end of the turn to send the memory
+the fixed reply `memory_turn_reply` chooses from the line states), and the stream takes it at the end of the turn to send the memory
 item. The job never decides the turn: a failed or slow job is the same as no memory.
 """
 
@@ -39,6 +39,21 @@ NOT_FOUND_REPLY = {
     "zh": "这道菜不在菜谱库里，所以没有记下。",
     "en": "That dish isn't in your library, so I didn't note it.",
 }
+# Replies to a line that waits for the user (spec goal 2): the dish chooser, the allergy offer.
+CHOOSE_REPLY = {
+    "zh": "记给哪道菜？请在下面选。",
+    "en": "Which dish is it for? Choose below.",
+}
+OFFERED_REPLY = {
+    "zh": "要记为过敏吗？请在下面确认。",
+    "en": "Save it as an allergy? Confirm below.",
+}
+WAITING_BOTH_REPLY = {
+    "zh": "记给哪道菜、要不要记为过敏，请在下面选。",
+    "en": "Pick the dish and confirm the allergy below.",
+}
+# Every line was already stored: nothing new was written.
+KNOWN_REPLY = {"zh": "好的，之前已经记过了。", "en": "Got it, I already had that."}
 # The LLMClient task of the extraction on chat messages.
 MEMORY_TASK = "memory"
 # The LLMClient task of the dish matching that follows it (spec 6.4).
@@ -49,12 +64,38 @@ CONFLICT_TASK = "memory_conflict"
 Job = Callable[[], MemoryTurn | None]
 
 
-def memory_reply(locale: str) -> str:
-    return MEMORY_REPLY["zh"] if locale == "zh" else MEMORY_REPLY["en"]
+def memory_turn_reply(decisions: list[dict], locale: str) -> str:
+    """The fixed reply of a memory-only turn, from the lines' states and kinds only. A line
+    that waits for the user (`choose`, `offered`) is named first, even beside written lines;
+    a turn whose lines were all already stored says so; a lone diet-word hint gets the plain
+    reply (it was never stored, so "already had that" would be wrong)."""
+    key = "zh" if locale == "zh" else "en"
+    states = [d.get("state") for d in decisions]
+    choose, offered = "choose" in states, "offered" in states
+    if choose and offered:
+        return WAITING_BOTH_REPLY[key]
+    if choose:
+        return CHOOSE_REPLY[key]
+    if offered:
+        return OFFERED_REPLY[key]
 
+    def stored_before(d: dict) -> bool:
+        return d.get("state") == "known" or (
+            d.get("kind") == "preference" and d.get("action") == "same"
+        )
 
-def not_found_reply(locale: str) -> str:
-    return NOT_FOUND_REPLY["zh"] if locale == "zh" else NOT_FOUND_REPLY["en"]
+    # Nothing written and nothing waits, and a line found no dish: not-found takes precedence
+    # over the known reply.
+    if "not_found" in states and all(
+        stored_before(d) or d.get("state") in ("hint", "not_found") for d in decisions
+    ):
+        return NOT_FOUND_REPLY[key]
+
+    if all(stored_before(d) or d.get("state") == "hint" for d in decisions) and any(
+        stored_before(d) for d in decisions
+    ):
+        return KNOWN_REPLY[key]
+    return MEMORY_REPLY[key]
 
 
 class InlineExecutor(Executor):

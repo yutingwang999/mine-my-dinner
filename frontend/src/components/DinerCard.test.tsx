@@ -14,6 +14,7 @@ function proposed(fields: Partial<ProposedRule>): ProposedRule {
     ingredient_name: null,
     text: null,
     by_wording: false,
+    memory_line: false,
     ...fields,
   };
 }
@@ -116,6 +117,24 @@ async function confirm(onConfirm: ReturnType<typeof setup>["onConfirm"]): Promis
 afterEach(() => vi.unstubAllGlobals());
 
 describe("DinerCard", () => {
+  it("hides save box for a memory-line rule", async () => {
+    const [me] = card().rows;
+    const owned = proposed({ rule_type: "allergy", allergen: "peanut", memory_line: true });
+    const own = proposed({ rule_type: "dislike", text: "spicy sauce", by_wording: true });
+    const { onConfirm } = setup(
+      card({ rows: [{ ...me, rules: [], proposed: [owned, own] }], guests: [], others: 0, headcount: 1 }),
+    );
+    const row = screen.getByTestId("diner-row-1");
+    // The tick stays, ticked by default; only the rule without the flag keeps its save box.
+    expect(within(row).getByRole("checkbox", { name: "Allergy: Peanut" })).toBeChecked();
+    expect(within(row).getAllByRole("checkbox", { name: "Save to profile" })).toHaveLength(1);
+    const answer = await confirm(onConfirm);
+    expect(answer.stated[1]).toEqual([
+      { rule_type: "allergy", allergen: "peanut", ingredient_id: null, text: null, save: false },
+      { rule_type: "dislike", allergen: null, ingredient_id: null, text: "spicy sauce", save: false },
+    ]);
+  });
+
   it("renders the preselection as checked and lists each person's rules", () => {
     setup(card());
     expect(total()).toHaveValue(3);

@@ -6,6 +6,7 @@ from minemydinner.agent.diners import (
     ProposedRule,
     build_card,
     card_needed,
+    mark_memory_rules,
     stated_to_rules,
 )
 from minemydinner.agent.labels import LabelTable
@@ -223,6 +224,56 @@ def test_build_card_shows_stated_friend_and_self_rules(session, seeded):
     by_id = {row["diner_id"]: row for row in card["rows"]}
     assert by_id[me.id]["proposed"] == [peanut().model_dump()]
     assert [p["ingredient_name"] for p in by_id[wang.id]["proposed"]] == ["羊肉"]
+
+
+def test_memory_rule_targets_by_state():
+    from minemydinner.memory.apply import memory_rule_targets
+
+    decisions = [
+        {"kind": "allergy", "state": "offered", "target": "allergen", "allergen": "peanut"},
+        {"kind": "allergy", "state": "known", "target": "ingredient", "ingredient_id": 7},
+        {"kind": "allergy", "state": "confirmed", "target": "text", "food": " Durian "},
+        {"kind": "rule", "state": "applied", "ingredient_id": 9, "text": None},
+        {"kind": "rule", "state": "known", "ingredient_id": None, "text": "Cilantro"},
+        # A declined offer does not own the rule; other kinds and states are not rules.
+        {"kind": "allergy", "state": "declined", "target": "allergen", "allergen": "milk"},
+        {"kind": "diet_word", "state": "hint", "food": "素食"},
+        {"kind": "rating", "state": "applied", "text": "x"},
+    ]
+    assert memory_rule_targets(decisions) == {
+        ("peanut", None, None),
+        (None, 7, None),
+        (None, None, "durian"),
+        (None, 9, None),
+        (None, None, "cilantro"),
+    }
+
+
+def test_memory_line_mark_skips_friends(session, seeded):
+    me = self_diner(session)
+    wang = friend(session, "小王")
+    table = LabelTable.from_state(None, me.id)
+    table.label_for(f"diner:{wang.id}")
+    parsed = ParsedRequest(
+        headcount=2,
+        friend_rules=[{"code": "Diner 2", "allergens": ["peanut"]}],
+        self_rules={"allergens": ["peanut"], "diet_words": []},
+    )
+    card = build_card(session, parsed, table, [wang.id], "我和小王对花生过敏")
+    marked = mark_memory_rules(card, {("peanut", None, None)})
+    by_id = {row["diner_id"]: row for row in marked["rows"]}
+    assert [p["memory_line"] for p in by_id[me.id]["proposed"]] == [True]
+    assert [p["memory_line"] for p in by_id[wang.id]["proposed"]] == [False]
+
+
+def test_memory_line_mark_leaves_other_targets_unmarked(session, seeded):
+    me = self_diner(session)
+    table = LabelTable.from_state(None, me.id)
+    parsed = ParsedRequest(self_rules={"allergens": ["peanut"], "diet_words": []})
+    card = build_card(session, parsed, table, [], "我对花生过敏")
+    assert mark_memory_rules(card, {("milk", None, None)}) == card
+    assert mark_memory_rules(card, set()) == card
+    assert card["rows"][0]["proposed"][0]["memory_line"] is False
 
 
 def test_build_card_leaves_out_rules_already_saved(session, seeded):

@@ -204,6 +204,47 @@ def test_memory_item_survives_card_interrupt(client, tmp_path, session, recipe):
     assert memory_calls(model) == 1
 
 
+def _own_proposed(events) -> list[dict]:
+    [card] = of(events, "interrupt")
+    [me] = [row for row in card["rows"] if row["is_self"]]
+    return me["proposed"]
+
+
+def _allergy_model(recipe, extraction) -> ScriptedChatModel:
+    model = plan_model(recipe)
+    model.structured["ParsedRequest"] = [
+        {"self_rules": {"allergens": ["peanut"], "diet_words": []}}
+    ]
+    if extraction is None:
+        del model.structured["MemoryExtraction"]
+    else:
+        model.structured["MemoryExtraction"] = [extraction]
+    return model
+
+
+def test_allergy_offered_by_memory_keeps_meal_tick_without_save(
+    client, tmp_path, session, recipe
+):
+    offer = {"type": "rule", "food": "花生", "kind": "allergy"}
+    model = _allergy_model(recipe, {"items": [offer]})
+    install(tmp_path, session, model, "plan_then_adjust")
+
+    events = sse(post_message(client, new_thread(client), "我对花生过敏"))
+
+    [proposed] = _own_proposed(events)
+    assert proposed["allergen"] == "peanut" and proposed["memory_line"] is True
+
+
+def test_card_without_memory_result_unchanged(client, tmp_path, session, recipe):
+    model = _allergy_model(recipe, None)
+    install(tmp_path, session, model, "plan_then_adjust")
+
+    events = sse(post_message(client, new_thread(client), "我对花生过敏"))
+
+    [proposed] = _own_proposed(events)
+    assert proposed["allergen"] == "peanut" and proposed["memory_line"] is False
+
+
 def test_memory_item_follows_its_own_user_message(client, tmp_path, session, recipe):
     rating = {"type": "rating", "dish": "清炒白菜", "recipe_id": None, "score": 4}
     model = plan_model(recipe)

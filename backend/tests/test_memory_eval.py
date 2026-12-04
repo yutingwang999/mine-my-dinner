@@ -430,7 +430,7 @@ def test_refuses_non_test_database(monkeypatch, tmp_path):
 
 def test_not_offered_fails_a_choice_that_offers_the_wrong_dish(tmp_path, session, seeded):
     library = [
-        {"recipe_id": 1, "title": "Garlic Eggplant"},
+        {"recipe_id": 1, "title": "Egg Rolls"},
         {"recipe_id": 2, "title": "Egg Fried Rice"},
         {"recipe_id": 3, "title": "Steamed Egg Custard"},
     ]
@@ -442,10 +442,32 @@ def test_not_offered_fails_a_choice_that_offers_the_wrong_dish(tmp_path, session
     got = [extraction([note("egg", "less salt")])]
     records, _ = run(tmp_path, session, cases(wrong, right), {"MemoryExtraction": got})
 
-    # "egg" is contained in all three titles: the eggplant is offered too.
+    # "egg" is a whole word in all three titles: the egg rolls are offered too.
     resolution = records[0]["got"][0]["resolution"]
     assert resolution["kind"] == "choose" and sorted(resolution["candidates"]) == [1, 2, 3]
     assert [r["items_matched"] for r in records] == [0, 1]
+
+
+def _find(titles, name):
+    from minemydinner.evaluation.memory import Dish, case_library
+
+    dishes = [Dish(recipe_id=number, title=title) for number, title in enumerate(titles, 1)]
+    return case_library(dishes, {})(name)
+
+
+def test_case_library_one_containing_title_is_a_candidate_not_single():
+    found = _find(["鱼香肉丝", "清炒白菜"], "鱼")
+
+    assert found.single is None
+    assert [dish.recipe_id for dish in found.candidates] == [1]
+    assert _find(["红烧肉", "红烧肉炖土豆"], "红烧肉").single.recipe_id == 1
+
+
+def test_case_library_latin_name_matches_whole_words():
+    found = _find(["Garlic Eggplant", "Scrambled Eggs", "Egg Fried Rice"], "egg")
+
+    assert found.single is None
+    assert {dish.recipe_id for dish in found.candidates} == {2, 3}
 
 
 @pytest.mark.parametrize(

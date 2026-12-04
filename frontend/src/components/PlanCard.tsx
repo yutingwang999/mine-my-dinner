@@ -17,7 +17,7 @@ import {
 } from "@/components/PlanEditor";
 import { DishNotes } from "@/components/RecipeMemory";
 import { RecipeToggles } from "@/components/RecipeToggles";
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import {
   type ChatPlan,
   KNOWN_ACTIONS,
@@ -29,6 +29,8 @@ import {
 import { useErrorText } from "@/lib/errors";
 import { type Conflict, MEAL_KEY } from "@/lib/planEdits";
 import { type SaveResult, savePlan } from "@/lib/shopping";
+
+const NO_COUNTS: Record<string, number> = {};
 
 type Props = {
   plan: ChatPlan;
@@ -59,6 +61,8 @@ type Props = {
   savedTitles?: string[];
   /** Gets the save result; saving is offered only when this is given. */
   onSaved?: (replyId: string, result: SaveResult) => void;
+  /** How many notes each dish has, by recipe id; the chat page owns the map. A missing id shows no marker. */
+  noteCounts?: Record<string, number>;
 };
 
 const LINK_ACTIONS: Partial<Record<NextAction, string>> = {
@@ -412,6 +416,7 @@ export function PlanCard({
   savedPlanId = null,
   savedTitles,
   onSaved,
+  noteCounts = NO_COUNTS,
 }: Props) {
   const t = useTranslations("chat.plan");
   const tShopping = useTranslations("shopping");
@@ -459,21 +464,7 @@ export function PlanCard({
   const tAction = useTranslations("chat.action");
   const tDish = useTranslations("dishType");
   const tMemory = useTranslations("recipeMemory");
-  const [noteCounts, setNoteCounts] = useState<Record<string, number>>({});
   const [notesOpen, setNotesOpen] = useState<Set<number>>(new Set());
-  // One counts request per render of the card's dishes; a failed one just shows no marker.
-  const recipeIdsKey = plan.recipes.map((recipe) => recipe.id).join(",");
-  useEffect(() => {
-    if (recipeIdsKey === "") return;
-    let active = true;
-    api
-      .noteCounts(recipeIdsKey.split(",").map(Number))
-      .then((counts) => active && setNoteCounts(counts))
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [recipeIdsKey]);
   function toggleNotes(recipeId: number) {
     setNotesOpen((current) => {
       const next = new Set(current);
@@ -683,10 +674,13 @@ export function PlanCard({
                       disabled={editDisabled}
                     />
                   )}
-                  {notesOpen.has(recipe.id) && (
+                  {notesOpen.has(recipe.id) && (noteCounts[recipe.id] ?? 0) > 0 && (
                     <div className="dish-panel dish-notes-panel">
                       <h3>{tMemory("notesTitle")}</h3>
-                      <DishNotes recipeId={recipe.id} />
+                      <DishNotes
+                        key={`${recipe.id}:${noteCounts[recipe.id]}`}
+                        recipeId={recipe.id}
+                      />
                     </div>
                   )}
                 </RecipeToggles>

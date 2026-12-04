@@ -563,6 +563,8 @@
     "memory": {
       "rating": "已记下：{title} {score} 分",
       "note": "已记下笔记：{title}——{text}",
+      "noteKnown": "这条笔记之前记过了：{title}——{text}",
+      "chooseGroup": "{date} 的计划",
       "said": "（你说的是“{said}”）",
       "preferenceAdd": "已记下偏好：{text}",
       "preferenceReplaces": "已记下偏好：{text}（替换了“{old}”）",

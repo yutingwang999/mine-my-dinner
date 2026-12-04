@@ -6,6 +6,7 @@ The only model call is the given matcher's, for a dish name that matches no sing
 the Store.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -67,9 +68,9 @@ STRENGTH = {"dislike": 0, "dietary restriction": 1, "allergy": 2}
 
 
 class TitleMatches(BaseModel):
-    """What the library holds for a dish name: the one recipe it names (a single exact title,
-    else a single containing title), or else the candidates for the matching model (ranked,
-    at most MATCH_TOP_K)."""
+    """What the library holds for a dish name: the one recipe it names (a single exact title
+    only), or else the candidates for the matching model (containing titles or similar ones,
+    ranked, at most MATCH_TOP_K)."""
 
     single: RecentDish | None
     candidates: list[RecentDish]
@@ -86,6 +87,8 @@ class DishResolution(BaseModel):
     matched_from: str | None = None
     # The model that matched it.
     match_model: str | None = None
+    # The candidates are the conversation card's dishes (not recent plans' or library ones).
+    on_card: bool = False
 
 
 @dataclass(frozen=True)
@@ -104,9 +107,11 @@ class MemoryTurn:
 
 
 def library_titles(session: Session) -> Library:
-    """Library recipes by title (spec 6.4): the exact titles (case folded), else those
-    containing the name; exactly one is the recipe. Several are the candidates, ranked by the
-    matching score; none makes the similar titles the candidates."""
+    """Library recipes by title (spec 6.4): exactly one exact title (case folded) is the
+    recipe. Otherwise the exact titles, or the titles containing the name, are the candidates,
+    ranked by the matching score, even a single one (a containing title is never written
+    without the matching model being sure or the user choosing); none makes the similar
+    titles the candidates. Containing is `title_has_name`."""
     aliases: dict[str, str] | None = None
 
     def find(name: str) -> TitleMatches:
@@ -115,9 +120,12 @@ def library_titles(session: Session) -> Library:
         columns = select(Recipe.id, Recipe.title).order_by(Recipe.id)
         same = func.lower(Recipe.title) == func.lower(name)
         exact = _dishes(session.execute(columns.where(same)).all())
-        matches = exact or _dishes(session.execute(columns.where(title_contains(name))).all())
-        if len(matches) == 1:
-            return TitleMatches(single=matches[0], candidates=[])
+        if len(exact) == 1:
+            return TitleMatches(single=exact[0], candidates=[])
+        matches = exact
+        if not matches:
+            matches = _dishes(session.execute(columns.where(title_contains(name))).all())
+            matches = [dish for dish in matches if title_has_name(name, dish.title)]
         if aliases is None:
             aliases = dictionary_aliases(session)
         if matches:
@@ -133,19 +141,31 @@ def _dishes(rows) -> list[RecentDish]:
     return [RecentDish(recipe_id=row.id, title=row.title, saved_on=None) for row in rows]
 
 
-def _pick(dishes: list[RecentDish]) -> DishResolution:
+def title_has_name(name: str, title: str) -> bool:
+    """Whether the title contains the dish name, case folded. A name with any Chinese
+    character is plain containment (Chinese has no word boundaries). A Latin-script name must
+    be whole words, so "egg" is in "Egg Fried Rice" and "Scrambled Eggs" (a plural "s" or "es"
+    counts) but not in "Garlic Eggplant"."""
+    key = name.strip().casefold()
+    if any(is_cjk(char) for char in key):
+        return key in title.casefold()
+    pattern = rf"(?<![^\W_]){re.escape(key)}(?:e?s)?(?![^\W_])"
+    return re.search(pattern, title.casefold()) is not None
+
+
+def _pick(dishes: list[RecentDish], on_card: bool) -> DishResolution:
     if len(dishes) == 1:
         return DishResolution(kind="one", recipe=dishes[0])
     if dishes:
-        return DishResolution(kind="choose", candidates=dishes)
+        return DishResolution(kind="choose", candidates=dishes, on_card=on_card)
     return DishResolution(kind="none")
 
 
 def _by_name(name: str, library: Library, matcher: Matcher | None) -> DishResolution:
-    """A single exact or containing title, else the matching model over the candidates (spec
-    6.4: only after the plain title match finds no single recipe); no candidates is
-    not found, without a model call. Without a matcher, or when the model is unsure, names
-    an id outside the candidates, or fails, the user chooses."""
+    """A single exact title, else the matching model over the candidates, containing titles
+    included (spec 6.4: only after the plain title match finds no single exact recipe); no
+    candidates is not found, without a model call. Without a matcher, or when the model is
+    unsure, names an id outside the candidates, or fails, the user chooses."""
     found = library(name)
     if found.single is not None:
         return DishResolution(kind="one", recipe=found.single)
@@ -173,9 +193,9 @@ def resolve_dish(
     library: Library,
     matcher: Matcher | None = None,
 ) -> DishResolution:
-    """Spec 6.4: a listed recipe id, else the library by name (with the matching model when
-    no single title is equal to or contains it), else (no usable name) the conversation's card or the recent
-    dishes."""
+    """Spec 6.4: a listed recipe id, else the library by name (only one exact title is the
+    recipe; otherwise the matching model over the containing or similar titles), else (no
+    usable name) the conversation's card or the recent dishes."""
     listed: dict[int, RecentDish] = {}
     for item in (*context.recent, *context.conversation_dishes):
         listed.setdefault(item.recipe_id, item)
@@ -184,7 +204,10 @@ def resolve_dish(
     name = dish.strip()
     if name and name.casefold() not in DEICTIC_DISHES:
         return _by_name(name, library, matcher)
-    return _pick(list(context.conversation_dishes or context.recent))
+    if context.conversation_dishes:
+        card = [dish.model_copy(update={"saved_on": None}) for dish in context.conversation_dishes]
+        return _pick(card, on_card=True)
+    return _pick(list(context.recent), on_card=False)
 
 
 # ---- decisions ----
@@ -208,7 +231,13 @@ def _dish_decision(
             "state": "choose",
             **item.model_dump(exclude={"type", "recipe_id"}),
             "candidates": [
-                {"recipe_id": dish.recipe_id, "title": dish.title} for dish in found.candidates
+                {
+                    "recipe_id": dish.recipe_id,
+                    "title": dish.title,
+                    "saved_on": dish.saved_on.isoformat() if dish.saved_on else None,
+                    "on_card": found.on_card,
+                }
+                for dish in found.candidates
             ],
         }
     recipe = found.recipe
@@ -359,6 +388,30 @@ def _allergy_decision(
         "existing_rule_id": existing.id if existing is not None else None,
         "existing_rule_type": existing.rule_type if existing is not None else None,
     }
+
+
+RULE_STATES = ("offered", "confirmed", "applied", "known")
+
+
+def memory_rule_targets(decisions: list[dict]) -> set[tuple[str | None, int | None, str | None]]:
+    """The targets of a turn's rule and allergy decisions the memory line holds (offered,
+    confirmed, applied or known; a declined offer does not), in the shape of the diner card's
+    `_target`: allergen, ingredient id, folded text."""
+    targets: set[tuple[str | None, int | None, str | None]] = set()
+    for decision in decisions:
+        if decision.get("state") not in RULE_STATES:
+            continue
+        kind = decision.get("kind")
+        if kind == "allergy":
+            text = decision.get("food") if decision.get("target") == "text" else None
+            targets.add((decision.get("allergen"), decision.get("ingredient_id"), _folded(text)))
+        elif kind == "rule":
+            targets.add((None, decision.get("ingredient_id"), _folded(decision.get("text"))))
+    return targets
+
+
+def _folded(text: str | None) -> str | None:
+    return text.strip().casefold() if text else None
 
 
 def _rule_decision(

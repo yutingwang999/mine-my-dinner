@@ -1,10 +1,10 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 
 import { Notice } from "@/components/Notice";
-import { api, type MemoryItem, type MemoryLine } from "@/lib/api";
+import { api, type MemoryCandidate, type MemoryItem, type MemoryLine } from "@/lib/api";
 import type { ThreadItem } from "@/lib/chat";
 import { useErrorText } from "@/lib/errors";
 
@@ -14,8 +14,6 @@ type Props = {
   onChange: (item: MemoryItem) => void;
 };
 
-/** The chooser lists at most this many dishes (the backend caps fuzzy candidates at the same). */
-const MAX_CANDIDATES = 5;
 /** Lines whose effect the user can take back. */
 const UNDOABLE = new Set(["applied", "confirmed"]);
 
@@ -76,7 +74,14 @@ function MemoryLineView({ line, busy, onUndo, onChoose, onConfirm }: LineProps) 
   const t = useTranslations("chat.memory");
   const tAllergen = useTranslations("allergen");
   const tErrors = useTranslations("errors");
+  const format = useFormatter();
   const questionId = useId();
+
+  /** An ISO date as month and day in the locale ("12月1日" / "Dec 1"), read as a local date so no zone shifts it. */
+  const dayText = (iso: string): string => {
+    const [year, month, day] = iso.slice(0, 10).split("-").map(Number);
+    return format.dateTime(new Date(year, month - 1, day), { month: "short", day: "numeric" });
+  };
 
   /** The allergy's name: the allergen, the dictionary entry, or the food as said. */
   const allergyName = (): string => {
@@ -101,6 +106,7 @@ function MemoryLineView({ line, busy, onUndo, onChoose, onConfirm }: LineProps) 
       case "note":
         if (line.state === "dismissed") return t("dismissed");
         if (line.state === "not_found") return t("notFound", { dish: line.dish ?? "" });
+        if (line.state === "known") return t("noteKnown", { title: line.title ?? "", text: line.text ?? "" });
         return t("note", { title: line.title ?? "", text: line.text ?? "" }) + said;
       case "preference": {
         const text = line.text ?? "";
@@ -141,20 +147,37 @@ function MemoryLineView({ line, busy, onUndo, onChoose, onConfirm }: LineProps) 
   }
 
   if (line.state === "choose") {
+    // Card dishes and undated candidates (fuzzy matches, items stored before dates) come first as
+    // one list in the given order; recent dishes follow, grouped under their plan's date.
+    const candidates = line.candidates ?? [];
+    const dated = (candidate: MemoryCandidate) => !candidate.on_card && Boolean(candidate.saved_on);
+    const flat = candidates.filter((candidate) => !dated(candidate)).sort((a, b) => Number(!!b.on_card) - Number(!!a.on_card));
+    const groups = new Map<string, MemoryCandidate[]>();
+    for (const candidate of candidates.filter(dated)) {
+      const day = candidate.saved_on as string;
+      groups.set(day, [...(groups.get(day) ?? []), candidate]);
+    }
+    const choice = (candidate: MemoryCandidate) => (
+      <button
+        key={candidate.recipe_id}
+        type="button"
+        className="btn-small"
+        disabled={busy}
+        onClick={() => onChoose(candidate.recipe_id)}
+      >
+        {candidate.title}
+      </button>
+    );
     return (
       <>
         <span id={questionId}>{t("choose")}</span>
         <span className="memory-actions" role="group" aria-labelledby={questionId}>
-          {(line.candidates ?? []).slice(0, MAX_CANDIDATES).map((candidate) => (
-            <button
-              key={candidate.recipe_id}
-              type="button"
-              className="btn-small"
-              disabled={busy}
-              onClick={() => onChoose(candidate.recipe_id)}
-            >
-              {candidate.title}
-            </button>
+          {flat.map(choice)}
+          {[...groups].map(([day, dishes]) => (
+            <span key={day} className="memory-group">
+              <span className="memory-group-label">{t("chooseGroup", { date: dayText(day) })}</span>
+              {dishes.map(choice)}
+            </span>
           ))}
           <button type="button" className="btn-text btn-small" disabled={busy} onClick={() => onChoose(null)}>
             {t("chooseNone")}

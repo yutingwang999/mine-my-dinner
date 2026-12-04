@@ -19,6 +19,7 @@ from minemydinner.memory.matching import (
     normalize_dish_name,
     similar_recipes,
 )
+from minemydinner.memory.store import list_notes
 from minemydinner.memory.turns import MATCH_TASK, memory_job
 from minemydinner.models import Rating
 from tests.agentfakes import ScriptedChatModel, make_llm_client
@@ -99,13 +100,84 @@ def test_exact_single_skips_matcher(session, seeded):
     assert (found.kind, found.recipe.recipe_id, found.matched_from) == ("one", dish.id, None)
 
 
-def test_single_contained_match_skips_matcher(session, seeded):
-    dish = make_recipe(session, "红烧肉（快手版）", "meat dish")
-    make_recipe(session, "红烧鱼", "meat dish")
+def test_single_containing_title_goes_to_matcher(session, seeded, memory_store):
+    dish = make_recipe(session, "鱼香肉丝", "meat dish")
+    matcher = _answer(dish.id, False)
+
+    found = resolve_dish("鱼", None, _context(), library_titles(session), matcher=matcher)
+    turn = _apply(session, memory_store, [
+        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了"}
+    ], matcher)
+
+    assert matcher.asked == [("鱼", [dish.id]), ("鱼", [dish.id])]
+    assert found.kind == "choose"
+    assert [item.recipe_id for item in found.candidates] == [dish.id]
+    assert [(line["state"], line["dish"]) for line in turn.decisions] == [("choose", "鱼")]
+    assert list_notes(memory_store, dish.id) == []
+
+
+def test_single_containing_title_sure_match_is_written_with_said(session, seeded, memory_store):
+    dish = make_recipe(session, "鱼香肉丝", "meat dish")
+
+    turn = _apply(session, memory_store, [
+        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了"}
+    ], _answer(dish.id, True))
+
+    [decision] = turn.decisions
+    assert (decision["state"], decision["recipe_id"]) == ("applied", dish.id)
+    assert decision["said"] == "鱼"
+    assert decision["match"] == {"prompt_version": MATCH_PROMPT_VERSION, "model": MODEL}
+    assert [note.text for note in list_notes(memory_store, dish.id)] == ["太咸了"]
+
+
+def test_exact_title_still_single(session, seeded):
+    dish = make_recipe(session, "红烧肉", "meat dish")
+    make_recipe(session, "红烧肉炖土豆", "meat dish")
 
     found = resolve_dish("红烧肉", None, _context(), library_titles(session), matcher=_never)
 
-    assert (found.kind, found.recipe.recipe_id, found.matched_from) == ("one", dish.id, None)
+    assert (found.kind, found.recipe.recipe_id) == ("one", dish.id)
+
+
+def test_latin_name_matches_whole_words(session, seeded):
+    make_recipe(session, "Garlic Eggplant")
+    scrambled = make_recipe(session, "Scrambled Eggs")
+    fried = make_recipe(session, "Egg Fried Rice")
+
+    found = library_titles(session)("egg")
+
+    # A whole word, case folded; a plural ("Eggs") counts, a longer word ("Eggplant") does not.
+    assert found.single is None
+    assert {dish.recipe_id for dish in found.candidates} == {scrambled.id, fried.id}
+
+
+def test_mixed_script_name_is_plain_containment(session, seeded):
+    wings = make_recipe(session, "BBQ鸡翅饭")
+    make_recipe(session, "BBQ Ribs")
+
+    found = library_titles(session)("BBQ鸡翅")
+
+    # A name with a Chinese character is plain containment, even beside Latin letters.
+    assert found.single is None
+    assert [dish.recipe_id for dish in found.candidates] == [wings.id]
+
+
+def test_chinese_name_inside_two_titles(session, seeded, memory_store):
+    spicy = make_recipe(session, "鱼香肉丝", "meat dish")
+    steamed = make_recipe(session, "清蒸鱼", "meat dish")
+
+    unsure = _apply(session, memory_store, [
+        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了"}
+    ], _answer(spicy.id, False))
+    without_matcher = _apply(session, memory_store, [
+        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了"}
+    ], None)
+
+    for turn in (unsure, without_matcher):
+        [decision] = turn.decisions
+        assert decision["state"] == "choose"
+        assert {item["recipe_id"] for item in decision["candidates"]} == {spicy.id, steamed.id}
+    assert list_notes(memory_store, spicy.id) == [] and list_notes(memory_store, steamed.id) == []
 
 
 def test_sure_match_applies_and_records_said(session, seeded, memory_store):
@@ -153,7 +225,12 @@ def test_unsure_match_asks_user(session, seeded, memory_store):
         "rating", "choose", "土豆烧牛肉", 4
     )
     assert {item["recipe_id"] for item in decision["candidates"]} == {stew.id, braise.id}
-    assert all(set(item) == {"recipe_id", "title"} for item in decision["candidates"])
+    assert all(
+        set(item) == {"recipe_id", "title", "saved_on", "on_card"}
+        for item in decision["candidates"]
+    )
+    assert all(item["saved_on"] is None and item["on_card"] is False
+               for item in decision["candidates"])
 
 
 def test_contained_matches_are_ranked_and_sent_to_the_matcher(session, seeded):
@@ -196,7 +273,9 @@ def test_id_outside_candidates_asks_user(session, seeded, memory_store):
 
     assert session.get(Rating, other.id) is None
     assert turn.decisions[0]["state"] == "choose"
-    assert turn.decisions[0]["candidates"] == [{"recipe_id": dish.id, "title": "土豆炖牛肉"}]
+    assert turn.decisions[0]["candidates"] == [
+        {"recipe_id": dish.id, "title": "土豆炖牛肉", "saved_on": None, "on_card": False}
+    ]
 
 
 def test_failed_match_asks_user(session, seeded, memory_store):
@@ -208,7 +287,8 @@ def test_failed_match_asks_user(session, seeded, memory_store):
 
     assert turn.decisions == [
         {"kind": "note", "state": "choose", "dish": "土豆烧牛肉", "text": "多炖一会",
-         "candidates": [{"recipe_id": dish.id, "title": "土豆炖牛肉"}]}
+         "candidates": [
+            {"recipe_id": dish.id, "title": "土豆炖牛肉", "saved_on": None, "on_card": False}]}
     ]
 
 

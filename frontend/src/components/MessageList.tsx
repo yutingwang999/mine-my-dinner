@@ -54,6 +54,8 @@ type Props = {
   onSaved?: (replyId: string, result: SaveResult) => void;
   onListChange?: (list: ListView) => void;
   onListWrite?: (planId: number, writing: boolean) => void;
+  /** Notes per recipe id for the open conversation's cards (the chat page's one map). */
+  noteCounts?: Record<string, number>;
 };
 
 /** The assistant's words for a question: the hint that used to sit above the input. A value
@@ -114,6 +116,7 @@ export function MessageList({
   onSaved,
   onListChange,
   onListWrite,
+  noteCounts,
 }: Props) {
   const t = useTranslations("chat");
   const tEdit = useTranslations("chat.edit");
@@ -199,6 +202,7 @@ export function MessageList({
                   savedPlanId={savedPlanId}
                   savedTitles={item.saved ? lists[String(item.saved.plan_id)]?.titles : undefined}
                   onSaved={onSaved}
+                  noteCounts={noteCounts}
                 />
               )}
               {item.saved?.list && threadId !== null && lists[String(item.saved.plan_id)] && onListChange && (

@@ -113,7 +113,7 @@ function Choices({
               </span>
             )}
           </label>
-          {withSave && (
+          {withSave && !choice.rule.memory_line && (
             <label className="mini-field inline">
               <input
                 type="checkbox"
@@ -348,6 +348,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
       text: write.text?.trim() || null,
       ingredient_name: entry ? entryName(entry, locale) : null,
       by_wording: !!write.text,
+      memory_line: false,
     };
     updateGuest(key, (guest) => ({ ...guest, choices: [...guest.choices, { rule, ticked: true, save: false }] }));
   }
@@ -358,7 +359,7 @@ export function DinerCard({ pending, busy, onConfirm, draft, onDraft }: Props) {
     const chosen: Record<number, RuleChoice[]> = {};
     for (const id of ids) {
       const rulesOf = (stated[id] ?? []).filter((choice) => choice.ticked);
-      if (rulesOf.length) chosen[id] = rulesOf.map((choice) => toChoice(choice.rule, choice.save));
+      if (rulesOf.length) chosen[id] = rulesOf.map((choice) => toChoice(choice.rule, choice.save && !choice.rule.memory_line));
     }
     return {
       selected: ids,

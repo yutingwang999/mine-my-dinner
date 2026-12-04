@@ -1,3 +1,5 @@
+from datetime import UTC, date, datetime, timedelta
+
 import pytest
 from langgraph.store.memory import InMemoryStore
 from sqlalchemy import select
@@ -9,6 +11,7 @@ from minemydinner.memory.extraction import (
     MemoryContext,
     MemoryExtraction,
     RecentDish,
+    recent_dishes,
 )
 from minemydinner.memory.store import (
     add_note,
@@ -16,7 +19,7 @@ from minemydinner.memory.store import (
     list_notes,
     list_taste_preferences,
 )
-from minemydinner.models import DietaryRule, MemoryWrite, Rating
+from minemydinner.models import DietaryRule, MealPlan, MealPlanItem, MemoryWrite, Rating
 from tests.planningfakes import make_recipe, rule, self_diner
 from tests.recipefakes import by_zh, count, seeded  # noqa: F401
 
@@ -396,10 +399,79 @@ def test_deictic_dish_with_several_recent_dishes_is_a_choice(session, seeded, me
 
     assert turn.decisions == [
         {"kind": "note", "state": "choose", "dish": "这个菜", "text": "少放油",
-         "candidates": [{"recipe_id": one.id, "title": "清炒白菜"},
-                        {"recipe_id": two.id, "title": "红烧肉"}]}
+         "candidates": [
+             {"recipe_id": one.id, "title": "清炒白菜", "saved_on": None, "on_card": False},
+             {"recipe_id": two.id, "title": "红烧肉", "saved_on": None, "on_card": False}]}
     ]
     assert list_notes(memory_store, one.id) == [] and list_notes(memory_store, two.id) == []
+
+
+def _nameless_note(session, store, context):
+    turn = _apply(session, store, [
+        {"type": "note", "dish": "", "recipe_id": None, "text": "少放油"}
+    ], context)
+    [decision] = turn.decisions
+    return decision
+
+
+def test_nameless_candidates_all_kept_with_plan(session, seeded, memory_store):
+    plans = [date(2026, 12, 3), date(2026, 12, 3), date(2026, 12, 3), date(2026, 12, 1),
+             date(2026, 12, 1), date(2026, 12, 1), date(2026, 11, 28), date(2026, 11, 28)]
+    recent = [
+        RecentDish(recipe_id=make_recipe(session, f"菜{index}").id, title=f"菜{index}",
+                   saved_on=saved_on)
+        for index, saved_on in enumerate(plans)
+    ]
+
+    decision = _nameless_note(session, memory_store, _context(recent=recent))
+
+    assert decision["state"] == "choose"
+    assert decision["candidates"] == [
+        {"recipe_id": dish.recipe_id, "title": dish.title,
+         "saved_on": dish.saved_on.isoformat(), "on_card": False}
+        for dish in recent
+    ]
+    assert len(decision["candidates"]) == 8
+
+
+def test_nameless_candidates_card_first(session, seeded, memory_store):
+    card = [make_recipe(session, "清炒白菜"), make_recipe(session, "番茄蛋汤")]
+    recent = make_recipe(session, "红烧肉", "meat dish")
+    context = _context(
+        recent=[RecentDish(recipe_id=recent.id, title="红烧肉", saved_on=date(2026, 12, 3))],
+        conversation=[_dish(dish) for dish in card],
+    )
+
+    decision = _nameless_note(session, memory_store, context)
+
+    assert decision["candidates"] == [
+        {"recipe_id": dish.id, "title": dish.title, "saved_on": None, "on_card": True}
+        for dish in card
+    ]
+
+
+def test_recent_dish_in_two_plans_listed_once(session, seeded, memory_store):
+    dish = make_recipe(session, "红烧肉", "meat dish")
+    other = make_recipe(session, "清炒白菜")
+    plans = []
+    for days_ago, recipes in ((3, [dish, other]), (1, [dish])):
+        plan = MealPlan(
+            thread_id="t", constraints={}, confirmed_at=datetime.now(UTC) - timedelta(days=days_ago)
+        )
+        session.add(plan)
+        session.flush()
+        for recipe in recipes:
+            session.add(MealPlanItem(plan_id=plan.id, recipe_id=recipe.id, recipe_title=recipe.title))
+        plans.append(plan)
+    session.flush()
+    session.expire_all()
+    older, newer = (plan.confirmed_at.date().isoformat() for plan in plans)
+
+    decision = _nameless_note(session, memory_store, _context(recent=recent_dishes(session)))
+
+    assert [(item["recipe_id"], item["saved_on"]) for item in decision["candidates"]] == [
+        (dish.id, newer), (other.id, older)
+    ]
 
 
 def test_unknown_dish_not_found_writes_nothing_but_row(session, seeded, memory_store):

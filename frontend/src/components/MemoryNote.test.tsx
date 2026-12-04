@@ -46,7 +46,8 @@ describe("MemoryNote copy", () => {
       { kind: "rating", state: "dismissed" },
       { kind: "note", state: "not_found", dish: "佛跳墙" },
     );
-    expect(screen.getByText("Note saved for 红烧肉: 少放糖")).toBeInTheDocument();
+    expect(screen.getByText("Already noted: 红烧肉 — 少放糖")).toBeInTheDocument();
+    expect(screen.queryByText(/Note saved for/)).toBeNull();
     expect(screen.getByText("Dismissed")).toBeInTheDocument();
     expect(screen.getByText("Couldn't find “佛跳墙”, so nothing was saved.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -164,11 +165,56 @@ describe("MemoryNote actions", () => {
     expect(callsTo(calls, "POST", "/api/memory/writes/7/lines/0/choose")[0].body).toEqual({ recipe_id: null });
   });
 
-  it("shows at most five candidates", () => {
-    const candidates = Array.from({ length: 7 }, (_, i) => ({ recipe_id: i + 1, title: `菜${i + 1}` }));
+  it("shows every candidate, with None of these", () => {
+    const candidates = Array.from({ length: 8 }, (_, i) => ({ recipe_id: i + 1, title: `菜${i + 1}` }));
     show({ kind: "note", state: "choose", text: "少糖", candidates });
     const group = screen.getByRole("group", { name: "Which dish is this for?" });
-    expect(within(group).getAllByRole("button")).toHaveLength(6);
+    expect(within(group).getAllByRole("button")).toHaveLength(9);
+    expect(within(group).getByRole("button", { name: "菜8" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "None of these" })).toBeInTheDocument();
+  });
+
+  it("lists card dishes first, then recent dishes under their plan's date", () => {
+    show({
+      kind: "note",
+      state: "choose",
+      text: "少糖",
+      candidates: [
+        { recipe_id: 1, title: "近一", saved_on: "2026-12-01", on_card: false },
+        { recipe_id: 2, title: "近二", saved_on: "2026-12-01", on_card: false },
+        { recipe_id: 3, title: "旧一", saved_on: "2026-11-28", on_card: false },
+        { recipe_id: 4, title: "卡一", saved_on: null, on_card: true },
+      ],
+    });
+    const group = screen.getByRole("group", { name: "Which dish is this for?" });
+    const names = within(group)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(names).toEqual(["卡一", "近一", "近二", "旧一", "None of these"]);
+    const first = screen.getByText("Plan of Dec 1");
+    expect(first.parentElement).toContainElement(screen.getByRole("button", { name: "近二" }));
+    expect(first.parentElement).not.toContainElement(screen.getByRole("button", { name: "旧一" }));
+    expect(screen.getByText("Plan of Nov 28").parentElement).toContainElement(screen.getByRole("button", { name: "旧一" }));
+    expect(screen.queryByText(/Plan of/, { selector: "button" })).toBeNull();
+  });
+
+  it("shows an old item's candidates, which carry no dates, as a flat list in order", () => {
+    show({
+      kind: "note",
+      state: "choose",
+      text: "少糖",
+      candidates: [
+        { recipe_id: 9, title: "乙" },
+        { recipe_id: 8, title: "甲" },
+      ],
+    });
+    const group = screen.getByRole("group", { name: "Which dish is this for?" });
+    expect(
+      within(group)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["乙", "甲", "None of these"]);
+    expect(screen.queryByText(/Plan of/)).toBeNull();
   });
 
   it("a choice error shows the inline error", async () => {
