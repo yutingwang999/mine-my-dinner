@@ -46,8 +46,8 @@ Counts per section (2026-12-04; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 27 | 3 | 1 | 0 |
-| Deferred from the T1.6 memory fixes | 7 | 0 | 0 | 0 |
-| **Total** | **230** | **39** | **8** | **119** |
+| Deferred from the T1.6 memory fixes | 11 | 0 | 0 | 0 |
+| **Total** | **234** | **39** | **8** | **119** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1260,3 +1260,7 @@ Minor findings deferred during the task reviews of the code-only plan after memo
 - `Open` **`wait(thread_id, 0)` in `select_diners` logs a false timeout (Task 3 review) (→ the next change to `MemoryTurns`).** On a still-running job the zero wait raises the future's timeout, logs "Memory extraction did not finish in time" and sets the once-per-job log flag, so a real timeout later in the same job is not logged. A plain `future.done()` check would avoid it. For plan and revise turns the gate has already waited, so this hits only turns that reach `select_diners` without the gate.
 - `Open` **Diner-card marking tests are thin (Task 3 review) (→ the next change to `mark_memory_rules`).** Two assertions in `tests/test_agent_diners.py` compare the returned card with itself (the function mutates in place); no test marks a `build_follow_up_card` card; the frontend `save: false` assertions would pass without the `memory_line` guard in `answer()`.
 - `Open` **`ProposedRule.memory_line` is required in the TS type (Task 3 review) (→ the next change to `lib/chat.ts`).** Cards stored before this branch lack the field; at run time `undefined` acts as false, so they behave as before, but `memory_line?: boolean` would say so. `_folded` in `memory/apply.py` repeats the folding in `_target` (`agent/diners.py`); one helper would keep them from drifting.
+- `Open` **A failed note-count request can drop a marker (Task 4 review) (→ the next change to the note-count map).** `loadCounts` in `ChatPage.tsx` keeps a sequence per recipe id and drops older answers; when the newer request fails while an older one for the same id is in flight, the older answer is dropped too, so that dish shows no "笔记 N" until the conversation is opened again.
+- `Open` **The chooser groups recent dishes by date, not by plan (Task 4 review) (→ only if it starts to matter).** Two saved plans of the same day fall under one label, and the label ("12月1日 的计划" / "Plan of Dec 1") has no year; with the 14-day window this only matters around New Year.
+- `Open` **Note-count tests miss three cases (Task 4 review) (→ the next change to the note-count map).** No test for switching conversations (map reset, a late answer from the previous conversation dropped), for the zh group label, or for a card whose ids were already requested.
+- `Open` **`.memory-group-label` has no CSS rule (Task 4 review) (→ the browser check of this branch).** The chooser's group label uses the default text style; the layout was not looked at in a browser before the browser check.

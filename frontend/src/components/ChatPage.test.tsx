@@ -1036,6 +1036,91 @@ describe("ChatPage", () => {
   });
 });
 
+describe("ChatPage note counts", () => {
+  const COUNTS = "/api/memory/notes/counts";
+  const dish = (id: number, title: string) => ({
+    id,
+    title,
+    dish_type: "vegetable dish" as const,
+    time_min: 10,
+    time_source: "stated" as const,
+    servings: 2,
+  });
+  const card = (id: string, ...recipes: ReturnType<typeof dish>[]) => ({
+    type: "assistant",
+    id,
+    text: `Reply ${id}.`,
+    plan: plan({ recipes }),
+  });
+  const noteLine = (state: string) => ({
+    index: 0,
+    kind: "note",
+    state,
+    recipe_id: 36,
+    title: "红烧肉",
+    text: "少放糖",
+    note_key: "n1",
+  });
+  const noteItem = (state: string) => ({ type: "memory", write_id: 5, user_index: 0, lines: [noteLine(state)] });
+  const idsOf = (call: Call) => new URL(call.url, "http://x").searchParams.get("recipe_ids");
+
+  function openThread(counts: () => Record<string, number>, extra: Parameters<typeof mockFetch>[0] = {}) {
+    window.localStorage.setItem(THREAD_KEY, "t9");
+    setup({
+      "GET /api/chat/threads/t9": () => ({
+        items: [
+          { type: "user", text: "dinner" },
+          noteItem("applied"),
+          card("a1", dish(36, "红烧肉"), dish(40, "拍黄瓜")),
+          card("a2", dish(36, "红烧肉")),
+          card("a3", dish(41, "炒青菜")),
+        ],
+        pending: null,
+      }),
+      [`GET ${COUNTS}`]: counts,
+      ...extra,
+    });
+  }
+
+  it("makes one counts request for every dish on the loaded conversation's cards", async () => {
+    openThread(() => ({ "36": 1 }));
+    expect(await screen.findAllByRole("button", { name: "Notes for “红烧肉” (1)" })).toHaveLength(2);
+    expect(callsTo(calls, "GET", COUNTS)).toHaveLength(1);
+    expect(idsOf(callsTo(calls, "GET", COUNTS)[0])).toBe("36,40,41");
+  });
+
+  it("an undo asks for the touched dish only, and a zero count clears every card's marker", async () => {
+    let n = 0;
+    openThread((): Record<string, number> => (n++ === 0 ? { "36": 1 } : {}), {
+      "POST /api/memory/writes/5/lines/0/undo": () => noteItem("undone"),
+    });
+    await screen.findAllByRole("button", { name: "Notes for “红烧肉” (1)" });
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Notes for/ })).toBeNull());
+    const counts = callsTo(calls, "GET", COUNTS);
+    expect(counts).toHaveLength(2);
+    expect(idsOf(counts[1])).toBe("36");
+  });
+
+  it("a streamed memory item and a streamed card each ask only for what is new", async () => {
+    let n = 0;
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(
+          frame("message", { role: "assistant", text: "Here." }),
+          frame("plan", { ...plan({ recipes: [dish(36, "红烧肉"), dish(40, "拍黄瓜")] }), reply_id: "a1" }),
+          frame("memory", noteItem("applied")),
+          DONE,
+        ),
+      [`GET ${COUNTS}`]: () => (n++ === 0 ? { "36": 0, "40": 0 } : { "36": 2 }),
+    });
+    await send("note it");
+    expect(await screen.findByRole("button", { name: "Notes for “红烧肉” (2)" })).toBeInTheDocument();
+    const counts = callsTo(calls, "GET", COUNTS);
+    expect(counts.map(idsOf)).toEqual(["36,40", "36"]);
+  });
+});
+
 describe("ChatPage saving", () => {
   const THREAD = "/api/chat/threads/t1";
   const flags = { "GET /api/preferences/request-style": () => ({ value: null }) };

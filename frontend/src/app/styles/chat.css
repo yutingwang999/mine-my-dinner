@@ -1380,6 +1380,14 @@ button.plan-add-open {
   gap: var(--sp-2);
 }
 
+/* A recent plan's dishes in the chooser, under that plan's date. */
+.memory-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+}
+
 .memory-undone {
   text-decoration: line-through;
 }
