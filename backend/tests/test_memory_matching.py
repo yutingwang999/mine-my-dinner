@@ -296,3 +296,76 @@ def test_the_job_matches_with_the_memory_match_task(session, seeded, memory_stor
 @pytest.mark.parametrize("left, right", [("", ""), ("红烧肉", "")])
 def test_empty_names_score_zero(left, right):
     assert dish_score(left, right) == 0.0
+
+
+# ---- the job keeps saved friends' nicknames out of every model call ----
+
+
+def _friend_job(tmp_path, session, memory_store, model, values, text):
+    from minemydinner.agent.labels import replace_nicknames, restore_labels
+    from minemydinner.models import Diner
+
+    session.add(Diner(display_name="小王", is_self=False))
+    session.flush()
+    factory = rollback_session_factory(session)
+    client = make_llm_client(
+        tmp_path, factory, model, pre_hooks=(replace_nicknames,), post_hooks=(restore_labels,)
+    )
+    return memory_job(factory, client, memory_store, "thread-1", 0, text, "zh", values)
+
+
+def _sent_with(model: ScriptedChatModel, prompt: str) -> list[str]:
+    return [
+        "\n".join(str(message.content) for message in call)
+        for call in model.sent
+        if call and call[0].content == prompt
+    ]
+
+
+def test_the_conflict_call_never_sees_a_nickname(tmp_path, session, seeded, memory_store):
+    from langchain_core.messages import AIMessage
+
+    from minemydinner.memory.conflict import load_conflict_prompt
+
+    dish = make_recipe(session, "清炒白菜", "vegetable dish")
+    session.flush()
+    model = ScriptedChatModel(structured={
+        "MemoryExtraction": [{
+            "items": [{"type": "preference", "text": "Diner 2不太爱吃辣", "action": "add",
+                       "target": None}],
+            "only_memory": True,
+        }],
+        "PlanConflict": [{"recipe_ids": [dish.id]}],
+    })
+    values = {
+        "messages": [AIMessage(content="plan", id="r1")],
+        "reply_plans": {"r1": {"recipes": [{"id": dish.id, "title": "清炒白菜"}]}},
+    }
+
+    turn = _friend_job(tmp_path, session, memory_store, model, values, "小王不太爱吃辣")()
+
+    sent = _sent_with(model, load_conflict_prompt())
+    assert len(sent) == 1
+    assert "小王" not in sent[0]
+    assert "Diner 2" in sent[0]
+    assert turn.conflicts and turn.conflicts[0]["recipe_id"] == dish.id
+
+
+def test_the_matching_call_never_sees_a_nickname(tmp_path, session, seeded, memory_store):
+    dish = make_recipe(session, "土豆炖牛肉", "meat dish")
+    make_recipe(session, "土豆烧牛腩", "meat dish")
+    session.flush()
+    model = ScriptedChatModel(structured={
+        "MemoryExtraction": [{
+            "items": [{"type": "rating", "dish": "Diner 2的土豆烧牛肉", "recipe_id": None,
+                       "score": 4}],
+        }],
+        "DishMatch": [{"recipe_id": dish.id, "sure": True}],
+    })
+
+    _friend_job(tmp_path, session, memory_store, model, {}, "小王的土豆烧牛肉很好吃")()
+
+    sent = _sent_with(model, load_match_prompt())
+    assert len(sent) == 1
+    assert "小王" not in sent[0]
+    assert "Diner 2" in sent[0]

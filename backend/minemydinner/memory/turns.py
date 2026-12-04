@@ -144,9 +144,10 @@ def memory_job(
     values: dict,
 ) -> Job:
     """The extraction of one typed message: its own session, the conversation's label scope
-    (as the graph's nodes set it), the context, the model call, then the writes, matching a
-    dish name to a recipe with the matching model when needed. Every failure is logged and is
-    no memory; a failed matching call only leaves the dish to the user's choice."""
+    (as the graph's nodes set it) around every model call, the context, the extraction, then
+    the writes, matching a dish name to a recipe with the matching model when needed. Every
+    failure is logged and is no memory; a failed matching call only leaves the dish to the
+    user's choice."""
 
     def run() -> MemoryTurn | None:
         try:
@@ -154,20 +155,23 @@ def memory_job(
                 self_id = session.scalar(select(Diner.id).where(Diner.is_self))
                 table = LabelTable.from_state(values.get("diner_labels"), self_id)
                 labels = load_label_context(session, table, locale)
+                # Every model call below, the matching and conflict calls included, runs in the
+                # scope: restored text (a nickname in a dish name or a preference) must not
+                # reach a provider.
                 with labels_scope(labels):
                     context = load_memory_context(session, store, values, locale)
                     result = extract_memory(client, MEMORY_TASK, text, context)
-                turn = apply_extraction(
-                    session, store, thread_id, user_index, text, locale, result, context,
-                    matcher=make_matcher(client, MATCH_TASK),
-                )
-            if turn is not None and turn.only_memory and context.conversation_dishes:
-                # Only a memory-only turn can end without planning, and only a plan card has
-                # something to ask about (spec 6.3).
-                conflicts = plan_conflicts(
-                    client, CONFLICT_TASK, turn.decisions, context.conversation_dishes
-                )
-                turn = dataclasses.replace(turn, conflicts=conflicts)
+                    turn = apply_extraction(
+                        session, store, thread_id, user_index, text, locale, result, context,
+                        matcher=make_matcher(client, MATCH_TASK),
+                    )
+                    if turn is not None and turn.only_memory and context.conversation_dishes:
+                        # Only a memory-only turn can end without planning, and only a plan
+                        # card has something to ask about (spec 6.3).
+                        conflicts = plan_conflicts(
+                            client, CONFLICT_TASK, turn.decisions, context.conversation_dishes
+                        )
+                        turn = dataclasses.replace(turn, conflicts=conflicts)
             return turn
         except Exception:
             logger.exception("Memory extraction failed")

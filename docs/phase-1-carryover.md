@@ -45,8 +45,8 @@ Counts per section (2026-12-04; every row recounted from the status tags):
 | Deferred from the backend test speed-up | 3 | 0 | 0 | 1 |
 | Deferred from Phase 1 T1.9 (conversation history) | 7 | 1 | 0 | 2 |
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
-| Deferred from Phase 1 T1.6 (memory, part one) | 26 | 3 | 1 | 0 |
-| **Total** | **222** | **39** | **8** | **119** |
+| Deferred from Phase 1 T1.6 (memory, part one) | 27 | 3 | 1 | 0 |
+| **Total** | **223** | **39** | **8** | **119** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1093,11 +1093,11 @@ Findings deferred during the task reviews and browser checks of memory part one 
 
 - `Open` **A dish name matches inside a longer word: "egg" offers "Garlic Eggplant" (T1.6 Task 7 review, 2026-12-04) (→ T1.6 part two or code health; memory dish resolution).**
 
-  `apply.library_titles` (`memory/apply.py`) finds titles with `title_contains`, a plain `ilike '%name%'` (`api/recipe_match.py`). For "The egg was way too salty." with nothing listed, the titles containing "egg" include "Garlic Eggplant", so the eggplant dish is offered in the chooser (or picked, if the matching model is sure). Chinese is not affected the same way ("茄子" is not inside "番茄炒蛋"), but any short Chinese name inside a longer title can do the same.
+  `apply.library_titles` (`memory/apply.py`) finds titles with `title_contains`, a plain `ilike '%name%'` (`api/recipe_match.py`). For "The egg was way too salty." with nothing listed, the titles containing "egg" include "Garlic Eggplant", so the eggplant dish is offered in the chooser (or picked, if the matching model is sure). Worse, when exactly one title contains the name, `library_titles` returns it as the single match and the rating or note is written to it at once, with no model call and no "你说的是…" hint (corrected after the final review, 2026-12-04): "鱼太咸了" with 鱼香肉丝 as the only title containing "鱼" puts the note on 鱼香肉丝 (the same false match design.md 7.6 uses as its example). Chinese is not affected the same way ("茄子" is not inside "番茄炒蛋"), but any short Chinese name inside a longer title can do the same.
 
   The dev case `alias_egg_by_name_en` measures this and fails on every run until it is fixed; read it apart from model misses in the evaluation history.
 
-  Fix ideas: a word-boundary match for Latin-script names; or rank contained titles by `rank_dishes` and drop those below `MATCH_MIN_SCORE`; or let the dictionary alias normalization run before the containment check. Tests: "egg" with "Garlic Eggplant" and "Scrambled Eggs" in the library offers only the egg dish.
+  Fix ideas: a word-boundary match for Latin-script names; or rank contained titles by `rank_dishes` and drop those below `MATCH_MIN_SCORE`; or let the dictionary alias normalization run before the containment check. Tests: "egg" with "Garlic Eggplant" and "Scrambled Eggs" in the library offers only the egg dish. "鱼太咸了" with only 鱼香肉丝 containing "鱼" writes nothing without the user choosing.
 
 - `Open` **The memory evaluation copies two production rules (T1.6 Task 7 review, 2026-12-04) (→ code health, any step).**
 
@@ -1166,7 +1166,7 @@ Findings deferred during the task reviews and browser checks of memory part one 
   1. Which dish: see "The memory step and the change step can pick different dishes for one message" (this section; planning run 97).
   2. One sentence handled twice: "我不吃韭菜" (planning run 92) was saved as a lasting restriction by the memory job and put into this meal's `meal_avoid` by the reader (`follow_up_v12` sends "不吃 X" to `meal_avoid`). Undoing the memory line leaves the meal condition, and taking the food back from the meal leaves the rule.
   3. A dish complaint read as the meal's taste wish (see "A failed change's reply says the same thing three times", this section).
-  4. The reply says "好的，记下了。" (`MEMORY_REPLY`) while the memory line still waits for the user to choose a dish, so nothing is saved yet (seen 2026-12-04: "那个太腻了" in a new thread, memory write 29).
+  4. The reply says "好的，记下了。" (`MEMORY_REPLY`) while the memory line still waits for the user to choose a dish, so nothing is saved yet (seen 2026-12-04: "那个太腻了" in a new thread, memory write 29). The final review (2026-12-04) found the same for other states: a turn whose decisions are all an allergy `offered`, a `diet_word` hint or `known` also gets "好的，记下了。" though nothing was written; for an allergy this can read as saved before the user pressed "记为过敏" (the line under the message does show the offer). Spec 6.3 allows it ("wrote or proposed something"), so the fix starts with that wording: short replies of their own for these states.
   5. What memory saves does not reach planning: notes and preferences never, ratings only in the picker's `search_recipes` hits and as a late search tie-break (part two's planned work).
   6. The path depends on the job's speed: a job later than the gate's wait, or a failed one, sends a feedback-only message down the planning or change path.
   7. Two ways to match a dish name: the memory job's (title contains, similarity, `match_v1`) and the main flow's (the reader plus `planning/named.py`); the same words can land on different recipes ("egg" / "Garlic Eggplant" is memory-side only).
@@ -1246,3 +1246,4 @@ Findings deferred during the task reviews and browser checks of memory part one 
   Per pattern: (1) readings kept apart from the words, prompts saying the wish is the reader's reading and the basis is the words plus the settled facts; code can check that `wish` comes from this turn's words and flag it when not; (2) `conflict_v1` gets each dish's main ingredients, the picker gets notes and ratings in part two; (3) memory's turn and character limits revisited from evaluation results. Touches the input format of the reader, picker, planner and conflict prompts (new versions and evaluation rounds for each).
 - `Open` **Any note on a card dish asks to swap it, even a good one (code review with the user, 2026-12-04) (→ the next memory prompt version; first in line among the memory fixes).** `plan_conflicts` (`memory/conflict.py`) asks "要把“X”换掉吗？" for a rating only at `SWAP_MAX_SCORE` = 2 or lower, but for a note on a dish of the card whatever it says: "这道刚刚好，下次照这样做" saved as a note would be answered "好的，记下了。要把“X”换掉吗？". Code decides here what only the words can tell. Fix idea: the extraction marks each note as a complaint or not (a new field in the next memory prompt version, measured on the development and held-out sets), and only a complaint counts as a reason to swap.
 - `Note` **A restriction word list decides one notice on the diner card (code review with the user, 2026-12-04).** `RESTRICTION_WORDS` (`agent/diners.py`: "过敏", "不吃", "不能吃", "忌口", "吃素", "素食" and English ones) shows the card's notice when such a word is in the request and the parse found no rule. "今天不吃辣" or "不吃也行" match too. It changes only that notice, never the plan, so it is low risk; noted as one more place where code reads the user's words.
+- `Open` **The plan card's notes marker goes stale within the session (final review, 2026-12-04) (→ the code-only plan after this branch).** `PlanCard.tsx` fetches the note counts only when the card's recipe ids change, so after "第一个菜很咸" adds a note to a card dish the card shows no "笔记 1" until a reload, and after an undo it still shows the old count. Fix: refetch when a `memory` event or a memory line change touches a recipe on the card (for example a counter in `ChatPage` passed down as a key), or whenever the notes panel closes.
