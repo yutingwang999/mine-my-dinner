@@ -23,7 +23,9 @@ hold YAML anchors the cases refer to), per case:
 - `expect: [...]`, `[]` for no memory:
   `{type: rating, recipe_id | choose: [ids] | not_found: true, score: [lo, hi]}`,
   `{type: note, recipe_id | choose | not_found, means}`; with `choose`, an optional
-  `not_offered: [ids]` names recipes that must not be among the offered choices,
+  `not_offered: [ids]` names recipes that must not be among the offered choices; with
+  `recipe_id`, an optional `or_choose: true` also accepts a choice offered by code whose
+  candidates include that recipe (the dish was not clear from the message),
   `{type: preference, action: add|same|replaces, target (same, replaces), means}`,
   `{type: rule, food (a string or a list of accepted strings), kind}`; any item may carry
   `optional: true` (see below);
@@ -32,7 +34,8 @@ hold YAML anchors the cases refer to), per case:
   call should name for the case's preference items.
 
 An item matches on its type and: the dish after code (the recipe; every `choose` id among the
-offered choices and none of `not_offered`; or not found) and the score in range for a rating;
+offered choices and none of `not_offered`; with `or_choose`, also a choice that offers
+the recipe; or not found) and the score in range for a rating;
 the dish for a note; the action and target after code for a preference; the food and kind for a rule. Note and
 preference texts are not scored: they go to `spot_check` in results.jsonl with what they
 should mean, for a human to read.
@@ -44,6 +47,12 @@ optional one is then dropped from scoring, and every optional expectation is dro
 precision, recall, dish-resolution or preference-action figure; an extracted item that
 matches no expectation, optional or not, is still an extra item. A case is a no-memory case
 (false-memory rate) only when `expect` is empty.
+
+`--rescore <run dir> --cases <yaml>` scores a finished run again, without a model call, the
+database or a clean tree: each stored record's extracted items (with their resolutions after
+code), `only_memory` and conflict answer against the case file's current expectations; cost
+and latency come from the stored records. It writes `rescored_summary.json` (no message or
+model text) into the run folder.
 """
 
 import argparse
@@ -97,6 +106,7 @@ from minemydinner.memory.extraction import (
     RecentDish,
     RuleView,
     extract_memory,
+    extraction_input,
 )
 from minemydinner.memory.matching import (
     MATCH_MIN_SCORE,
@@ -165,6 +175,8 @@ class _DishExpect(_Strict):
     not_found: bool = False
     # Not required: see `scored_items`.
     optional: bool = False
+    # With `recipe_id`: a choice offered by code that includes that recipe also matches.
+    or_choose: bool = False
     # With `choose`: recipes that must not be among the offered choices.
     not_offered: list[int] | None = None
 
@@ -173,6 +185,8 @@ class _DishExpect(_Strict):
         given = [self.recipe_id is not None, self.choose is not None, self.not_found]
         if sum(given) != 1:
             raise ValueError("a dish expectation needs exactly one of recipe_id, choose, not_found")
+        if self.or_choose and self.recipe_id is None:
+            raise ValueError("or_choose goes only with recipe_id")
         if self.choose is not None and len(self.choose) < 2:
             raise ValueError("choose needs at least two recipe ids")
         if self.not_offered is not None:
@@ -507,7 +521,13 @@ def dish_matches(expect: _DishExpect, resolution: dict[str, Any]) -> bool:
             and set(expect.choose) <= offered
             and not offered & set(expect.not_offered or [])
         )
-    return resolution["kind"] == "one" and resolution["recipe_id"] == expect.recipe_id
+    if resolution["kind"] == "one":
+        return resolution["recipe_id"] == expect.recipe_id
+    return (
+        expect.or_choose
+        and resolution["kind"] == "choose"
+        and expect.recipe_id in (resolution.get("candidates") or [])
+    )
 
 
 def _target_matches(expect: Expect, got: dict[str, Any]) -> bool:
@@ -728,6 +748,25 @@ def _calls_since(factory: sessionmaker[Session], last_id: int) -> list[dict[str,
         ]
 
 
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def input_hashes(case: Case) -> dict[str, str]:
+    """The sha256 of each model-facing input of the case: what the extraction model is sent
+    (`extraction_input`, the same string `extract_memory` sends), the library (which names
+    resolve against, and which the matching call's candidates come from), and the card in
+    its order (the conflict call's dishes; it can differ from the conversation the
+    extraction sees). A rescore refuses a record whose inputs no longer match."""
+    library = sorted((dish.recipe_id, dish.title) for dish in case.library)
+    card = [(dish.recipe_id, dish.title) for dish in case.card] if case.card is not None else None
+    return {
+        "input_sha256": _sha256(extraction_input(case_context(case), case.message)),
+        "library_sha256": _sha256(json.dumps(library, ensure_ascii=False)),
+        "card_sha256": _sha256(json.dumps(card, ensure_ascii=False)),
+    }
+
+
 def run_case(
     watch: CallWatch,
     factory: sessionmaker[Session],
@@ -802,6 +841,7 @@ def run_case(
         "match_failures": watch.failures[MATCH_TASK] - match_failures,
         "calls": _calls_since(factory, first_call),
         "wall_ms": wall_ms,
+        **input_hashes(case),
         # Set when the monthly cap stopped a call of this case: the case is not scored and
         # the run stops.
         "stopped": "monthly cap reached" if watch.cap_hits > cap_hits else None,
@@ -1213,17 +1253,178 @@ def save_run(
     return write_run(results_dir, run_id, summary, runs), summaries, averaged
 
 
+def rescore_record(case: Case, record: dict[str, Any]) -> dict[str, Any]:
+    """A stored record scored against the case's current expectations. What the model and
+    code produced (items, resolutions, `only_memory`, conflict answer) is kept as stored.
+    Expectations may have changed; the model-facing inputs may not (InputError)."""
+    check_inputs(case, record)
+    got = record["got"]
+    scored = score_case(case, got)
+    gate = dict(record["gate"])
+    gate["expected"] = case.only_memory
+    gate["would_gate_expected"] = (
+        _would_gate([e.type for e in case.expect if not e.optional], case.only_memory)
+        if case.only_memory is not None
+        else None
+    )
+    conflicts = record.get("conflicts")
+    if case.expect_conflicts is None:
+        if conflicts is not None:
+            raise InputError(
+                f"case {case.id}: no longer expects conflicts, but the run called the "
+                "conflict check; its conflict metrics would change silently"
+            )
+    elif conflicts is None:
+        raise InputError(
+            f"case {case.id}: now expects conflicts, but the run did not call the conflict "
+            "check; run the case again"
+        )
+    else:
+        conflicts = {**conflicts, "expected": sorted(case.expect_conflicts)}
+    failures = case_failures(case, got, record["extraction_failed"], gate, conflicts)
+    return {
+        **record,
+        **scored,
+        "expect": [e.model_dump(mode="json") for e in case.expect],
+        "gate": gate,
+        "conflicts": conflicts,
+        "passed": not failures,
+        "failures": failures,
+    }
+
+
+def check_inputs(case: Case, record: dict[str, Any]) -> bool:
+    """Refuse a record whose model-facing inputs differ from the case. True when the full
+    input was checked (records with input hashes); False for older records, which only
+    store the message and locale."""
+    if "input_sha256" in record:
+        now = input_hashes(case)
+        if record["input_sha256"] != now["input_sha256"]:
+            raise InputError(
+                f"case {case.id}: the message or context sent to the model differs from the "
+                "run's; run the case again"
+            )
+        if "card_sha256" in record and record["card_sha256"] != now["card_sha256"]:
+            raise InputError(f"case {case.id}: the plan card differs from the run's; run the "
+                             "case again")
+        if record.get("library_sha256") != now["library_sha256"]:
+            raise InputError(f"case {case.id}: the library differs from the run's; run the case "
+                             "again")
+        return True
+    if record.get("message") != case.message or record.get("locale") != case.locale:
+        raise InputError(f"case {case.id}: the message or locale differs from the run's; run "
+                         "the case again")
+    return False
+
+
+RECORD_KEYS = ("case", "got", "gate", "extraction_failed", "calls", "wall_ms")
+
+
+def rescore(cases_path: Path, run_dir: Path) -> tuple[dict[str, Any], list[list[dict[str, Any]]]]:
+    """Score a finished run's results.jsonl again against the cases file's current
+    expectations: the summary (as summary.json's metrics, with `cases`; no message or model
+    text) and the rescored records per run. No model call, no database."""
+    _, cases = load_cases(cases_path)
+    by_id = {case.id: case for case in cases}
+    path = run_dir / "results.jsonl"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        raise InputError(f"Cannot read {path}: {error}") from error
+    runs: dict[int, list[dict[str, Any]]] = {}
+    unchecked = 0
+    for number, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise InputError(f"{path} line {number}: not JSON ({error.msg})") from error
+        missing = [key for key in RECORD_KEYS if not isinstance(record, dict) or key not in record]
+        if missing:
+            raise InputError(f"{path} line {number}: missing {', '.join(missing)}")
+        case = by_id.get(record["case"])
+        if case is None:
+            raise InputError(f"case {record['case']}: in the run but not in {cases_path}")
+        try:
+            rescored = rescore_record(case, record)
+        except (KeyError, TypeError, AttributeError) as error:
+            raise InputError(
+                f"{path} line {number}: malformed record ({type(error).__name__}: {error})"
+            ) from error
+        unchecked += "input_sha256" not in record
+        runs.setdefault(record.get("run", 1), []).append(rescored)
+    all_runs = [runs[number] for number in sorted(runs)]
+    summaries = [summarize_run(records) for records in all_runs]
+    seen = {record["case"] for records in all_runs for record in records}
+    source: dict[str, Any] = {}
+    summary_path = run_dir / "summary.json"
+    try:
+        original = json.loads(summary_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise InputError(f"Cannot read {summary_path}: {error}") from error
+    if not isinstance(original, dict):
+        raise InputError(f"{summary_path} is not a JSON object")
+    source = {key: original.get(key) for key in ("run_id", "complete", "stop_reason",
+                                                 "conditions")}
+    summary = {
+        "rescored_from": run_dir.name,
+        "rescored_at": datetime.now(UTC).isoformat(),
+        "cases_file": _file_info(cases_path),
+        "source": source,
+        "cases_missing_from_run": sorted(set(by_id) - seen),
+        # Records of runs before the input hashes: only their message and locale were checked.
+        "records_with_unchecked_context": unchecked,
+        "average": average_runs(summaries),
+        "runs": summaries,
+        "cases": case_entries(all_runs),
+    }
+    return summary, all_runs
+
+
+def rescore_main(cases_path: Path, run_dir: Path) -> int:
+    try:
+        summary, _ = rescore(cases_path, run_dir)
+    except InputError as error:
+        print(error, file=sys.stderr)
+        return 2
+    (run_dir / "rescored_summary.json").write_text(_dump(summary, indent=2), encoding="utf-8")
+    if summary["records_with_unchecked_context"]:
+        print(
+            f"Notice: {summary['records_with_unchecked_context']} records predate the input "
+            "hashes; only their message and locale were checked, not the context."
+        )
+    print_summary(summary["runs"], summary["average"])
+    print(f"Rescored summary: {run_dir / 'rescored_summary.json'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--cases", type=Path, required=True)
-    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--runs", type=int, default=None, help="runs of each case (default 1)")
     parser.add_argument(
         "--results-dir",
         type=Path,
-        default=RUNS_ROOT,
+        default=None,
         help="the folder that holds the run folders (default: backend/eval_data/memory/runs)",
     )
+    parser.add_argument(
+        "--rescore",
+        type=Path,
+        help="a finished run folder to score again against --cases, without any model call",
+    )
     args = parser.parse_args(argv)
+    if args.rescore is not None:
+        if args.runs is not None or args.results_dir is not None:
+            print("--rescore takes only --cases: it writes into the run folder and runs no "
+                  "model", file=sys.stderr)
+            return 2
+        return rescore_main(args.cases, args.rescore)
+    if args.runs is None:
+        args.runs = 1
+    if args.results_dir is None:
+        args.results_dir = RUNS_ROOT
     if args.runs < 1:
         print("--runs must be at least 1", file=sys.stderr)
         return 2

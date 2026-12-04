@@ -786,3 +786,316 @@ def test_optional_must_be_a_bool():
                                 "optional": "maybe"}])
     with pytest.raises(InputError, match="case x"):
         parse_cases({"cases": [bad]}, "test")
+
+
+# ---- or_choose and rescoring ----
+
+
+def test_or_choose_accepts_a_choice_that_offers_the_recipe(tmp_path, session, seeded):
+    card = [{"recipe_id": 1, "title": "糖醋排骨"}, {"recipe_id": 2, "title": "清蒸鲈鱼"}]
+    loose = [{"type": "rating", "recipe_id": 1, "or_choose": True, "score": [4, 5]}]
+    strict = [{"type": "rating", "recipe_id": 1, "score": [4, 5]}]
+    other = [{"type": "rating", "recipe_id": 3, "or_choose": True, "score": [4, 5]}]
+    items = [
+        case(id="named", card=card, expect=loose),
+        case(id="loose", card=card, expect=loose),
+        case(id="strict", card=card, expect=strict),
+        case(id="other", card=card, expect=other),
+    ]
+    got = [extraction([rating("糖醋排骨", 5, 1)])] + [extraction([rating("这个菜", 5)])] * 3
+    records, _ = run(tmp_path, session, cases(*items), {"MemoryExtraction": got})
+
+    assert records[1]["got"][0]["resolution"] == {"kind": "choose", "candidates": [1, 2]}
+    assert [r["passed"] for r in records] == [True, True, False, False]
+    assert [r["failures"] for r in records[2:]] == [["wrong_dish:rating"]] * 2
+    assert summarize_run(records)["dish_resolution"] == {"judged": 4, "correct": 2,
+                                                        "accuracy": 0.5}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"type": "rating", "choose": [1, 2], "or_choose": True, "score": [1, 2]},
+        {"type": "note", "not_found": True, "or_choose": True, "means": "x"},
+        {"type": "note", "recipe_id": 1, "or_choose": "sometimes", "means": "x"},
+    ],
+)
+def test_or_choose_is_checked(bad):
+    with pytest.raises(InputError, match="case x"):
+        parse_cases({"cases": [case(id="x", expect=[bad])]}, "test")
+
+
+def test_rescore_a_finished_run_against_new_expectations(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import rescore
+
+    card = [{"recipe_id": 1, "title": "糖醋排骨"}, {"recipe_id": 2, "title": "清蒸鲈鱼"}]
+    first = case(id="deictic", message="消息文本甲", card=card, only_memory=True,
+                 expect=[{"type": "rating", "recipe_id": 1, "score": [4, 5]}])
+    second = case(id="quiet", message="消息文本乙")
+    got = [extraction([rating("这个菜", 5)], True),
+           extraction([{"type": "preference", "text": "模型文本丙", "action": "add",
+                        "target": None}])]
+    records, _ = run(tmp_path, session, cases(first, second), {"MemoryExtraction": got})
+    folder = write_run(tmp_path, "20261204T000000Z-demo", {"run_id": "r", "complete": True},
+                       [records])
+    assert [r["passed"] for r in records] == [False, False]
+
+    def write_cases(deictic_expect, quiet_expect):
+        path = tmp_path / "cases_demo.yaml"
+        document = {"cases": [{**first, "expect": deictic_expect},
+                              {**second, "expect": quiet_expect}]}
+        path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+        return path
+
+    loosened = write_cases(
+        [{"type": "rating", "recipe_id": 1, "or_choose": True, "score": [4, 5]}],
+        [{"type": "preference", "action": "add", "means": "x", "optional": True}],
+    )
+    summary, rescored = rescore(loosened, folder)
+
+    assert [r["passed"] for r in rescored[0]] == [True, True]
+    assert summary["runs"][0]["false_memory"]["cases"] == 0
+    assert summary["runs"][0]["per_message"]["calls"] == 1.0
+    assert summary["source"]["run_id"] == "r"
+    assert [entry["passed_runs"] for entry in summary["cases"]] == ["1/1", "1/1"]
+
+    # The CLI writes rescored_summary.json with no message or model text, and needs neither
+    # the database nor a clean tree.
+    code = main(["--rescore", str(folder), "--cases", str(loosened)])
+    assert code == 0
+    text = (folder / "rescored_summary.json").read_text(encoding="utf-8")
+    for secret in ("消息文本甲", "消息文本乙", "模型文本丙", "糖醋排骨"):
+        assert secret not in text
+    assert json.loads(text)["cases"][0]["id"] == "deictic"
+
+
+def test_rescore_refuses_unknown_cases_and_unrun_conflicts(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import rescore
+
+    records, _ = run(tmp_path, session, cases(case(id="a", card=CARD)),
+                     {"MemoryExtraction": [extraction([])]})
+    folder = write_run(tmp_path, "run", {}, [records])
+    other = tmp_path / "other.yaml"
+    other.write_text(yaml.safe_dump({"cases": [case(id="b")]}), encoding="utf-8")
+    with pytest.raises(InputError, match="case a"):
+        rescore(other, folder)
+    conflicts = tmp_path / "conflicts.yaml"
+    conflicts.write_text(yaml.safe_dump({"cases": [case(id="a", card=CARD,
+                                                        expect_conflicts=[3])]},
+                                        allow_unicode=True), encoding="utf-8")
+    with pytest.raises(InputError, match="now expects conflicts"):
+        rescore(conflicts, folder)
+    assert main(["--rescore", str(folder), "--cases", str(conflicts)]) == 2
+
+
+# ---- rescore fixes ----
+
+
+def _cases_file(tmp_path, *items):
+    path = tmp_path / "cases_x.yaml"
+    path.write_text(yaml.safe_dump({"cases": list(items)}, allow_unicode=True),
+                    encoding="utf-8")
+    return path
+
+
+def test_rescore_refuses_a_dropped_conflict_expectation(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import rescore
+
+    with_conflicts = case(id="a", card=CARD, expect_conflicts=[3], expect=[
+        {"type": "preference", "action": "add", "means": "不爱吃辣"}])
+    add = {"type": "preference", "text": "不爱吃辣", "action": "add", "target": None}
+    records, _ = run(tmp_path, session, cases(with_conflicts),
+                     {"MemoryExtraction": [extraction([add])],
+                      "PlanConflict": [{"recipe_ids": [3]}]})
+    folder = write_run(tmp_path, "run", {}, [records])
+    dropped = {k: v for k, v in with_conflicts.items() if k != "expect_conflicts"}
+    with pytest.raises(InputError, match="no longer expects conflicts"):
+        rescore(_cases_file(tmp_path, dropped), folder)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"message": "另一句话"},
+        {"locale": "en"},
+        {"preferences": [{"key": "p1", "text": "喜欢清淡"}]},
+        {"earlier": [{"role": "user", "text": "你好"}]},
+        {"card": [{"recipe_id": 1, "title": "糖醋排骨"}]},
+        {"library": LIBRARY + [{"recipe_id": 9, "title": "新菜"}]},
+    ],
+)
+def test_rescore_refuses_changed_inputs(tmp_path, session, seeded, change):
+    from minemydinner.evaluation.memory import rescore
+
+    records, _ = run(tmp_path, session, cases(case(id="a")),
+                     {"MemoryExtraction": [extraction([])]})
+    folder = write_run(tmp_path, "run", {}, [records])
+    # Expectations may change freely.
+    rescore(_cases_file(tmp_path, case(id="a", only_memory=False, expect=[
+        {"type": "rule", "food": "葱", "kind": "dislike", "optional": True}])), folder)
+    with pytest.raises(InputError, match="case a"):
+        rescore(_cases_file(tmp_path, case(id="a", **change)), folder)
+
+
+def test_rescore_of_an_old_record_checks_message_and_locale(tmp_path, session, seeded,
+                                                             capsys):
+    from minemydinner.evaluation.memory import rescore
+
+    records, _ = run(tmp_path, session, cases(case(id="a")),
+                     {"MemoryExtraction": [extraction([])]})
+    old = {k: v for k, v in records[0].items() if k not in ("input_sha256", "library_sha256")}
+    folder = write_run(tmp_path, "run", {}, [[old]])
+    summary, _ = rescore(_cases_file(tmp_path, case(id="a", preferences=[
+        {"key": "p1", "text": "x"}])), folder)
+    assert summary["records_with_unchecked_context"] == 1
+    with pytest.raises(InputError, match="message or locale"):
+        rescore(_cases_file(tmp_path, case(id="a", message="另一句话")), folder)
+    assert main(["--rescore", str(folder), "--cases", str(_cases_file(tmp_path, case(id="a")))]
+                ) == 0
+    assert "only their message and locale were checked" in capsys.readouterr().out
+
+
+def test_rescore_with_unchanged_expectations_reproduces_the_run(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import rescore
+
+    listed = [{"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-12-01"}]
+    items = [
+        case(id="ok", recent=listed, only_memory=True,
+             expect=[{"type": "rating", "recipe_id": 1, "score": [1, 2]}]),
+        case(id="miss", recent=listed, expect=[
+            {"type": "note", "recipe_id": 1, "means": "x"},
+            {"type": "rule", "food": "葱", "kind": "dislike", "optional": True}]),
+        case(id="quiet", only_memory=False),
+        case(id="conflict", card=CARD, expect_conflicts=[3], expect=[
+            {"type": "preference", "action": "add", "means": "不爱吃辣"}]),
+    ]
+    add = {"type": "preference", "text": "不爱吃辣", "action": "add", "target": None}
+    got = [extraction([rating("糖醋排骨", 1, 1)], True),
+           extraction([rating("糖醋排骨", 4, 1), {"type": "rule", "food": "葱",
+                                                 "kind": "dislike"}]),
+           extraction([add], True),
+           extraction([add])]
+    records, _ = run(tmp_path, session, cases(*items),
+                     {"MemoryExtraction": got, "PlanConflict": [{"recipe_ids": [3, 4]}]})
+    folder = write_run(tmp_path, "run", {}, [records])
+    summary, rescored = rescore(_cases_file(tmp_path, *items), folder)
+
+    keys = ("passed", "failures", "per_type", "items_matched", "optional_matched",
+            "dish_judged", "action_judged", "spot_check", "gate", "conflicts")
+    def plain(value):  # as JSON stores it (tuples become lists)
+        return json.loads(json.dumps(value, ensure_ascii=False))
+
+    assert plain([{k: r[k] for k in keys} for r in rescored[0]]) == plain(
+        [{k: r[k] for k in keys} for r in records]
+    )
+    assert [r["passed"] for r in records] == [True, False, False, False]
+    assert plain(summary["runs"][0]) == plain(summarize_run(records))
+
+
+def test_or_choose_on_an_optional_note(tmp_path, session, seeded):
+    card = [{"recipe_id": 1, "title": "糖醋排骨"}, {"recipe_id": 2, "title": "清蒸鲈鱼"}]
+    expect = [
+        {"type": "rating", "recipe_id": 1, "score": [4, 5]},
+        {"type": "note", "recipe_id": 2, "or_choose": True, "means": "x", "optional": True},
+    ]
+    given = case(id="given", card=card, expect=expect)
+    skipped = case(id="skipped", card=card, expect=expect)
+    got = [extraction([rating("糖醋排骨", 5, 1), note("这个菜", "x")]),
+           extraction([rating("糖醋排骨", 5, 1)])]
+    records, _ = run(tmp_path, session, cases(given, skipped), {"MemoryExtraction": got})
+
+    assert records[0]["got"][1]["resolution"]["kind"] == "choose"
+    assert [r["passed"] for r in records] == [True, True]
+    assert [r["optional_matched"] for r in records] == [1, 0]
+
+
+def test_or_choose_pairs_required_before_optional(tmp_path, session, seeded):
+    card = [{"recipe_id": 1, "title": "糖醋排骨"}, {"recipe_id": 2, "title": "清蒸鲈鱼"}]
+    # Both could take the one deictic note; the required one must get it.
+    both = case(id="both", card=card, expect=[
+        {"type": "note", "recipe_id": 1, "or_choose": True, "means": "x", "optional": True},
+        {"type": "note", "recipe_id": 2, "or_choose": True, "means": "y"},
+    ])
+    records, _ = run(tmp_path, session, cases(both),
+                     {"MemoryExtraction": [extraction([note("这个菜", "x")])]})
+    assert records[0]["failures"] == [] and records[0]["optional_matched"] == 0
+    assert records[0]["items_matched"] == 1
+
+
+def test_rescore_reports_malformed_lines(tmp_path):
+    from minemydinner.evaluation.memory import rescore
+
+    folder = tmp_path / "run"
+    folder.mkdir()
+    cases_path = _cases_file(tmp_path, case(id="a"))
+    (folder / "results.jsonl").write_text('{"case": "a"}\n', encoding="utf-8")
+    with pytest.raises(InputError, match="line 1: missing got"):
+        rescore(cases_path, folder)
+    (folder / "results.jsonl").write_text("\n{not json\n", encoding="utf-8")
+    with pytest.raises(InputError, match="line 2: not JSON"):
+        rescore(cases_path, folder)
+    assert main(["--rescore", str(folder), "--cases", str(cases_path)]) == 2
+
+
+@pytest.mark.parametrize("extra", [["--runs", "2"], ["--results-dir", "x"]])
+def test_rescore_refuses_run_options(tmp_path, capsys, extra):
+    cases_path = _cases_file(tmp_path, case(id="a"))
+    assert main(["--rescore", str(tmp_path), "--cases", str(cases_path), *extra]) == 2
+    assert "--rescore takes only --cases" in capsys.readouterr().err
+
+
+# ---- rescore polish ----
+
+
+def test_the_hashed_input_is_what_extract_memory_sends(tmp_path, session, seeded):
+    import hashlib
+
+    from minemydinner.evaluation.memory import input_hashes
+
+    full = case(
+        id="full", message="糖醋排骨太甜了",
+        preferences=[{"key": "p1", "text": "不爱吃甜"}],
+        rules=[{"type": "dislike", "food": "葱"}],
+        recent=[{"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-12-01"}],
+        card=CARD, earlier=[{"role": "assistant", "text": "[plan: 辣子鸡, 清炒西兰花]"}],
+    )
+    loaded = cases(full)
+    records, model = run(tmp_path, session, loaded, {"MemoryExtraction": [extraction([])]})
+
+    sent = model.sent[0][1].content
+    assert records[0]["input_sha256"] == hashlib.sha256(sent.encode("utf-8")).hexdigest()
+    assert records[0]["input_sha256"] == input_hashes(loaded[0])["input_sha256"]
+
+
+def test_rescore_refuses_a_changed_card_beside_a_conversation(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import rescore
+
+    talk = [{"recipe_id": 1, "title": "糖醋排骨"}]
+    base = case(id="a", conversation=talk, card=CARD)
+    records, _ = run(tmp_path, session, cases(base), {"MemoryExtraction": [extraction([])]})
+    folder = write_run(tmp_path, "run", {}, [records])
+    rescore(_cases_file(tmp_path, base), folder)
+    swapped = case(id="a", conversation=talk, card=list(reversed(CARD)))
+    with pytest.raises(InputError, match="plan card"):
+        rescore(_cases_file(tmp_path, swapped), folder)
+    # A record from before the card hash keeps the other checks only.
+    old = {k: v for k, v in records[0].items() if k != "card_sha256"}
+    folder = write_run(tmp_path, "old", {}, [[old]])
+    rescore(_cases_file(tmp_path, swapped), folder)
+
+
+def test_rescore_needs_a_readable_summary(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import rescore
+
+    records, _ = run(tmp_path, session, cases(case(id="a")),
+                     {"MemoryExtraction": [extraction([])]})
+    folder = write_run(tmp_path, "run", {}, [records])
+    cases_path = _cases_file(tmp_path, case(id="a"))
+    (folder / "summary.json").unlink()
+    with pytest.raises(InputError, match="summary.json"):
+        rescore(cases_path, folder)
+    for broken in ("{not json", "[1, 2]"):
+        (folder / "summary.json").write_text(broken, encoding="utf-8")
+        with pytest.raises(InputError, match="summary.json"):
+            rescore(cases_path, folder)
+    assert main(["--rescore", str(folder), "--cases", str(cases_path)]) == 2

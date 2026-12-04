@@ -319,11 +319,17 @@ def context_block(context: MemoryContext) -> str:
     )
 
 
+def extraction_input(context: MemoryContext, text: str) -> str:
+    """The user-side text the extraction model is sent: the context block, then the message.
+    The memory evaluation hashes the same string, so the two cannot drift."""
+    return f"{context_block(context)}\n\nMessage: {text}"
+
+
 def extract_memory(
     client: LLMClient, task: str, text: str, context: MemoryContext
 ) -> StructuredResult[MemoryExtraction]:
     messages = [
         SystemMessage(load_memory_prompt()),
-        HumanMessage(f"{context_block(context)}\n\nMessage: {text}"),
+        HumanMessage(extraction_input(context, text)),
     ]
     return client.invoke_structured(task, messages, MemoryExtraction)
