@@ -266,9 +266,11 @@ cases:
     library: *library
     preferences:
       - {key: p1, text: 要吃的清淡些}
-    only_memory: true
+    # User (2026-12-04, after round 1): "same" or no item are both right (a restatement, or
+    # a short-lived wish because of the cold), so the preference is optional and the gate
+    # is not judged.
     expect:
-      - {type: preference, action: same, target: p1, means: 吃清淡些}
+      - {type: preference, action: same, target: p1, means: 吃清淡些, optional: true}
   - id: ho_pref_add_less_sweet_snacks_zh
     message: 记录，点心我喜欢没那么甜的
     locale: zh
@@ -305,8 +307,11 @@ cases:
     only_memory: true
     expect:
       - {type: preference, action: add, means: 不爱吃油腻的}
-      - {type: rating, recipe_id: 128, score: [1, 3], optional: true}
-      - {type: note, recipe_id: 128, means: 太腻, optional: true}
+      # User (2026-12-04, after round 1): the message names no dish, so a rating or note
+      # either on 红烧肉 (the model sees it is the greasy one) or offered as a choice that
+      # includes it is right.
+      - {type: rating, recipe_id: 128, or_choose: true, score: [1, 3], optional: true}
+      - {type: note, recipe_id: 128, or_choose: true, means: 太腻, optional: true}
     expect_conflicts: [128]
 
   # ---- rules ----

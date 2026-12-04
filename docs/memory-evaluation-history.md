@@ -12,6 +12,14 @@ python -m minemydinner.evaluation.memory --cases eval_data/memory/cases_dev.yaml
 
 Each run writes `backend/eval_data/memory/runs/<UTC stamp>-<set name>/` with `summary.json` (conditions, each run's metrics, and their average; `complete` and `stop_reason` when the run stopped early: the monthly cap, an interruption or an error, with only the finished cases scored; `cases`, per case id and run, whether it passed, its failure categories, calls, cost and latency) and `results.jsonl` (one line per case per run, with the messages, the model's output and the note and preference texts for the human spot check). As for the planning evaluation, `summary.json` is committed with the round that records it, and `results.jsonl` is git-ignored: it holds message and model-written text, which `summary.json` never does (case ids only). `summary.json`'s conditions name the prompt versions and the sha256 of each prompt file (`prompt_files`); the prompts are not copied. The runner's clean-tree check ignores the run folders.
 
+To score a finished run again after the expectations change (for example an `or_choose` or `optional` added after reading a round), without a model call, the database or a clean tree:
+
+```
+python -m minemydinner.evaluation.memory --rescore eval_data/memory/runs/<run folder> --cases eval_data/memory/cases_dev.yaml
+```
+
+It re-scores each stored record (the extracted items with their resolutions after code, `only_memory`, the conflict answer) against the case file's current expectations, takes cost and latency from the stored records, prints the table, and writes `rescored_summary.json` (same rules as `summary.json`: no message or model text) into the run folder. A case that now expects conflicts but whose run made no conflict call cannot be rescored and must run again.
+
 A case **passes** a run when it has no failure category: every required expected item matched (optional items are neither required nor extra; see Metrics), no extracted item beyond them, `only_memory` as expected (when the case has the key), and the conflict call answered, with exactly the expected dishes (when the case has `expect_conflicts`). The categories: `extraction_failed`; `false_memory` (a case with `expect: []` produced items); `missing_item:<type>` and `extra_item:<type>`; for an expected and an extracted item of the same type that do not match, `wrong_dish:<rating|note>`, `score_out_of_range`, `wrong_preference_action`, `wrong_preference_target`, `wrong_rule_food`, `wrong_rule_kind`; `false_gate` (`only_memory: false` judged true) and `only_memory_wrong` (true judged false); `conflict_call_failed` and `conflict_ids_wrong`; `stopped` (the monthly cap stopped the run at this case).
 
 ## Case sets
@@ -38,7 +46,7 @@ Rules for reading the tables:
 
 ## Metrics
 
-- **Item precision and recall per type** (rating, note, preference, rule). An item matches on its type and: the dish after code (the recipe; for `choose`, every expected id among the offered choices and none of the optional `not_offered` ids; or not found) and the score in range for a rating; the dish for a note; the action and target after code for a preference; the food and kind for a rule.
+- **Item precision and recall per type** (rating, note, preference, rule). An item matches on its type and: the dish after code (the recipe; for `choose`, every expected id among the offered choices and none of the optional `not_offered` ids; for a `recipe_id` with `or_choose: true`, also a choice offered by code whose candidates include that recipe, which then also counts as correct for dish-resolution accuracy; or not found) and the score in range for a rating; the dish for a note; the action and target after code for a preference; the food and kind for a rule.
 - **Optional items** (`optional: true` on an expected item: the model may give it or leave it out): extracted items are matched to the required expectations first; an extracted item left over that matches an optional expectation is then dropped from scoring, and every optional expectation is dropped too, matched or not. So an optional item is never missing or extra and counts in no precision, recall, dish-resolution or preference-action figure; an extracted item that matches no expectation is still an extra item. Matched optional notes and preferences still go to the spot check. A case is a no-memory case (false-memory rate) only when `expect` is empty, and the expected would-gate is judged on the required items.
 - **Dish resolution accuracy**: over expected ratings and notes that have an extracted item of the same type, the share whose dish after code is right.
 - **Preference action accuracy**: the same for the action and target of preferences.
@@ -51,18 +59,42 @@ Rules for reading the tables:
 
 ## Criteria in use
 
-None yet: thresholds are set with the user after the first baseline round.
+The thresholds agreed with the user after round 1 (2026-12-04), against the baseline: development round 1 and held-out round 1 rescored. They are listed under "Round 1" below.
 
 ## Comparison: development set (`cases_dev.yaml`)
 
 | Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **1** | `20261204T043559Z-dev` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000098 | 3605 ms |
 
 ## Comparison: held-out set (`memory_heldout.yaml`)
 
 | Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 (as reported) | `20261204T044302Z-memory_heldout` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.92 / 1.00 | 0.67 / 1.00 | 1.00 / 0.80 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 0.96 / 0 | 0.96 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
+| **1, rescored** | same run, `rescored_summary.json` | `memory_v2+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
 
 ## Rounds
 
 Bold rounds in the tables hold the results of record for the current code.
+
+### Round 1: baseline (2026-12-04)
+
+- **Commit:** `d5c29d8` (code as of `e6ba6be`, "feat: memory extraction evaluation"; `d5c29d8` adds the held-out set). Prompts `memory_v2` + `match_v1` + `conflict_v1`, all already frozen. Models: `memory_eval` and `memory_match` on gpt-6-luna with gemini-3.5-flash-lite as fallback, `memory_conflict` on gpt-6-luna alone; no call fell back or failed. Test database, three runs of each set. A two-case smoke run before it (results outside the repository) matched the token estimate.
+- **What changed since the previous round:** nothing; first round.
+- **Development set (66 cases):** 65 cases passed all three runs. `alias_egg_by_name_en` failed all three (`wrong_dish:note`; run 3 also `extra_item:rating`): the known production bug where the title match finds "egg" inside "Garlic Eggplant" (`docs/phase-1-carryover.md`, "A dish name matches inside a longer word"), not a model miss. Cost $0.0195 for the three runs ($0.000098 per message, with prompt caching).
+- **Held-out set (27 cases):** 25 cases passed all three runs; two failed all three, the same way each time:
+  - `ho_pref_restated_light_zh`: `missing_item:preference` and `only_memory_wrong`. The model returned no item and `only_memory` false in every run: it read a restated preference that comes with a short-lived reason as a wish for this meal only. The turn would re-plan instead of replying "noted".
+  - `ho_pref_conflict_greasy_card_zh`: `extra_item:rating` and `extra_item:note`. The required preference and the conflict call were right in every run, but the model also gave a rating (2) and a note with an empty dish, so code offered a choice over all three card dishes for each; the optional expectations name the one dish, so both count as extra. In the app the user would be asked twice which dish was meant, for a reaction to a plan not yet eaten.
+  Cost $0.0083 for the three runs ($0.000103 per message). Everything else held: no false memory, no false gate, every rule and allergy right, every conflict call exact.
+- **Rescored (user, 2026-12-04).** After reading the model's output for the two misses, the user widened both expectations; the run was not repeated, only scored again from its stored output (`--rescore`, written to `rescored_summary.json` next to `summary.json`). Both numbers are kept; the first is what the runner reported.
+  - `ho_pref_restated_light_zh`: a restatement ("same") and no item are both right, because the reason the user gives can make it a short-lived wish; the preference is now `optional` and the case no longer states `only_memory`.
+  - `ho_pref_conflict_greasy_card_zh`: the message names no dish, so the rating and note are right either on the one card dish the reaction fits or offered as a choice that includes it (the new `or_choose` key). The case measures whether the model sees which dish fits; when it does not, asking is right.
+  - Rescored: 27/27 cases pass all three runs; every metric 1.00, gate accuracy 1.00.
+- **Results of record** for the current code (the baseline, bold): round 1 for the development set, and round 1 rescored for the held-out set (27/27). The held-out row "as reported" (25/27) is kept only as the record of what the runner first said.
+- **Left for a later prompt version** (`docs/phase-1-carryover.md`, "Memory prompt: what round 1 showed"): naming the card dish a reaction fits instead of asking (both rescored outcomes are accepted, but naming it is better), and the restatement-with-a-reason reading. Neither is a miss under the user's expectations.
+- **Thresholds (agreed with the user, 2026-12-04),** for every later prompt version or change to model-facing code:
+  - Must never be wrong, in every run of every set: false memory 0; false gates 0 (a message with a meal request judged memory-only); rule precision and recall 1.00 (rules and allergies change plans and safety).
+  - Development set: at least 90% of cases pass all three runs.
+  - Held-out set: at least 85% of cases pass all three runs (baseline: 27/27, round 1 rescored).
+  - No step back: against the baseline (development round 1, held-out round 1 rescored), every case that passed and fails later is explained.

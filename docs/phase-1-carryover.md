@@ -1104,3 +1104,11 @@ Findings deferred during the task reviews and browser checks of memory part one 
   - `saved_on` is `confirmed_at.date()`, a `timestamptz` read in the database session's time zone (UTC in the local Docker setup, not yet checked), so a plan saved in the user's evening or early morning can show the day before or after the user's own date.
 
   Fix ideas: add a line "Today: YYYY-MM-DD" in the user's time zone to the context block, and compute `saved_on` in the same time zone; if the prompt must say how to use it, that is `memory_v3`. Any of these changes what the model sees, so it needs a memory evaluation round (development cases with relative days, e.g. two dishes of the same name saved on different days). The baseline shows how often relative-day messages miss today.
+
+- `Open` **Memory prompt: what round 1 showed (T1.6 Task 7, round 1, 2026-12-04) (→ the next memory prompt version, `memory_v3`, if wanted; tune on the development set only).**
+
+  Round 1 (`docs/memory-evaluation-history.md`) passed every case once the user widened two held-out expectations after reading the output. Two behaviours are accepted but could be better:
+  - A listed preference said again with a short-lived reason (an illness, the weather) gave no item and `only_memory` false: the turn re-plans instead of replying "noted". The user accepts either reading. `memory_v2` has a "this meal only is nothing" example and a "same" rule, but nothing on a restatement that gives a reason. Case `ho_pref_restated_light_zh`.
+  - A reaction to a plan card ("this is too X") gave, besides the right preference, a rating and a note with an empty dish, so the app asks which card dish was meant (twice: once for the rating, once for the note), although only one card dish fits the reaction. The user accepts the question; naming the dish that fits would be better. The conflict call named that dish correctly in the same turn. Case `ho_pref_conflict_greasy_card_zh`.
+
+  If taken up: new development cases for both (new sentences, never the held-out ones), then `memory_v3`, then a round against the thresholds in the history doc.
