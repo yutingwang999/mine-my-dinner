@@ -88,7 +88,7 @@ from minemydinner.evaluation.planning import (
 )
 from minemydinner.llm.client import LLMClient, MonthlyCapExceeded
 from minemydinner.llm.config import load_llm_config
-from minemydinner.memory.apply import Library, TitleMatches, resolve_dish
+from minemydinner.memory.apply import Library, TitleMatches, resolve_dish, title_has_name
 from minemydinner.memory.conflict import (
     CONFLICT_PROMPT_VERSION,
     GATED_KINDS,
@@ -406,9 +406,10 @@ def case_context(case: Case) -> MemoryContext:
 
 
 def case_library(dishes: list[Dish], aliases: dict[str, str]) -> Library:
-    """The case's library, found as `apply.library_titles` finds the database's: an equal
-    title (case folded), else the titles containing the name; exactly one is the recipe.
-    Several are the candidates, ranked; none makes the similar titles the candidates."""
+    """The case's library, found as `apply.library_titles` finds the database's: exactly one
+    equal title (case folded) is the recipe. Otherwise the equal titles, or the titles
+    containing the name (`apply.title_has_name`), even a single one, are the candidates,
+    ranked; none makes the similar titles the candidates."""
     listed = [
         RecentDish(recipe_id=d.recipe_id, title=d.title, saved_on=None)
         for d in sorted(dishes, key=lambda dish: dish.recipe_id)
@@ -417,9 +418,9 @@ def case_library(dishes: list[Dish], aliases: dict[str, str]) -> Library:
     def find(name: str) -> TitleMatches:
         key = _fold(name)
         exact = [dish for dish in listed if dish.title.casefold() == key]
-        matches = exact or [dish for dish in listed if key in dish.title.casefold()]
-        if len(matches) == 1:
-            return TitleMatches(single=matches[0], candidates=[])
+        if len(exact) == 1:
+            return TitleMatches(single=exact[0], candidates=[])
+        matches = exact or [dish for dish in listed if title_has_name(name, dish.title)]
         if matches:
             ranked = [dish for _, dish in rank_dishes(name, matches, aliases)][:MATCH_TOP_K]
         else:
