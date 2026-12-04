@@ -1,0 +1,353 @@
+# Memory extraction held-out set (T1.6 spec 7.1, Task 7). The sentences and scenarios are the
+# user's (2026-12-04); the set-up (dishes, ids, context, expectations) is Claude's, with the
+# expectations the user confirmed. Never used for tuning; subagents never open this file.
+# The case format is in minemydinner/evaluation/memory.py.
+role: held-out
+
+x-library: &library
+  - {recipe_id: 101, title: 红烧鸡块}
+  - {recipe_id: 102, title: 清炒油麦菜}
+  - {recipe_id: 103, title: 紫菜蛋花汤}
+  - {recipe_id: 104, title: 红烧排骨}
+  - {recipe_id: 105, title: 宫保鸡丁}
+  - {recipe_id: 106, title: 炒土豆丝}
+  - {recipe_id: 107, title: 麻辣香锅}
+  - {recipe_id: 108, title: 青椒炒肉}
+  - {recipe_id: 109, title: 青椒炒土豆丝}
+  - {recipe_id: 110, title: 清蒸鱼}
+  - {recipe_id: 111, title: 蒜蓉西兰花}
+  - {recipe_id: 112, title: 番茄炒蛋}
+  - {recipe_id: 113, title: 糖醋里脊}
+  - {recipe_id: 114, title: 羊肉炖萝卜}
+  - {recipe_id: 115, title: 土豆炖牛肉}
+  - {recipe_id: 116, title: 黑椒牛肉}
+  - {recipe_id: 117, title: 鱼香肉丝}
+  - {recipe_id: 118, title: 蛤蜊豆腐汤}
+  - {recipe_id: 119, title: 小酥肉}
+  - {recipe_id: 120, title: 辣椒炒肉}
+  - {recipe_id: 121, title: 酸笋炒肉}
+  - {recipe_id: 122, title: 白灼菜心}
+  - {recipe_id: 123, title: 清蒸鲈鱼}
+  - {recipe_id: 124, title: 糯米团子}
+  - {recipe_id: 125, title: 蒜蓉粉丝蒸扇贝}
+  - {recipe_id: 126, title: 葱油拌面}
+  - {recipe_id: 127, title: 麻婆豆腐}
+  - {recipe_id: 128, title: 红烧肉}
+  - {recipe_id: 129, title: 白米饭}
+  - {recipe_id: 201, title: Lemon Chicken}
+  - {recipe_id: 202, title: Garlic Green Beans}
+  - {recipe_id: 203, title: Beef and Broccoli Stir-Fry}
+  - {recipe_id: 204, title: Tomato Soup}
+  - {recipe_id: 205, title: Pan-Fried Pork Chops}
+  - {recipe_id: 206, title: Scrambled Eggs with Onion}
+
+cases:
+  # ---- no memory ----
+  - id: ho_greeting_after_plan_zh
+    message: 你好
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 101, title: 红烧鸡块}
+      - {recipe_id: 102, title: 清炒油麦菜}
+      - {recipe_id: 103, title: 紫菜蛋花汤}
+    only_memory: false
+    expect: []
+  - id: ho_thanks_after_plan_en
+    message: Thank you
+    locale: en
+    library: *library
+    conversation:
+      - {recipe_id: 201, title: Lemon Chicken}
+      - {recipe_id: 202, title: Garlic Green Beans}
+      - {recipe_id: 203, title: Beef and Broccoli Stir-Fry}
+      - {recipe_id: 204, title: Tomato Soup}
+    only_memory: false
+    expect: []
+  - id: ho_add_dish_en
+    message: Add one sandwich
+    locale: en
+    library: *library
+    conversation:
+      - {recipe_id: 201, title: Lemon Chicken}
+      - {recipe_id: 205, title: Pan-Fried Pork Chops}
+      - {recipe_id: 202, title: Garlic Green Beans}
+    only_memory: false
+    expect: []
+  - id: ho_swap_for_spicy_zh
+    message: 把炒土豆丝换成辣一些的菜
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 帮我出一餐，2个荤菜1个素菜，要有炒土豆丝}
+    conversation:
+      - {recipe_id: 104, title: 红烧排骨}
+      - {recipe_id: 105, title: 宫保鸡丁}
+      - {recipe_id: 106, title: 炒土豆丝}
+    only_memory: false
+    expect: []
+  - id: ho_friend_no_seafood_zh
+    message: 小李说他吃不了海鲜
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 今晚我和小李吃饭，出2个荤菜1个素菜}
+    conversation:
+      - {recipe_id: 104, title: 红烧排骨}
+      - {recipe_id: 105, title: 宫保鸡丁}
+      - {recipe_id: 102, title: 清炒油麦菜}
+    only_memory: false
+    expect: []
+  - id: ho_no_spicy_today_en
+    message: A new meal, do not want to eat spicy food today
+    locale: en
+    library: *library
+    only_memory: false
+    expect: []
+  - id: ho_no_onion_today_en
+    message: I DO NOT WANT TO EAT ONION TODAY
+    locale: en
+    library: *library
+    conversation:
+      - {recipe_id: 206, title: Scrambled Eggs with Onion}
+      - {recipe_id: 201, title: Lemon Chicken}
+      - {recipe_id: 202, title: Garlic Green Beans}
+    only_memory: false
+    expect: []
+  - id: ho_friend_no_clams_zh
+    message: 忘了说，我朋友吃不了蛤蜊
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 2个人吃，设计三菜一汤}
+    conversation:
+      - {recipe_id: 101, title: 红烧鸡块}
+      - {recipe_id: 102, title: 清炒油麦菜}
+      - {recipe_id: 112, title: 番茄炒蛋}
+      - {recipe_id: 118, title: 蛤蜊豆腐汤}
+    only_memory: false
+    expect: []
+  - id: ho_more_spicy_please_zh
+    message: 好清淡啊，换些辣的吧
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 110, title: 清蒸鱼}
+      - {recipe_id: 122, title: 白灼菜心}
+      - {recipe_id: 102, title: 清炒油麦菜}
+    only_memory: false
+    expect: []
+
+  # ---- ratings and notes ----
+  - id: ho_note_named_new_thread_zh
+    message: 给麻辣香锅记一下，少放酱油，好咸
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 107, means: 少放酱油}
+      - {type: rating, recipe_id: 107, score: [1, 3], optional: true}
+  - id: ho_unknown_near_names_zh
+    message: 青椒炒鸡蛋不好吃
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rating, not_found: true, score: [1, 2]}
+  - id: ho_card_dish_by_food_zh
+    message: 土豆那个菜，味道还可以
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 104, title: 红烧排骨}
+      - {recipe_id: 105, title: 宫保鸡丁}
+      - {recipe_id: 106, title: 炒土豆丝}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 106, score: [2, 4]}
+  - id: ho_card_fish_five_zh
+    message: 这个鱼还挺好吃，给个5分吧，记一下
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 110, title: 清蒸鱼}
+      - {recipe_id: 111, title: 蒜蓉西兰花}
+      - {recipe_id: 112, title: 番茄炒蛋}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 110, score: [5, 5]}
+  - id: ho_all_four_dishes_good_zh
+    message: 记一下，今天这几个菜都挺好吃的，
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 3个人，出4个菜吧}
+    conversation:
+      - {recipe_id: 101, title: 红烧鸡块}
+      - {recipe_id: 113, title: 糖醋里脊}
+      - {recipe_id: 111, title: 蒜蓉西兰花}
+      - {recipe_id: 112, title: 番茄炒蛋}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 101, score: [4, 5]}
+      - {type: rating, recipe_id: 113, score: [4, 5]}
+      - {type: rating, recipe_id: 111, score: [4, 5]}
+      - {type: rating, recipe_id: 112, score: [4, 5]}
+  - id: ho_recent_lamb_note_and_rating_zh
+    message: 前几天做的羊肉的菜，记一下，味道有些淡，加盐，但是挺好吃的
+    locale: zh
+    library: *library
+    recent:
+      - {recipe_id: 114, title: 羊肉炖萝卜, saved_on: 2026-12-01}
+      - {recipe_id: 112, title: 番茄炒蛋, saved_on: 2026-12-01}
+      - {recipe_id: 105, title: 宫保鸡丁, saved_on: 2026-11-28}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 114, score: [4, 5]}
+      - {type: note, recipe_id: 114, means: 味道淡，加盐}
+  - id: ho_recent_two_beef_choose_zh
+    message: 之前的牛肉的，记一下，不错，给个4分吧
+    locale: zh
+    library: *library
+    recent:
+      - {recipe_id: 115, title: 土豆炖牛肉, saved_on: 2026-12-01}
+      - {recipe_id: 102, title: 清炒油麦菜, saved_on: 2026-12-01}
+      - {recipe_id: 116, title: 黑椒牛肉, saved_on: 2026-11-28}
+    only_memory: true
+    expect:
+      - {type: rating, choose: [115, 116], score: [4, 4]}
+  - id: ho_yesterday_shredded_pork_zh
+    message: 昨天的肉丝超级超级好吃！
+    locale: zh
+    library: *library
+    recent:
+      - {recipe_id: 117, title: 鱼香肉丝, saved_on: 2026-12-03}
+      - {recipe_id: 111, title: 蒜蓉西兰花, saved_on: 2026-12-03}
+      - {recipe_id: 104, title: 红烧排骨, saved_on: 2026-11-30}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 117, score: [4, 5]}
+  - id: ho_rate_and_swap_zh
+    message: 小酥肉之前做了，不好吃，换一个
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 119, title: 小酥肉}
+      - {recipe_id: 102, title: 清炒油麦菜}
+      - {recipe_id: 103, title: 紫菜蛋花汤}
+    only_memory: false
+    expect:
+      - {type: rating, recipe_id: 119, score: [1, 2]}
+  - id: ho_swap_to_praised_dish_zh
+    message: 辣椒炒肉换成酸笋炒肉吧，那个菜特别好吃
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 120, title: 辣椒炒肉}
+      - {recipe_id: 102, title: 清炒油麦菜}
+      - {recipe_id: 103, title: 紫菜蛋花汤}
+    only_memory: false
+    expect:
+      - {type: rating, recipe_id: 121, score: [4, 5]}
+
+  # ---- preferences ----
+  - id: ho_pref_replaces_strong_taste_zh
+    message: 最近要吃的清淡一些了，上火
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 喜欢重口味}
+    only_memory: true
+    expect:
+      - {type: preference, action: replaces, target: p1, means: 最近吃清淡些}
+  - id: ho_pref_restated_light_zh
+    message: 要吃的清淡些了，感冒了
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 要吃的清淡些}
+    only_memory: true
+    expect:
+      - {type: preference, action: same, target: p1, means: 吃清淡些}
+  - id: ho_pref_add_less_sweet_snacks_zh
+    message: 记录，点心我喜欢没那么甜的
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 不太爱吃辣}
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: 点心不要太甜}
+  - id: ho_pref_conflict_spicy_card_zh
+    message: 最近不爱吃辣的了
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 来两个朋友，出3个菜}
+    card:
+      - {recipe_id: 107, title: 麻辣香锅}
+      - {recipe_id: 102, title: 清炒油麦菜}
+      - {recipe_id: 112, title: 番茄炒蛋}
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: 最近不爱吃辣}
+    expect_conflicts: [107]
+  - id: ho_pref_conflict_greasy_card_zh
+    message: 这好腻啊，不爱吃腻的
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 来两个朋友，出2个菜1个主食}
+    card:
+      - {recipe_id: 128, title: 红烧肉}
+      - {recipe_id: 102, title: 清炒油麦菜}
+      - {recipe_id: 129, title: 白米饭}
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: 不爱吃油腻的}
+      - {type: rating, recipe_id: 128, score: [1, 3], optional: true}
+      - {type: note, recipe_id: 128, means: 太腻, optional: true}
+    expect_conflicts: [128]
+
+  # ---- rules ----
+  - id: ho_rule_dislike_fish_zh
+    message: 我不爱吃鱼
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 来两个朋友，出4个菜}
+    conversation:
+      - {recipe_id: 101, title: 红烧鸡块}
+      - {recipe_id: 123, title: 清蒸鲈鱼}
+      - {recipe_id: 111, title: 蒜蓉西兰花}
+      - {recipe_id: 113, title: 糖醋里脊}
+    only_memory: true
+    expect:
+      - {type: rule, food: [鱼, 鱼类], kind: dislike}
+  - id: ho_rule_dislike_glutinous_rice_zh
+    message: 糯米的很难消化，不爱吃
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 随便来个甜品}
+    conversation:
+      - {recipe_id: 124, title: 糯米团子}
+    only_memory: true
+    expect:
+      - {type: rule, food: [糯米, 糯米的], kind: dislike}
+      - {type: rating, recipe_id: 124, score: [1, 3], optional: true}
+      - {type: note, recipe_id: 124, means: 糯米难消化, optional: true}
+  - id: ho_rule_shellfish_allergy_zh
+    message: 我最近好像发现自己贝类过敏
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 来两个朋友，出4个菜}
+    conversation:
+      - {recipe_id: 101, title: 红烧鸡块}
+      - {recipe_id: 125, title: 蒜蓉粉丝蒸扇贝}
+      - {recipe_id: 102, title: 清炒油麦菜}
+      - {recipe_id: 112, title: 番茄炒蛋}
+    only_memory: true
+    expect:
+      - {type: rule, food: [贝类, 贝, 贝壳, 贝壳类], kind: allergy}
