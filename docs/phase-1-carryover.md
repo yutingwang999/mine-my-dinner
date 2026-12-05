@@ -47,8 +47,8 @@ Counts per section (2026-12-05; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 23 | 3 | 1 | 5 |
 | Deferred from the T1.6 memory fixes | 13 | 0 | 0 | 3 |
-| Deferred from the T1.6 memory_v3 plan | 2 | 3 | 2 | 0 |
-| **Total** | **234** | **42** | **10** | **127** |
+| Deferred from the T1.6 memory_v3 plan | 3 | 3 | 2 | 0 |
+| **Total** | **235** | **42** | **10** | **127** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1309,3 +1309,4 @@ Minor findings deferred during the task reviews of the memory_v3 plan (design `d
 - `Note` **A page edit keeps a note's complaint marker (Task 2 review) (→ T1.6 part two, when notes reach planning).** `update_note` (`memory/store.py`) changes the text and leaves `complaint` as it was; the design does not say what a hand edit does to the marker.
 - `Open` **Undo of a `replaces` can make a duplicate (Task 2 review) (→ only if it starts to matter).** If the old text was added again on the recipe page in the meantime, undoing the replace restores it beside the hand-added copy. Rare; the user can delete one.
 - `Open` **Note test helpers repeated (Task 2 review) (→ the next change to these test files).** `_value` / `_note_value` exist in `tests/test_memory_store.py`, `tests/test_memory_apply.py` and `tests/test_memory_api.py`.
+- `Open` **Two near-identical note-undo tests in `ChatPage.test.tsx` (Task 3 review) (→ the next change to that file).** The `replaces` undo count-refresh test copies the plain note-undo test above it; a shared helper would remove the repeat.

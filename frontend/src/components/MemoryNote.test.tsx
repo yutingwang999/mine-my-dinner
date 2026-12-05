@@ -53,6 +53,18 @@ describe("MemoryNote copy", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
+  it("renders a replaced note as updated, with undo, and a same note as known, without undo", () => {
+    show({ kind: "note", action: "replaces", title: "红烧肉", text: "少放糖", replaced_text: "多放糖" });
+    expect(screen.getByText("Note updated: 红烧肉 — 少放糖")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("renders a same note with the known copy and no undo", () => {
+    show({ kind: "note", action: "same", state: "known", title: "红烧肉", text: "少放糖" });
+    expect(screen.getByText("Already noted: 红烧肉 — 少放糖")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
   it("renders the three preference actions", () => {
     show(
       { kind: "preference", action: "add", text: "少油" },

@@ -107,6 +107,7 @@ function MemoryLineView({ line, busy, onUndo, onChoose, onConfirm }: LineProps) 
         if (line.state === "dismissed") return t("dismissed");
         if (line.state === "not_found") return t("notFound", { dish: line.dish ?? "" });
         if (line.state === "known") return t("noteKnown", { title: line.title ?? "", text: line.text ?? "" });
+        if (line.action === "replaces") return t("noteUpdated", { title: line.title ?? "", text: line.text ?? "" }) + said;
         return t("note", { title: line.title ?? "", text: line.text ?? "" }) + said;
       case "preference": {
         const text = line.text ?? "";
