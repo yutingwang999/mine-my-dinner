@@ -418,3 +418,18 @@ def test_save_plan_in_the_turn_that_made_the_plan_is_refused(env, veg):
     assert out.get("saved_plan_id") is None
     # The card still reaches the final reply.
     assert list(out["reply_plans"]) == [final(out).id]
+
+
+def test_used_main_prompts_are_frozen():
+    import hashlib
+
+    from minemydinner.agent.request import PROMPT_DIR
+
+    # Each was used by records, so a change is a new version, never an edit: main_v1 by
+    # chat agent evaluation round 0 (the runs/20261205T14*-both folders).
+    frozen = {
+        "main_v1": "e44580cb90adb1bed6ca33742369e898867508de6154803fc2bfe7df158fa312",
+    }
+    for version, digest in frozen.items():
+        text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
+        assert hashlib.sha256(text).hexdigest() == digest, version
