@@ -21,6 +21,7 @@ from minemydinner.memory.store import (
     delete_taste_preference,
     get_note,
     reactivate_taste_preference,
+    replace_note,
     restate_taste_preference,
 )
 from minemydinner.models import DietaryRule, Ingredient, MemoryWrite, Rating, Recipe
@@ -81,9 +82,15 @@ def _undo_rating(session: Session, line: dict[str, Any]) -> None:
 
 
 def _undo_note(store: BaseStore, line: dict[str, Any]) -> None:
+    """An added note goes; a replaced one gets its old text back, and its old marker or (it
+    had none) no marker. A line saved before notes had an action is an add."""
     note = get_note(store, line["recipe_id"], line["note_key"])
     if note is None or note.text != line["text"]:
         raise _changed()
+    if line.get("action") == "replaces":
+        complaint = line["replaced_complaint"] if line["replaced_marked"] else None
+        replace_note(store, line["recipe_id"], line["note_key"], line["replaced_text"], complaint)
+        return
     delete_note(store, line["recipe_id"], line["note_key"])
 
 
@@ -157,8 +164,9 @@ def choose_line(
     session: Session, store: BaseStore, write_id: int, index: int, recipe_id: int | None
 ) -> MemoryWrite:
     """Apply a waiting rating or note to the chosen candidate, as the extraction would have
-    applied it; None dismisses the line. 409 `not_choosable` for a line that is not waiting,
-    422 `not_a_candidate`, 404 `not_found` for a recipe deleted since."""
+    applied it (a note as an add, with its complaint marker; a line saved before notes had
+    a marker stores none); None dismisses the line. 409 `not_choosable` for a line that is
+    not waiting, 422 `not_a_candidate`, 404 `not_found` for a recipe deleted since."""
     try:
         write, line = _line(session, write_id, index)
         if line["state"] != "choose":
@@ -174,7 +182,7 @@ def choose_line(
         if line["kind"] == "rating":
             decision = apply_rating(session, dish, line["score"])
         else:
-            decision = apply_note(store, dish, line["text"], write.id)
+            decision = apply_note(store, dish, line["text"], write.id, line.get("complaint"))
         return _save(session, write, index, decision)
     except Exception:
         session.rollback()

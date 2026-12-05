@@ -26,6 +26,8 @@ dependencies = [
     "langchain-deepseek==1.1.1",
     "langgraph-checkpoint-postgres==3.2.1",
     "psycopg-pool==3.3.3",
+    # zoneinfo reads its zones from tzdata where the system has none (Windows).
+    "tzdata==2026.6",
 ]
 
 [project.optional-dependencies]

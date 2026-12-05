@@ -15,12 +15,13 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.edits import EditError, newest_reply_id
 from minemydinner.llm.client import LLMClient, StructuredResult
-from minemydinner.memory.store import TastePreference, list_taste_preferences
+from minemydinner.memory.store import TastePreference, list_taste_preferences, newest_notes
 from minemydinner.models import DietaryRule, Diner, MealPlan, MealPlanItem, Recipe
 from minemydinner.planning.fingerprint import schema_version
+from minemydinner.settings import Settings, app_today, local_date
 
 # A version any record has used is never edited; a change makes the next version.
-MEMORY_PROMPT_VERSION = "memory_v2"
+MEMORY_PROMPT_VERSION = "memory_v3"
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 
 # The recent dishes are those of the last RECENT_PLANS saved plans within RECENT_DAYS days.
@@ -30,6 +31,10 @@ RECENT_DAYS = 14
 # understand it ("太咸了" answering "这次的红烧肉觉得怎么样？"); each is cut to EARLIER_MAX_CHARS.
 CONTEXT_TURNS = 3
 EARLIER_MAX_CHARS = 200
+# Under each listed dish the model sees at most its NOTES_PER_DISH newest notes, so it can say
+# whether a new note repeats or replaces one.
+NOTES_PER_DISH = 5
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 # The allergens' Chinese names, as the UI shows them (frontend message files).
 ALLERGEN_NAMES_ZH = {
@@ -86,6 +91,22 @@ class NoteItem(BaseModel):
         min_length=1,
         max_length=200,
         description="Short advice for next time, in the user's language (\"咸了，减盐\").",
+    )
+    complaint: bool = Field(
+        description=(
+            "true when the note says something was wrong with the dish (too salty, too oily, "
+            "overcooked, did not like it); false for neutral or positive advice."
+        )
+    )
+    action: Literal["add", "same", "replaces"] = Field(
+        description=(
+            "add for a new note; same when it repeats one of the dish's listed notes; replaces "
+            "when it contradicts or updates one of them."
+        )
+    )
+    target: str | None = Field(
+        default=None,
+        description="The label of the dish's listed note (\"n2\") for same or replaces.",
     )
 
 
@@ -162,14 +183,28 @@ class EarlierMessage(BaseModel):
     text: str
 
 
+class LabelledNote(BaseModel):
+    """One existing note of a listed dish, as the model sees it: `label` is given for this
+    call only; `key` is the note's Store key, never shown to the model."""
+
+    label: str
+    key: str
+    text: str
+
+
 class MemoryContext(BaseModel):
     locale: str
+    # Today's date in the app's time zone.
+    today: date
     preferences: list[TastePreference]
     rules: list[RuleView]
     recent: list[RecentDish]
     conversation_dishes: list[RecentDish]
     # Oldest first; for understanding the message only, never extracted from.
     earlier: list[EarlierMessage] = Field(default_factory=list)
+    # The newest notes of each listed dish (recent and card), newest first, by recipe id; the
+    # labels are unique across the whole call.
+    dish_notes: dict[int, list[LabelledNote]] = Field(default_factory=dict)
 
 
 def allergen_name(allergen: str, locale: str) -> str:
@@ -204,9 +239,10 @@ def self_rules(session: Session) -> list[DietaryRule]:
     return list(session.scalars(query))
 
 
-def recent_dishes(session: Session) -> list[RecentDish]:
+def recent_dishes(session: Session, settings: Settings) -> list[RecentDish]:
     """The dishes of the last RECENT_PLANS saved plans within RECENT_DAYS days, newest plan
-    first; a dish in several plans is listed once, at its newest plan."""
+    first; a dish in several plans is listed once, at its newest plan. A dish's `saved_on` is
+    its plan's save time's date in the app's time zone."""
     since = datetime.now(UTC) - timedelta(days=RECENT_DAYS)
     plans = list(
         session.scalars(
@@ -219,7 +255,7 @@ def recent_dishes(session: Session) -> list[RecentDish]:
     if not plans:
         return []
     order = {plan.id: index for index, plan in enumerate(plans)}
-    saved_on = {plan.id: plan.confirmed_at.date() for plan in plans}
+    saved_on = {plan.id: local_date(plan.confirmed_at, settings) for plan in plans}
     rows = session.execute(
         select(MealPlanItem.plan_id, Recipe.id, Recipe.title)
         .join(Recipe, Recipe.id == MealPlanItem.recipe_id)
@@ -276,16 +312,38 @@ def earlier_messages(values: dict) -> list[EarlierMessage]:
     return earlier[-2 * CONTEXT_TURNS :]
 
 
+def labelled_dish_notes(
+    store: BaseStore, dishes: list[RecentDish]
+) -> dict[int, list[LabelledNote]]:
+    """The NOTES_PER_DISH newest notes of each dish, newest first, labelled n1, n2, ... in
+    the order the context block lists them; a dish listed twice keeps its first labels."""
+    notes: dict[int, list[LabelledNote]] = {}
+    number = 0
+    for dish in dishes:
+        if dish.recipe_id in notes:
+            continue
+        labelled = []
+        for note in newest_notes(store, dish.recipe_id, NOTES_PER_DISH):
+            number += 1
+            labelled.append(LabelledNote(label=f"n{number}", key=note.key, text=note.text))
+        notes[dish.recipe_id] = labelled
+    return notes
+
+
 def load_memory_context(
-    session: Session, store: BaseStore, values: dict, locale: str
+    session: Session, store: BaseStore, values: dict, locale: str, settings: Settings
 ) -> MemoryContext:
+    recent = recent_dishes(session, settings)
+    card = conversation_dishes(values)
     return MemoryContext(
         locale=locale,
+        today=app_today(settings),
         preferences=list_taste_preferences(store),
         rules=[rule_view(rule, locale) for rule in self_rules(session)],
-        recent=recent_dishes(session),
-        conversation_dishes=conversation_dishes(values),
+        recent=recent,
+        conversation_dishes=card,
         earlier=earlier_messages(values),
+        dish_notes=labelled_dish_notes(store, recent + card),
     )
 
 
@@ -293,26 +351,34 @@ def _lines(items: list[str]) -> str:
     return "\n".join(items) if items else "(none)"
 
 
+def _dish_lines(context: MemoryContext, dish: RecentDish) -> str:
+    """A listed dish, then its notes indented under it (labels only, never Store keys)."""
+    line = f"- {dish.recipe_id}: {dish.title}"
+    if dish.saved_on:
+        line += f" (saved {dish.saved_on.isoformat()})"
+    notes = context.dish_notes.get(dish.recipe_id, [])
+    return "\n".join([line, *(f"  - {note.label}: {note.text}" for note in notes)])
+
+
 def context_block(context: MemoryContext) -> str:
+    today = context.today
     preferences = [f"- {item.key}: {item.text}" for item in context.preferences]
     rules = [f"- {RULE_WORDS.get(rule.rule_type, rule.rule_type)}: {rule.shown}"
              for rule in context.rules]
-    recent = [
-        f"- {dish.recipe_id}: {dish.title}"
-        + (f" (saved {dish.saved_on.isoformat()})" if dish.saved_on else "")
-        for dish in context.recent
-    ]
-    current = [f"- {dish.recipe_id}: {dish.title}" for dish in context.conversation_dishes]
+    recent = [_dish_lines(context, dish) for dish in context.recent]
+    current = [_dish_lines(context, dish) for dish in context.conversation_dishes]
     earlier = [f"- {message.role}: {message.text}" for message in context.earlier]
     return "\n\n".join(
         [
+            f"Today: {today.isoformat()} ({WEEKDAYS[today.weekday()]})",
             f"Locale: {context.locale}",
             "The user's active preferences (key: text):\n" + _lines(preferences),
             "The user's rules:\n" + _lines(rules),
-            "Dishes of the user's recent saved plans, newest first (recipe_id: title):\n"
-            + _lines(recent),
+            "Dishes of the user's recent saved plans, newest first (recipe_id: title), each "
+            "with its existing notes, newest first (label: text):\n" + _lines(recent),
             "Dishes of the plan in this conversation, in the order shown on the card "
-            "(dish 1, dish 2, ...) (recipe_id: title):\n" + _lines(current),
+            "(dish 1, dish 2, ...) (recipe_id: title), each with its existing notes, newest "
+            "first (label: text):\n" + _lines(current),
             "Earlier in this conversation (for understanding only; do not extract from these):\n"
             + _lines(earlier),
         ]

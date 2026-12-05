@@ -26,6 +26,7 @@ from minemydinner.memory.conflict import plan_conflicts
 from minemydinner.memory.extraction import extract_memory, load_memory_context
 from minemydinner.memory.matching import make_matcher
 from minemydinner.models import Diner
+from minemydinner.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -200,7 +201,9 @@ def memory_job(
                 # scope: restored text (a nickname in a dish name or a preference) must not
                 # reach a provider.
                 with labels_scope(labels):
-                    context = load_memory_context(session, store, values, locale)
+                    context = load_memory_context(
+                        session, store, values, locale, get_settings()
+                    )
                     result = extract_memory(client, MEMORY_TASK, text, context)
                     turn = apply_extraction(
                         session, store, thread_id, user_index, text, locale, result, context,

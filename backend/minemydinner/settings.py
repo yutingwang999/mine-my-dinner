@@ -1,8 +1,10 @@
+from datetime import UTC, date, datetime, tzinfo
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +33,20 @@ class Settings(BaseSettings):
     allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
     # Saved screenshots. The data folder is git-ignored.
     image_dir: Path = REPO_ROOT / "backend" / "data" / "images"
+    # The app's time zone, an IANA name such as "Asia/Shanghai": today's date and a saved
+    # plan's date are read in it. Unset uses the local zone of the machine the backend runs on.
+    app_time_zone: str | None = None
+
+    @field_validator("app_time_zone")
+    @classmethod
+    def _known_zone(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        try:
+            ZoneInfo(value.strip())
+        except (ZoneInfoNotFoundError, ValueError) as error:
+            raise ValueError(f"Unknown time zone: {value}") from error
+        return value.strip()
 
     def model_overrides(self) -> dict[str, str | None]:
         return {
@@ -39,6 +55,22 @@ class Settings(BaseSettings):
             "deepseek": self.deepseek_model,
             "gemini_embedding": self.gemini_embedding_model,
         }
+
+
+def app_zone(settings: Settings) -> tzinfo | None:
+    """The app's time zone; None for the machine's local zone."""
+    return ZoneInfo(settings.app_time_zone) if settings.app_time_zone else None
+
+
+def local_date(moment: datetime, settings: Settings) -> date:
+    """The date of an aware time in the app's time zone."""
+    zone = app_zone(settings)
+    # astimezone() with no zone converts to the machine's local zone, daylight saving included.
+    return (moment.astimezone(zone) if zone is not None else moment.astimezone()).date()
+
+
+def app_today(settings: Settings) -> date:
+    return local_date(datetime.now(UTC), settings)
 
 
 @lru_cache

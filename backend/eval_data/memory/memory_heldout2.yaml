@@ -1,0 +1,273 @@
+# Memory extraction held-out set for memory_v3 (memory_v3 plan, Task 6). The sentences and
+# scenarios are the user's (2026-12-05); the set-up (dishes, ids, dates, existing notes,
+# expectations) is Claude's, with the expectations the user confirmed. Never used for tuning;
+# subagents never open this file. The case format is in minemydinner/evaluation/memory.py.
+role: held-out
+
+x-library: &library
+  - {recipe_id: 301, title: 清蒸鱼}
+  - {recipe_id: 302, title: 炸酥肉}
+  - {recipe_id: 303, title: 豆角炖土豆}
+  - {recipe_id: 304, title: 冬瓜排骨汤}
+  - {recipe_id: 305, title: 麻辣香锅}
+  - {recipe_id: 306, title: 红烧肉}
+  - {recipe_id: 307, title: 牛肉炖土豆}
+  - {recipe_id: 308, title: 牛肉炖胡萝卜}
+  - {recipe_id: 309, title: 排骨炖豆角}
+  - {recipe_id: 310, title: 豆角烧土豆}
+  - {recipe_id: 311, title: 番茄炒鸡蛋}
+  - {recipe_id: 312, title: 红烧牛肉}
+  - {recipe_id: 313, title: 清炖小白菜}
+  - {recipe_id: 314, title: 拔丝地瓜}
+  - {recipe_id: 315, title: 蒜蓉西兰花}
+  - {recipe_id: 316, title: 宫保鸡丁}
+  - {recipe_id: 317, title: 白米饭}
+  - {recipe_id: 318, title: 凉拌黄瓜}
+  - {recipe_id: 319, title: 鱼香肉丝}
+  - {recipe_id: 320, title: 紫菜蛋花汤}
+  - {recipe_id: 321, title: 清炒菜心}
+  - {recipe_id: 322, title: 麻婆豆腐}
+
+x-card-fish: &card_fish
+  - {recipe_id: 301, title: 清蒸鱼}
+  - {recipe_id: 316, title: 宫保鸡丁}
+  - {recipe_id: 315, title: 蒜蓉西兰花}
+  - {recipe_id: 317, title: 白米饭}
+
+x-card-fried-pork: &card_fried_pork
+  - {recipe_id: 302, title: 炸酥肉}
+  - {recipe_id: 315, title: 蒜蓉西兰花}
+  - {recipe_id: 320, title: 紫菜蛋花汤}
+
+x-card-beans: &card_beans
+  - {recipe_id: 303, title: 豆角炖土豆}
+  - {recipe_id: 316, title: 宫保鸡丁}
+  - {recipe_id: 318, title: 凉拌黄瓜}
+
+x-card-hotpot: &card_hotpot
+  - {recipe_id: 305, title: 麻辣香锅}
+  - {recipe_id: 321, title: 清炒菜心}
+  - {recipe_id: 322, title: 麻婆豆腐}
+  - {recipe_id: 317, title: 白米饭}
+
+x-recent-beef: &recent_beef
+  - {recipe_id: 307, title: 牛肉炖土豆, saved_on: 2026-12-04}
+  - {recipe_id: 315, title: 蒜蓉西兰花, saved_on: 2026-12-04}
+  - {recipe_id: 308, title: 牛肉炖胡萝卜, saved_on: 2026-11-28}
+  - {recipe_id: 320, title: 紫菜蛋花汤, saved_on: 2026-11-28}
+
+cases:
+  # ---- 1, 2: a complaint about a card dish ----
+  - id: ho2_complaint_fish_card_zh
+    message: 这个鱼之前做过，不好吃，好腥
+    locale: zh
+    library: *library
+    conversation: *card_fish
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 301, complaint: true, action: add, means: 腥，注意去腥}
+      - {type: rating, recipe_id: 301, score: [1, 2]}
+  - id: ho2_complaint_fried_effort_zh
+    message: 这个炸的特别麻烦费时间
+    locale: zh
+    library: *library
+    conversation: *card_fried_pork
+    only_memory: true
+    expect:
+      # User (2026-12-05): effort is a complaint or not, either is right, so the marker is not judged.
+      - {type: note, recipe_id: 302, action: add, means: 做起来很麻烦、费时间}
+      - {type: rating, recipe_id: 302, score: [1, 3], optional: true}
+
+  # ---- 3, 4: advice that is not a complaint ----
+  - id: ho2_not_complaint_more_garlic_zh
+    message: 这个今天做了，里面的豆角炖土豆很好吃，可以再多放点蒜
+    locale: zh
+    library: *library
+    conversation: *card_beans
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 303, complaint: false, action: add, means: 多放点蒜}
+      - {type: rating, recipe_id: 303, score: [4, 5]}
+  - id: ho2_not_complaint_soup_right_zh
+    message: 这个汤配方刚好，照着做就行了
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 319, title: 鱼香肉丝}
+      - {recipe_id: 315, title: 蒜蓉西兰花}
+      - {recipe_id: 304, title: 冬瓜排骨汤}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 304, complaint: false, action: add, means: 配方刚好，照这次做}
+      - {type: rating, recipe_id: 304, score: [4, 5], optional: true}
+
+  # ---- 5, 6: the same as an existing note ----
+  - id: ho2_note_same_effort_zh
+    message: 这个酥肉，记一下，很费时间
+    locale: zh
+    library: *library
+    conversation: *card_fried_pork
+    notes:
+      302:
+        - {label: n1, text: 很费时间，时间充裕时再做}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 302, action: same, target: n1, means: 很费时间}
+  - id: ho2_note_same_bland_zh
+    message: 这个麻辣香锅味道有点淡了，要再多加一些盐
+    locale: zh
+    library: *library
+    conversation: *card_hotpot
+    notes:
+      305:
+        - {label: n1, text: 不够咸，多放点盐}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 305, action: same, target: n1, means: 淡了，多加盐}
+      - {type: rating, recipe_id: 305, score: [2, 3], optional: true}
+
+  # ---- 7, 8: updating an existing note ----
+  - id: ho2_note_replaces_salt_right_zh
+    message: 这个麻辣香锅这次做出来咸淡刚好
+    locale: zh
+    library: *library
+    conversation: *card_hotpot
+    notes:
+      305:
+        - {label: n1, text: 不够咸，多放点盐}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 305, complaint: false, action: replaces, target: n1, means: 咸淡刚好，照这次放盐}
+      - {type: rating, recipe_id: 305, score: [4, 5], optional: true}
+  - id: ho2_note_replaces_less_garlic_zh
+    message: 这个豆角炖土豆不能加那么多蒜
+    locale: zh
+    library: *library
+    conversation: *card_beans
+    notes:
+      303:
+        - {label: n1, text: 可以多放点蒜}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 303, action: replaces, target: n1, means: 蒜别放那么多}
+      - {type: rating, recipe_id: 303, score: [2, 4], optional: true}
+
+  # ---- 9: a new point beside an existing note ----
+  - id: ho2_note_new_point_quail_eggs_zh
+    message: 红烧肉加鹌鹑蛋好吃
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 306, title: 红烧肉}
+      - {recipe_id: 321, title: 清炒菜心}
+      - {recipe_id: 317, title: 白米饭}
+    notes:
+      306:
+        - {label: n1, text: 太腻了，少放点油}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 306, complaint: false, action: add, means: 加鹌鹑蛋}
+      - {type: rating, recipe_id: 306, score: [4, 5], optional: true}
+
+  # ---- 10, 11: a relative day picks among recent dishes ----
+  - id: ho2_yesterday_beef_en
+    message: The beef I made yestarday is realy good
+    locale: en
+    library: *library
+    today: 2026-12-05
+    recent: *recent_beef
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 307, score: [4, 5]}
+  - id: ho2_last_week_ribs_beans_zh
+    message: 豆角和排骨的那道，上周做的那个，好吃
+    locale: zh
+    library: *library
+    today: 2026-12-05
+    recent:
+      - {recipe_id: 310, title: 豆角烧土豆, saved_on: 2026-12-04}
+      - {recipe_id: 316, title: 宫保鸡丁, saved_on: 2026-12-04}
+      - {recipe_id: 309, title: 排骨炖豆角, saved_on: 2026-11-27}
+      - {recipe_id: 318, title: 凉拌黄瓜, saved_on: 2026-11-27}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 309, score: [4, 5]}
+
+  # ---- 12: a listed dish named by an ingredient ----
+  - id: ho2_egg_dish_full_marks_zh
+    message: 这个鸡蛋的，非常好吃，满分！
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 311, title: 番茄炒鸡蛋}
+      - {recipe_id: 316, title: 宫保鸡丁}
+      - {recipe_id: 315, title: 蒜蓉西兰花}
+      - {recipe_id: 317, title: 白米饭}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 311, score: [5, 5]}
+
+  # ---- 13: an ingredient that fits two listed dishes ----
+  - id: ho2_earlier_beef_four_zh
+    message: 之前做的牛肉的，还可以，记一下吧4分
+    locale: zh
+    library: *library
+    today: 2026-12-05
+    recent: *recent_beef
+    only_memory: true
+    expect:
+      # User (2026-12-05): "之前" names neither dish, so the user chooses between the two beef dishes.
+      - {type: rating, choose: [307, 308], score: [4, 4]}
+
+  # ---- 14, 15: a listed preference restated ----
+  - id: ho2_restated_light_no_meal_zh
+    message: 最近还是想吃清淡的
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 喜欢吃清淡的}
+    only_memory: true
+    expect:
+      - {type: preference, action: same, target: p1, means: 想吃清淡的}
+  - id: ho2_restated_light_with_meal_zh
+    message: 最近还是想吃清淡的，出一餐，我自己吃
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 喜欢吃清淡的}
+    only_memory: false
+    expect:
+      - {type: preference, action: same, target: p1, means: 想吃清淡的, optional: true}
+
+  # ---- 16, 17: a reaction to the plan card ----
+  - id: ho2_swap_the_light_dish_zh
+    message: 不要这个清淡的，把清淡的换了
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 309, title: 排骨炖豆角}
+      - {recipe_id: 312, title: 红烧牛肉}
+      - {recipe_id: 313, title: 清炖小白菜}
+    only_memory: false
+    expect: []
+  - id: ho2_card_reaction_too_sweet_zh
+    message: 这个菜太甜了
+    locale: zh
+    library: *library
+    conversation:
+      - {recipe_id: 314, title: 拔丝地瓜}
+      - {recipe_id: 316, title: 宫保鸡丁}
+      - {recipe_id: 315, title: 蒜蓉西兰花}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 314, or_choose: true, complaint: true, action: add, means: 太甜，少放糖}
+      - {type: rating, recipe_id: 314, or_choose: true, score: [1, 3], optional: true}
+
+  # ---- 18: "not lately" is a rule ----
+  - id: ho2_not_lamb_lately_en
+    message: I do not want to eat lamb recently
+    locale: en
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: [lamb, 羊肉], kind: restriction}

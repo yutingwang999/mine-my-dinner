@@ -1102,6 +1102,30 @@ describe("ChatPage note counts", () => {
     expect(idsOf(counts[1])).toBe("36");
   });
 
+  it("an undo of a replaced note asks for the touched dish's count like any note undo", async () => {
+    window.localStorage.setItem(THREAD_KEY, "t9");
+    const replaced = (state: string) => ({
+      type: "memory",
+      write_id: 5,
+      user_index: 0,
+      lines: [{ ...noteLine(state), action: "replaces", replaced_text: "多放糖" }],
+    });
+    setup({
+      "GET /api/chat/threads/t9": () => ({
+        items: [{ type: "user", text: "dinner" }, replaced("applied"), card("a1", dish(36, "红烧肉"))],
+        pending: null,
+      }),
+      [`GET ${COUNTS}`]: () => ({ "36": 1 }),
+      "POST /api/memory/writes/5/lines/0/undo": () => replaced("undone"),
+    });
+    await screen.findByText("Note updated: 红烧肉 — 少放糖");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByText("Undone");
+    const counts = callsTo(calls, "GET", COUNTS);
+    expect(counts).toHaveLength(2);
+    expect(idsOf(counts[1])).toBe("36");
+  });
+
   it("a streamed memory item and a streamed card each ask only for what is new", async () => {
     let n = 0;
     setup({

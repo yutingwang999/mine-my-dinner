@@ -378,6 +378,8 @@ export type MemoryLine = {
   dish?: string;
   action?: "add" | "same" | "replaces";
   replaced_text?: string | null;
+  /** A note line: whether the note is a complaint about the dish; null when the model did not say. */
+  complaint?: boolean | null;
   rule_type?: string;
   shown?: string;
   upgraded_from?: string | null;

@@ -564,6 +564,7 @@
       "rating": "Noted: {title}, {score} out of 5",
       "note": "Note saved for {title}: {text}",
       "noteKnown": "Already noted: {title} — {text}",
+      "noteUpdated": "Note updated: {title} — {text}",
       "chooseGroup": "Plan of {date}",
       "said": " (you said “{said}”)",
       "preferenceAdd": "Preference saved: {text}",
