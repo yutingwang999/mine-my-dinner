@@ -18,9 +18,14 @@ from minemydinner.agent.saving_flow import save_newest
 from minemydinner.planning.tools import tools_version
 
 
-def _tool_message(runtime: ToolRuntime, payload: dict[str, Any]) -> ToolMessage:
+SAVE_PLAN = "save_plan"
+
+
+def _tool_message(
+    runtime: ToolRuntime, payload: dict[str, Any], name: str | None = None
+) -> ToolMessage:
     return ToolMessage(
-        json.dumps(payload, ensure_ascii=False), tool_call_id=runtime.tool_call_id
+        json.dumps(payload, ensure_ascii=False), tool_call_id=runtime.tool_call_id, name=name
     )
 
 
@@ -114,7 +119,7 @@ def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[Main
 
 
 @tool(
-    "save_plan",
+    SAVE_PLAN,
     description=(
         "Save the newest plan card as the meal's plan, as the card's save button does. "
         'Returns {"status": ...}: saved; already (saved and unchanged); blocked (a dish has '
@@ -140,7 +145,8 @@ def save_plan_tool(runtime: ToolRuntime[MainDeps]) -> Command:
     return Command(
         update={
             **outcome.update,
-            "messages": [_tool_message(runtime, {"status": outcome.status})],
+            # Named, so the stream reports the save (`saved`, `card_updated`) from it.
+            "messages": [_tool_message(runtime, {"status": outcome.status}, SAVE_PLAN)],
         }
     )
 

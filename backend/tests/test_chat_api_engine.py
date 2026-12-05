@@ -4,13 +4,13 @@ the API streams, resumes, reloads and edits an agent thread through the main age
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import delete
 
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.records import PlanningRecorder
-from minemydinner.agent.request import set_request_style
+from minemydinner.agent.request import MAIN_PROMPT_VERSION, set_request_style
 from minemydinner.api.chat import ChatRuntime, get_chat_runtime, thread_engine
 from minemydinner.api.deps import get_store
 from minemydinner.main import app
@@ -20,6 +20,7 @@ from minemydinner.settings import get_settings
 from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client, tool_call
 from tests.planningfakes import L, make_recipe, rollback_session_factory, rule, self_diner
 from tests.recipefakes import seeded  # noqa: F401
+from tests.recorded import runs_in_test
 from tests.test_chat_api import names, new_thread, of, post_message, post_resume, sse
 from tests.test_main_engine import call, calls, make_plan_call, meat, serialized, veg  # noqa: F401
 
@@ -314,3 +315,80 @@ def test_save_and_list_write_on_agent_thread(client, model, runtime, agent_threa
     model.replies = [AIMessage("Enjoy.")]
     events = sse(post_message(client, agent_thread, "thanks", "en"))
     assert of(events, "message") == [{"role": "assistant", "text": "Enjoy."}]
+
+
+def _ask_diner_card(client, session, model, tid: str, veg) -> dict:  # noqa: F811
+    request = {"headcount": 2, "others_mentioned": True, "dishes": 1}
+    model.replies = [make_plan_call({"brief": "Dinner with Alex.", "request": request})]
+    events = sse(post_message(client, tid, "me and Alex", "en"))
+    (asked,) = of(events, "interrupt")
+    assert asked["kind"] == "diners"
+    return asked
+
+
+@pytest.mark.parametrize("question", ["diners", "confirm_conflicts"])
+def test_new_message_while_agent_question_pending(
+    question, client, session, model, agent_thread, veg  # noqa: F811
+):
+    """The user types instead of answering: the open tool call gets an answer in the model
+    request (OpenAI-compatible APIs refuse a call without one), and the turn completes."""
+    if question == "diners":
+        _ask_diner_card(client, session, model, agent_thread, veg)
+    else:
+        _ask_to_add_crab(client, session, model, agent_thread, veg)
+    model.sent.clear()
+    model.replies = [AIMessage("OK.")]
+    events = sse(post_message(client, agent_thread, "never mind, thanks", "en"))
+    assert "error" not in names(events)
+    assert of(events, "message") == [{"role": "assistant", "text": "OK."}]
+    (sent,) = model.sent
+    called = {c["id"] for m in sent if isinstance(m, AIMessage) for c in m.tool_calls}
+    answered = {m.tool_call_id for m in sent if isinstance(m, ToolMessage)}
+    assert called and called <= answered
+    shown = thread(client, agent_thread)
+    assert shown["pending"] is None
+    # The interrupted turn's record is closed as failed; the new one passed.
+    session.expire_all()
+    turns = [r for r in runs_in_test(session) if r.prompt_version == MAIN_PROMPT_VERSION]
+    assert [r.final_passed for r in turns][-2:] == [False, True]
+    # The next turn runs too.
+    model.replies = [AIMessage("Enjoy.")]
+    events = sse(post_message(client, agent_thread, "thanks", "en"))
+    assert of(events, "message") == [{"role": "assistant", "text": "Enjoy."}]
+
+
+def test_typed_save_on_agent_thread_emits_saved(client, model, agent_thread, veg):  # noqa: F811
+    events = plan_turn(client, model, agent_thread, [veg])
+    (plan,) = of(events, "plan")
+    model.replies = [calls(call("save_plan")), AIMessage("Saved.")]
+    events = sse(post_message(client, agent_thread, "save it", "en"))
+    shown = thread(client, agent_thread)
+    plan_id = shown["saved_plan_id"]
+    assert plan_id is not None
+    # The workflow's typed-save event, so the card shows as saved without a reload.
+    assert of(events, "saved") == [{"plan_id": plan_id}]
+    assert "card_updated" not in names(events)
+    assert names(events).index("saved") < names(events).index("message")
+    (reply,) = [i for i in shown["items"] if i["type"] == "assistant" and i["plan"]]
+    assert reply["id"] == plan["reply_id"]
+    # Other tools' updates carry the thread's saved plan too: no save is reported for them.
+    events = plan_turn(client, model, agent_thread, [veg])
+    assert "saved" not in names(events) and "card_updated" not in names(events)
+
+
+def test_typed_save_on_agent_thread_marks_new_conflict(
+    client, session, model, agent_thread, veg  # noqa: F811
+):
+    events = plan_turn(client, model, agent_thread, [veg])
+    (plan,) = of(events, "plan")
+    rule(session, self_diner(session).id, "dietary restriction", ingredient="小白菜")
+    model.replies = [calls(call("save_plan")), AIMessage("Not saved.")]
+    events = sse(post_message(client, agent_thread, "save it", "en"))
+    assert "saved" not in names(events)
+    (updated,) = of(events, "card_updated")
+    assert updated["reply_id"] == plan["reply_id"]
+    (conflict,) = updated["edit"]["conflicts"]
+    assert conflict["recipe_id"] == veg.id
+    shown = thread(client, agent_thread)
+    (reply,) = [i for i in shown["items"] if i["type"] == "assistant" and i["plan"]]
+    assert reply["plan"]["edit"]["conflicts"] == updated["edit"]["conflicts"]

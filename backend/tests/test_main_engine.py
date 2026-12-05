@@ -433,3 +433,54 @@ def test_used_main_prompts_are_frozen():
     for version, digest in frozen.items():
         text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
         assert hashlib.sha256(text).hexdigest() == digest, version
+
+
+def test_open_tool_calls_get_an_answer_in_the_request():
+    """A question left pending when the user sent a new message leaves its tool call (and any
+    sibling) without a result; the request answers each right after its message."""
+    asked = AIMessage(
+        "", tool_calls=[call("make_plan", PLAN_ARGS, "a"), call("search_recipes", {}, "b")]
+    )
+    done = AIMessage("", tool_calls=[call("search_recipes", {}, "c")])
+    result = ToolMessage("[]", tool_call_id="c", name="search_recipes")
+    messages = [
+        HumanMessage("dinner"),
+        asked,
+        HumanMessage("never mind"),
+        done,
+        result,
+    ]
+    repaired = turn.answer_open_tool_calls(messages)
+    assert repaired[:2] == messages[:2]
+    filled = repaired[2:4]
+    assert [(m.tool_call_id, m.name) for m in filled] == [
+        ("a", "make_plan"),
+        ("b", "search_recipes"),
+    ]
+    assert all(m.content == turn.NOT_RUN_NEW_MESSAGE for m in filled)
+    assert repaired[4:] == messages[2:]
+    # A history with every call answered is sent as it is.
+    assert turn.answer_open_tool_calls(messages[3:]) == messages[3:]
+
+
+def test_new_message_while_diner_card_pending(env, session, veg):
+    request = {"headcount": 2, "others_mentioned": True, "dishes": 1}
+    out = say(
+        env,
+        "me and Alex",
+        [make_plan_call({"brief": "Dinner with Alex.", "request": request})],
+    )
+    assert out["__interrupt__"]
+    asked = turn_run(env.session)
+    env.model.sent.clear()
+    out = say(env, "never mind, thanks", [AIMessage("OK.")])
+    assert final(out).content == "OK."
+    (sent,) = env.model.sent
+    called = {c["id"] for m in sent if isinstance(m, AIMessage) for c in m.tool_calls}
+    answered = {m.tool_call_id for m in sent if isinstance(m, ToolMessage)}
+    assert called and called == answered
+    # The stored history is not changed; the open turn's record is closed as failed.
+    assert not [m for m in out["messages"] if isinstance(m, ToolMessage)]
+    env.session.expire_all()
+    assert asked.final_passed is False
+    assert turn_run(env.session).final_passed is True

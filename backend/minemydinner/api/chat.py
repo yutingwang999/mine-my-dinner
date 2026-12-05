@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.store.base import BaseStore
 from langgraph.types import Command
@@ -28,6 +28,7 @@ from minemydinner.agent.edits import Conflict, EditError, newest_reply_id
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.main.engine import build_main_graph, main_context
 from minemydinner.agent.main.state import MainDeps
+from minemydinner.agent.main.tools_plan import SAVE_PLAN
 from minemydinner.agent.main.turn import AGENT_FINISH_NODE
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
@@ -369,17 +370,22 @@ def _events_for_update(namespace: tuple, node: str, update: Any) -> Iterator[str
             # The reply's id rides with its card: card actions name it (plan 3c spec 5.1).
             yield event("plan", {**client_card(reply_plans[message.id]), "reply_id": message.id})
     if node == "save_by_words":
-        # A typed save (plan 3b-3a spec 5.4). A card the save's check rewrote (a conflict
-        # marked, a dish that left the library) replaces the shown one in place, as after the
-        # save button; a saved plan tells the client to read the thread's saved state again.
-        # The rewritten card is the newest one, which the update also writes as the current
-        # plan (`recheck`); the other cards in `reply_plans` are unchanged.
-        rewritten = update.get("current_plan")
-        changed = [i for i, card in reply_plans.items() if card == rewritten]
-        if rewritten is not None and changed:
-            yield event("card_updated", {**client_card(rewritten), "reply_id": changed[-1]})
-        if update.get("saved_plan_id") is not None:
-            yield event("saved", {"plan_id": update["saved_plan_id"]})
+        yield from _typed_save_events(update)
+
+
+def _typed_save_events(update: dict) -> Iterator[str]:
+    """The events of a typed save (plan 3b-3a spec 5.4). A card the save's check rewrote (a
+    conflict marked, a dish that left the library) replaces the shown one in place, as after
+    the save button; a saved plan tells the client to read the thread's saved state again.
+    The rewritten card is the newest one, which the update also writes as the current plan
+    (`recheck`); the other cards in `reply_plans` are unchanged."""
+    reply_plans = update.get("reply_plans") or {}
+    rewritten = update.get("current_plan")
+    changed = [i for i, card in reply_plans.items() if card == rewritten]
+    if rewritten is not None and changed:
+        yield event("card_updated", {**client_card(rewritten), "reply_id": changed[-1]})
+    if update.get("saved_plan_id") is not None:
+        yield event("saved", {"plan_id": update["saved_plan_id"]})
 
 
 def agent_events_for_update(namespace: tuple, node: str, update: Any) -> Iterator[str]:
@@ -392,8 +398,22 @@ def agent_events_for_update(namespace: tuple, node: str, update: Any) -> Iterato
         return
     if node in AGENT_NODE_STEPS:
         yield event("progress", {"step": AGENT_NODE_STEPS[node]})
+    if node == "tools":
+        # A `save_plan` call's update carries the save, as the workflow's typed save does
+        # (other tools' updates may carry the thread's saved plan unchanged). The node's
+        # update is one dict, or a list of them when several calls ran.
+        for part in update if isinstance(update, list) else [update]:
+            if isinstance(part, dict) and _saves(part):
+                yield from _typed_save_events(part)
     if node == AGENT_FINISH_NODE:
         yield from _events_for_update(namespace, node, update)
+
+
+def _saves(update: dict) -> bool:
+    """Whether a tools-node update is a `save_plan` call's."""
+    return any(
+        isinstance(m, ToolMessage) and m.name == SAVE_PLAN for m in update.get("messages") or []
+    )
 
 
 def _fail_record(runtime: ChatRuntime, config: dict) -> None:

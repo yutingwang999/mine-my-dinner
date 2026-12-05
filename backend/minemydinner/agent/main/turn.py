@@ -60,6 +60,8 @@ TURN_SNAPSHOT_KEYS = tuple(
 _LIBRARY_LIMIT_PREFIX = "Model call limits exceeded"
 # The result of a tool call a limit stopped before it ran.
 _NOT_RUN_ENDED = "Not run: the turn ended."
+# The result sent for a tool call whose question the user left for a new message.
+NOT_RUN_NEW_MESSAGE = "Not run: the user sent a new message instead of answering."
 # The graph node of `FinishTurnMiddleware.after_agent`: its update carries the final reply and
 # the turn's card, and a card written from outside the turn (a hand edit) is written as it.
 AGENT_FINISH_NODE = "FinishTurnMiddleware.after_agent"
@@ -138,6 +140,11 @@ class TurnStartMiddleware(AgentMiddleware):
         with labels_scope(ctx):
             # The record keeps the form sent to models: nicknames replaced.
             text = self.deps.client.prepare_text(user.text) if user is not None else ""
+        open_run = state.get("turn_run_id")
+        if open_run is not None:
+            # A turn left at a question the user did not answer never reached its end: its
+            # record is closed as failed (a finished record is left as it is).
+            self.deps.recorder.fail(open_run, 0)
         settled = state.get("settled_diners") or {}
         run_id = self.deps.recorder.start(
             thread_id=get_config()["configurable"]["thread_id"],
@@ -209,9 +216,28 @@ class LabelsMiddleware(AgentMiddleware):
         return result
 
 
+def answer_open_tool_calls(messages: list) -> list:
+    """`messages` with a "not run" result right after each model message for every one of its
+    tool calls that has none. A new message sent while a question was pending starts a new
+    run, which drops the waiting call (and its siblings) unanswered; model APIs refuse a
+    history like that. Only the request is changed, never the stored history."""
+    answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    repaired: list = []
+    for message in messages:
+        repaired.append(message)
+        if isinstance(message, AIMessage):
+            repaired += [
+                ToolMessage(NOT_RUN_NEW_MESSAGE, tool_call_id=c["id"], name=c["name"])
+                for c in message.tool_calls
+                if c["id"] not in answered
+            ]
+    return repaired
+
+
 class ContextMiddleware(AgentMiddleware):
     """Sends the model the context block after the system prompt. The block is rebuilt for
-    every call and never stored; tool results of earlier turns are sent as a placeholder."""
+    every call and never stored; tool results of earlier turns are sent as a placeholder, and
+    a tool call left without a result gets one (`answer_open_tool_calls`)."""
 
     def __init__(self, deps: GraphDeps) -> None:
         super().__init__()
@@ -226,7 +252,7 @@ class ContextMiddleware(AgentMiddleware):
             m.model_copy(update={"content": OMITTED_TOOL_RESULT})
             if isinstance(m, ToolMessage) and m.id in earlier
             else m
-            for m in request.messages
+            for m in answer_open_tool_calls(request.messages)
         ]
         with self.deps.session_factory() as session:
             block = context_block(session, state, _locale(state), app_today(get_settings()))
