@@ -75,8 +75,15 @@ The thresholds agreed with the user after round 1 (2026-12-04), against the base
 | Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 (as reported) | `20261204T044302Z-memory_heldout` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.92 / 1.00 | 0.67 / 1.00 | 1.00 / 0.80 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 0.96 / 0 | 0.96 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
-| **1, rescored** | same run, `rescored_summary.json` | `memory_v2+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
+| 1, rescored | same run, `rescored_summary.json` | `memory_v2+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
+| **4** | `20261205T055655Z-memory_heldout` (3 runs, average) | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000122 | 4301 ms |
 
+
+## Comparison: held-out set 2 (`memory_heldout2.yaml`)
+
+| Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **4** | `20261205T055947Z-memory_heldout2` (3 runs, average) | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 0.90 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | none in the set | $0.000133 | 3891 ms |
 ## Rounds
 
 Bold rounds in the tables hold the results of record for the current code.
@@ -125,3 +132,13 @@ Bold rounds in the tables hold the results of record for the current code.
   - No step back: every case that passed all three runs in round 1 (the baseline) or round 2 passed all three runs here, except `alias_egg_by_name_en`, which never passed all three.
 - **Decision:** `memory_v3` met every threshold in its first round, so it ships; no `memory_v4`. Next: both held-out sets, once each (plan Task 6).
 - **Results of record** for the current code: round 3 for the development set; the held-out sets have not been run with `memory_v3` yet.
+
+### Round 4: `memory_v3` on both held-out sets (2026-12-05)
+
+- **Commit:** `ead9272` (branch `feat/phase-1-t1-6-memory-v3`; code as round 3, plus the new held-out set). Prompts `memory_v3` + `match_v1` + `conflict_v1`, same models; no call fell back or failed. Test database, three runs of each held-out set, once, with no tuning before or after. Cost $0.0171 for both sets ($0.0099 and $0.0072; the user agreed to about $0.02).
+- **What changed since round 3:** nothing in the code or prompts; `memory_heldout2.yaml` (18 cases, the user's sentences) is new.
+- **Held-out set (27 cases):** 27 passed all three runs (100%, above the 85% threshold; baseline 27/27, round 1 rescored). Every metric 1.00; no step back. The two round 1 misses that the rescoring accepted either way now take the better reading in every run.
+- **Held-out set 2 (18 cases):** 17 passed all three runs (94%, above 85%). False memory 0, false gates 0, rule precision and recall 1.00, `complaint_missed` 0 and `note_lost` 0.
+  - `ho2_note_new_point_quail_eggs_zh` (0/3, `missing_item:note`): the dish already had a note, and the message praised the dish with a new ingredient in it. In every run the model gave only a good rating on the right dish and no note, so the ingredient idea was not kept. Nothing was written wrongly and no existing note was touched; the reading is "a judgement of the dish" rather than "advice for next time" (`docs/phase-1-carryover.md`, "Praise that carries a cooking idea gives only a rating").
+- **Decision:** `memory_v3` meets every threshold on the development set (round 3) and both held-out sets; it ships.
+- **Results of record** for the current code: round 3 for the development set, round 4 for both held-out sets.
