@@ -435,6 +435,18 @@ def test_used_main_prompts_are_frozen():
         assert hashlib.sha256(text).hexdigest() == digest, version
 
 
+def test_main_prompt_names_every_tool():
+    from minemydinner.agent.main.tools import ALL_TOOLS
+    from minemydinner.agent.main.tools_button import APPLY_BUTTON
+    from minemydinner.agent.request import load_prompt
+
+    # Every tool the model may call is taught by the prompt; apply_button is run by code only.
+    assert MAIN_PROMPT_VERSION == "main_v2"
+    prompt = load_prompt("main")
+    missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and t.name not in prompt]
+    assert missing == []
+
+
 def test_open_tool_calls_get_an_answer_in_the_request():
     """A question left pending when the user sent a new message leaves its tool call (and any
     sibling) without a result; the request answers each right after its message."""
