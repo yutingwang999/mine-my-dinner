@@ -23,6 +23,8 @@ docker ps
 
 The app reads its settings from environment variables, loaded from `.env`. Copy `.env.example` to `.env` and fill in the values. Never commit `.env`.
 
+`CHAT_ENGINE` (`workflow` by default, or `agent`) picks the engine of new chat threads: the planning workflow, or the main agent (one tool-calling agent, `backend/minemydinner/agent/main/`). It is read when a thread is created, and a thread keeps the engine it was created with, so changing the setting never moves an existing thread. Only a thread created while `CHAT_ENGINE=agent` runs on the main agent; restart the backend after changing it. The main agent's model calls use the task `chat_agent` in `backend/config/models.yaml` (`chat_agent_eval` in the planning evaluation). Its per-turn limits are constants in `agent/main/engine.py`, not settings: `MAIN_MODEL_CALL_LIMIT` (8 model calls), `MAIN_TOOL_CALL_LIMIT` (12 tool calls) and `MAIN_INPUT_TOKEN_BUDGET` (32000 input tokens for one model call). A turn that a limit ends gets a fixed reply.
+
 ## Python interpreter
 
 Use the interpreter set by `python.defaultInterpreterPath` in `.vscode/settings.json`. Read it into a variable in each new terminal:
@@ -163,13 +165,16 @@ Options:
 
 - `--no-shortlist` runs the planner without the code-built shortlist, for comparison.
 - `--with-embeddings` computes embeddings for the fictional recipes after loading them, so meaning-based search is tested too (a few cheap embedding calls, counted separately).
+- `--engine {workflow,agent,both}` picks the chat engine the scenarios run on: `workflow` (the default), `agent` (the main agent, its model calls on the task `chat_agent_eval`) or `both` (each scenario on each engine, in one run folder, with the metrics and scenarios of each engine under `engines` in `summary.json`). A check-only scenario runs on each engine, so it runs twice with `both`.
+- `--agent-model <catalog name>` runs the main agent's `chat_agent_eval` task on that tool-calling catalog model, with no fallback. It only matters when the agent runs (`--engine agent` or `both`). The planner that the agent starts for a new meal keeps the task `planning_eval`, whose model `--planning-model` sets.
 - `--planning-model <catalog name>` runs the whole `planning_eval` task (route, parse, and planner) on that catalog model, with no fallback, so models can be compared. Only tool-calling catalog models in `backend/config/models.yaml` are valid; an unknown name exits with an error that lists them. Production defaults are not changed. The run id then ends with the model name, and `summary.json` records it in `conditions.planning_model` (the configured default when the flag is absent).
 
 The script refuses to start when the working tree has uncommitted changes (run folders excepted; new schema archive files written by a run do not count, commit them with the round), so every run belongs to one commit.
 
-Each run writes a folder `backend/eval_data/planning/runs/<run id>/`, where the run id is `<UTC time>-<scenario set>-<shortlist|no-shortlist>-<vectors|no-vectors>` (with `-<model>` added when `--planning-model` is given):
+Each run writes a folder `backend/eval_data/planning/runs/<run id>/`, where the run id is `<UTC time>-<scenario set>-<shortlist|no-shortlist>-<vectors|no-vectors>` (with `-agent` or `-both` added after the `<vectors|no-vectors>` part when `--engine` is not `workflow`, then `-<planning model>` when `--planning-model` is given and `-<agent model>` when `--agent-model` is given):
 
 - `summary.json` (committed): conditions (commit, data file hashes, the prompt version label, the version of each prompt and the SHA-256 of each prompt file in use, each prompt's length in characters as `load_prompt` reads it (`prompt_lengths`), the tool version, `schema_versions`, models and prices, settings; see `docs/prompt-versions.md`), metrics by area, and each scenario's metrics. It holds no model text. `conditions.schema_versions` has one fingerprint per model surface: `planner` and `pick` (the tools versions, also kept as `tools_version` and `pick_tools_version`), `route`, `parse` and `follow_up` (the structured-call schemas).
+- `transcripts.md` (git-ignored; written when a scenario ran turns): per scenario, each engine's turns as `User:` and `Assistant:` lines, the questions asked and the newest card's dishes after each turn, with the engines side by side in one table when the run used `both`. It holds the user's and the model's text, so it stays on the machine.
 - `results.jsonl` (git-ignored): each scenario's full planning record and model calls, including model output. The record's events include the route and parse model calls (`step` is `route`, `parse` or `planner`) as well as the planner's; a "plan again" turn reuses the previous parsed request and has a `parse_reused` event in their place; the metrics in `summary.json` count `llm_calls` rows and are not affected by these events. `planning_runs` lists every planning run on the scenario's thread in order (two for a `follow_up` scenario); `planning_run` is the last one. Keep a private copy outside Git if the run matters.
 
 A run folder holds no copy of the prompts or the tool and answer schemas. To see what a run used:
