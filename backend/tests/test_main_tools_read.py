@@ -33,6 +33,7 @@ def invoke(session):
             recorder=None,
             graph_deps=None,
             plan_flow=None,
+            diner_flow=None,
         )
         runtime = ToolRuntime(
             state=state or {},

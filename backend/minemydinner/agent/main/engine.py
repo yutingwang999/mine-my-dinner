@@ -6,7 +6,7 @@ from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitM
 from langgraph.graph.state import CompiledStateGraph
 
 from minemydinner.agent.budget import TokenBudgetMiddleware
-from minemydinner.agent.graph import GraphDeps, build_plan_flow
+from minemydinner.agent.graph import GraphDeps, build_diner_card_flow, build_plan_flow
 from minemydinner.agent.main.state import MainDeps, MainState
 from minemydinner.agent.main.tools import ALL_TOOLS
 from minemydinner.agent.main.turn import (
@@ -35,6 +35,7 @@ def main_context(deps: GraphDeps) -> MainDeps:
         recorder=deps.recorder,
         graph_deps=deps,
         plan_flow=build_plan_flow(deps),
+        diner_flow=build_diner_card_flow(deps),
     )
 
 

@@ -48,10 +48,16 @@ GUARANTEE_REPLY = {
     "en": "That change did not pass the checks, so the plan stays as it was.",
 }
 # Tools that raise interrupts: they run alone, so a resume never runs a sibling twice.
-SOLO_TOOLS = {"make_plan", "confirm_conflicts"}
+SOLO_TOOLS = {"make_plan", "confirm_conflicts", "change_diners"}
 # Tools that write the plan (`current_plan`, `plan_versions`, `turn_card`, which have no
 # reducer): one model message runs at most one of them.
-PLAN_WRITING_TOOLS = {"make_plan", "change_plan", "confirm_conflicts", "change_conditions"}
+PLAN_WRITING_TOOLS = {
+    "make_plan",
+    "change_plan",
+    "confirm_conflicts",
+    "change_conditions",
+    "change_diners",
+}
 OMITTED_TOOL_RESULT = "[earlier tool result omitted]"
 # The thread's keys a failed guarantee check puts back. The reply cards stay (the turn's card
 # is never attached), and so does the label table, which only grows: numbers already sent to

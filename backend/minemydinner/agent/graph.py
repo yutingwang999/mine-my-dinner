@@ -3201,3 +3201,20 @@ def build_plan_flow(deps: GraphDeps) -> CompiledStateGraph:
     builder.add_edge("planner", "validate_plan")
     builder.add_edge("present_plan", END)
     return builder.compile()
+
+
+def build_diner_card_flow(deps: GraphDeps) -> CompiledStateGraph:
+    """The workflow's diner card as its own graph, for a change of who eats on the current
+    plan. Input: the conversation's messages, `locale`, `request` (a ParsedRequest dump with
+    the people facts), `parsed_headcount`, `reading` ({"kind": "people"}, so the card takes
+    its follow-up shape) and the thread's `PERSISTENT_KEYS`. A confirmed card sets
+    `settled_diners`; a skipped one sets `diners_skipped` and keeps the set.
+
+    Compiled with no checkpointer, as `build_plan_flow`: inside a parent's tool its interrupt
+    pauses and resumes through the parent."""
+    nodes = workflow_nodes(deps)
+    builder = StateGraph(ChatState)
+    builder.add_node("select_diners", nodes.with_labels(nodes.select_diners))
+    builder.add_edge(START, "select_diners")
+    builder.add_edge("select_diners", END)
+    return builder.compile()
