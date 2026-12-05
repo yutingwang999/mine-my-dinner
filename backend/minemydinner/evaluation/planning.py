@@ -3,11 +3,14 @@
 Runs only against the test database, which must be empty. It seeds the dictionary, loads a
 fictional recipe library, runs each scenario on a fresh thread with the real planning models
 (task `planning_eval`, counted and capped), prints the results, and empties the app tables.
+`--engine` runs the scenarios on the workflow graph, the main agent (its own model calls on
+task `chat_agent_eval`), or both.
 """
 
 import argparse
 import hashlib
 import json
+import logging
 import math
 import subprocess
 import sys
@@ -16,7 +19,7 @@ import uuid
 from collections import Counter
 import re
 from collections.abc import Callable, Collection, Iterator, Sequence
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -40,6 +43,8 @@ from minemydinner.agent.graph import (
     build_graph,
 )
 from minemydinner.agent.diners import DinerAnswer, GuestAnswer, RuleChoice, settled_from_plan
+from minemydinner.agent.main.engine import build_main_graph, main_context
+from minemydinner.agent.main.turn import AGENT_FINISH_NODE
 from minemydinner.agent.labels import (
     Friend,
     find_friends,
@@ -52,6 +57,7 @@ from minemydinner.agent.plan_card import client_card, meal_constraints
 from minemydinner.agent.change_text import carried_overrides
 from minemydinner.agent.request import (
     ACTION_MESSAGES,
+    MAIN_PROMPT_VERSION,
     REQUEST_STYLES,
     ParsedRequest,
     set_request_style,
@@ -118,6 +124,11 @@ from minemydinner.seed import seed_all
 from minemydinner.settings import Settings, get_settings
 
 EVAL_TASK = "planning_eval"
+# The main agent's model task in the evaluation (the "agent" engine, `--engine`).
+AGENT_EVAL_TASK = "chat_agent_eval"
+ENGINES = ("workflow", "agent")
+
+logger = logging.getLogger(__name__)
 # The tables the cleanup keeps: the migration marker, the cost records, and the planning
 # records (all of which the evaluation reads), and the checkpointer's and memory store's tables.
 KEPT_TABLES = (
@@ -253,6 +264,16 @@ class RunOutcome:
     # The judged turn is a people turn: its run recorded a `diner_change` event (a change in
     # who eats on the plan). Its calls also count in the calls per people turn.
     people_turn: bool = False
+    # ---- the main agent (`--engine`) ----
+    # The chat engine the scenario ran on: "workflow" or "agent".
+    engine: str = "workflow"
+    # The scenario's model calls by kind: the main agent's (chat_agent_eval; 0 on the
+    # workflow engine) and the planning task's (planning_eval). model_calls is their sum.
+    main_calls: int = 0
+    planner_calls: int = 0
+    # Per user message sent: {user, assistant: [replies], titles: [the newest card's dishes
+    # after the turn], asked: [question kinds]}. Model text: kept out of summary.json.
+    transcript: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -386,6 +407,9 @@ class Scenario:
     expect_stated_total: int | None = None
     # The confirmed set after the judged turn counts this many people (its `headcount`).
     expect_headcount: int | None = None
+    # ---- the main agent: how the runner answers its `confirm_conflicts` question (true
+    # confirms the conflicts shown, false declines) ----
+    confirm_conflicts: bool = False
 
 
 def _ratio(part: float, whole: int) -> float:
@@ -1416,13 +1440,68 @@ def _drive(
     cards: list[dict[str, Any]],
     questions: list[Any] | None = None,
     follow_up: bool = False,
+    transcript: list[dict[str, Any]] | None = None,
 ) -> str:
     """Send one user message and answer what the graph asks, the way the chat API resumes:
     the diner card from `diners_answer` (on a follow-up turn, `follow_up_diners_answer` when
-    given; every card shown is added to `cards`; "skip" resumes with None) and other
+    given; every card shown is added to `cards`; "skip" resumes with None), the main agent's
+    conflict question from `confirm_conflicts` (the conflicts shown, else None), and other
     questions with the next of `answers` (consumed; every question asked, answered or not, is
-    added to `questions`). Returns "" when the turn ended, or a note when it stopped at a
-    question the scenario does not answer."""
+    added to `questions`). The turn is added to `transcript` (`_turn_entry`), also when it
+    raised. Returns "" when the turn ended, or a note when it stopped at a question the
+    scenario does not answer."""
+    start = len(graph.get_state(config).values.get("messages") or [])
+    asked: list[str] = []
+    try:
+        return _answer_turn(
+            graph, factory, config, scenario, text, answers, cards, questions, follow_up, asked
+        )
+    finally:
+        if transcript is not None:
+            try:
+                transcript.append(_turn_entry(graph.get_state(config).values, text, start, asked))
+            except Exception:
+                # The transcript is a report only: it never hides the turn's own error.
+                logger.debug("Could not read the turn for the transcript", exc_info=True)
+
+
+def _turn_entry(
+    values: dict[str, Any], text: str, start: int, asked: list[str]
+) -> dict[str, Any]:
+    """One turn for the transcript: the user's message, the replies shown after it (tool
+    traffic left out), the newest card's dish titles after the turn, and the question kinds
+    asked."""
+    replies = [
+        m.content
+        for m in (values.get("messages") or [])[start:]
+        if isinstance(m, AIMessage) and not m.tool_calls and isinstance(m.content, str)
+        and m.content
+    ]
+    try:
+        card = (values.get("reply_plans") or {})[newest_reply_id(values)]
+    except EditError:
+        card = {}
+    return {
+        "user": text,
+        "assistant": replies,
+        "titles": [r["title"] for r in card.get("recipes") or []],
+        "asked": list(asked),
+    }
+
+
+def _answer_turn(
+    graph,
+    factory: sessionmaker[Session],
+    config: dict[str, Any],
+    scenario: Scenario,
+    text: str,
+    answers: list[str],
+    cards: list[dict[str, Any]],
+    questions: list[Any] | None,
+    follow_up: bool,
+    asked: list[str],
+) -> str:
+    """_drive's turn: the message, then each question answered in turn."""
     graph.invoke({"messages": [HumanMessage(text)], "locale": scenario.locale}, config)
     for _ in range(MAX_ANSWERS_PER_TURN):
         pending = graph.get_state(config).interrupts
@@ -1430,7 +1509,11 @@ def _drive(
             return ""
         value = pending[0].value
         kind = value.get("kind") if isinstance(value, dict) else None
-        if kind == "diners":
+        asked.append(str(kind))
+        if kind == "confirm_conflicts":
+            # As the chat's conflict question resumes: the conflicts shown, or None to decline.
+            resume: Any = {"confirm": value["conflicts"]} if scenario.confirm_conflicts else None
+        elif kind == "diners":
             cards.append(value)
             with factory() as session:
                 answer = diner_answer(
@@ -1438,7 +1521,7 @@ def _drive(
                     _answer_for(scenario, follow_up),
                     lambda name: _one(session, Ingredient, name).id,
                 )
-            resume: Any = None if answer is None else answer.model_dump(mode="json")
+            resume = None if answer is None else answer.model_dump(mode="json")
         else:
             if kind == "question" and questions is not None:
                 questions.append(value)
@@ -1565,6 +1648,7 @@ def press_before(
     scenario: Scenario,
     answers: list[str],
     cards: list[dict[str, Any]],
+    transcript: list[dict[str, Any]] | None = None,
 ) -> None:
     """Press `button_before` on the newest card with its fixed message, as the chat does.
     Raises FollowUpSetupError when the card does not offer it or the button turn stops."""
@@ -1573,7 +1657,7 @@ def press_before(
     if action not in offered:
         raise FollowUpSetupError(f"button_before: the card did not offer {action}; offered {offered}")
     message = ACTION_MESSAGES[scenario.locale][action]
-    note = _drive(graph, factory, config, scenario, message, answers, cards)
+    note = _drive(graph, factory, config, scenario, message, answers, cards, transcript=transcript)
     if note:
         raise FollowUpSetupError(f"button_before {action}: {note}")
 
@@ -1609,6 +1693,30 @@ def _ended_with(
     return None
 
 
+class AgentRunner:
+    """The main agent graph, driven the way the evaluation drives the workflow graph and the
+    way the chat API runs an agent thread: every run gets the runtime context, a new message
+    names the engine (a new thread is the agent's), and a card written as the workflow's
+    `present_plan` (a fixed first plan, hand edits) is written as the agent's end of turn."""
+
+    def __init__(self, graph, context) -> None:
+        self.graph = graph
+        self.context = context
+
+    def invoke(self, value: Any, config: dict[str, Any]) -> Any:
+        if isinstance(value, dict):
+            value = {**value, "engine": "agent"}
+        return self.graph.invoke(value, config, context=self.context)
+
+    def get_state(self, config: dict[str, Any]):
+        return self.graph.get_state(config)
+
+    def update_state(self, config: dict[str, Any], values: Any, as_node: str | None = None):
+        if as_node == "present_plan":
+            as_node = AGENT_FINISH_NODE
+        return self.graph.update_state(config, values, as_node=as_node)
+
+
 def run_scenario(
     graph,
     factory: sessionmaker[Session],
@@ -1617,14 +1725,21 @@ def run_scenario(
     prices: dict[tuple[str, str], tuple[Decimal, Decimal]] | None = None,
     client: LLMClient | None = None,
     library_titles: Sequence[str] = (),
+    engine: str = "workflow",
 ) -> RunOutcome:
     """Run one scenario on a fresh thread and judge its last turn: the follow-up when the
     scenario has one, else the first message. With a follow-up, the first turn's plan may be
-    replaced (`first_plan`) and edited by hand (`edits_between_turns`) before it."""
+    replaced (`first_plan`) and edited by hand (`edits_between_turns`) before it.
+
+    On the "agent" engine `graph` is an `AgentRunner`. The judged run is the planner's (the
+    plan flow `make_plan` ran), never the agent's own turn record, and the model calls count
+    the main agent's with the planner's."""
     if scenario.shortlist_spread is not None:
         if client is None:
             raise ValueError(f"Scenario {scenario.name} is check-only and needs a client")
-        return _spread_outcome(factory, client, scenario)
+        return replace(_spread_outcome(factory, client, scenario), engine=engine)
+    agent = engine == "agent"
+    tasks = (EVAL_TASK, AGENT_EVAL_TASK) if agent else (EVAL_TASK,)
     started = time.perf_counter()
     with factory() as session:
         reset_scenario_state(session, scenario)
@@ -1637,6 +1752,7 @@ def run_scenario(
     # The questions of the judged turn.
     questions: list[Any] = []
     answers = list(scenario.answers)
+    transcript: list[dict[str, Any]] = []
     # Set once the judged follow-up (a follow-up message, or a button) is sent: the plan
     # before it, its version count, and the last planning run before it (its runs come after).
     follow_up_sent = False
@@ -1683,7 +1799,7 @@ def run_scenario(
             hidden = hide_dishes(factory, scenario.library_exclude)
         note = _drive(
             graph, factory, config, scenario, scenario.request, answers, cards,
-            questions if last_first else None,
+            questions if last_first else None, transcript=transcript,
         )
         asked = note == QUESTION_STOP
         if not note and scenario.follow_up:
@@ -1695,7 +1811,7 @@ def run_scenario(
             if scenario.button_before:
                 # Plan 3b-2: a message after a button. The button is pressed as the chat
                 # does, before the fixed plan and the edits; the follow-up is judged.
-                press_before(graph, factory, config, scenario, answers, cards)
+                press_before(graph, factory, config, scenario, answers, cards, transcript)
             if scenario.first_plan:
                 replace_first_plan(graph, factory, config, scenario.first_plan, scenario.locale)
             run_between_turns(factory, scenario.between_turns)
@@ -1710,6 +1826,7 @@ def run_scenario(
             note = _drive(
                 graph, factory, config, scenario, scenario.follow_up, answers, cards,
                 questions if last_follow_up else None, follow_up=True,
+                transcript=transcript,
             )
             follow_up_card = len(cards) > cards_before
             if follow_up_card:
@@ -1744,7 +1861,7 @@ def run_scenario(
                 message = ACTION_MESSAGES[scenario.locale][scenario.button_after]
                 note = _drive(
                     graph, factory, config, scenario, message, answers, cards, questions,
-                    follow_up=bool(scenario.follow_up),
+                    follow_up=bool(scenario.follow_up), transcript=transcript,
                 )
                 asked = note == QUESTION_STOP
                 if note:
@@ -1767,30 +1884,37 @@ def run_scenario(
     # leaves the first turn's record as it was.
     if note and (state.get("run_id") or 0) > run_mark:
         recorder.fail(state["run_id"], state.get("retries") or 0)
+    if agent and note and (state.get("turn_run_id") or 0) > run_mark:
+        # The agent's turn record, which a turn that stopped never finished.
+        recorder.fail(state["turn_run_id"], 0)
     with factory() as session:
         # With a follow-up the thread has a run per message, in id order; the judged turn's
         # last one is judged, and every one is saved so a first-turn mismatch can be
         # investigated.
-        runs = session.scalars(
+        all_runs = session.scalars(
             select(PlanningRun)
             .where(PlanningRun.thread_id == thread_id)
             .order_by(PlanningRun.id)
         ).all()
+        # The planning runs; the main agent's turn records are saved, never judged.
+        runs = [r for r in all_runs if r.prompt_version != MAIN_PROMPT_VERSION]
         turn_runs = [r for r in runs if r.id > run_mark]
         run = turn_runs[-1] if turn_runs else None
         turn_events = [list(r.events or []) for r in turn_runs]
         all_rows = session.scalars(
             select(LlmCall).where(LlmCall.id > watermark).order_by(LlmCall.id)
         ).all()
-        rows = [r for r in all_rows if r.task == EVAL_TASK]
+        rows = [r for r in all_rows if r.task in tasks]
         turn_rows = [r for r in rows if r.id > call_mark]
         embedding_calls = sum(r.task == "embeddings" for r in all_rows)
         record = {
             "planning_run": _run_row(run),
-            "planning_runs": [_run_row(r) for r in runs],
+            "planning_runs": [_run_row(r) for r in all_runs],
             "llm_calls": [_call_row(r) for r in all_rows],
         }
-        diner_checks = _diner_failures(session, scenario, state, cards, [r.events for r in runs])
+        diner_checks = _diner_failures(
+            session, scenario, state, cards, [r.events for r in all_runs]
+        )
     # The follow-up message's own turn when a button followed it: its model calls, when it
     # was a revision (a revise turn the button turn's count leaves out).
     earlier_revise_calls = None
@@ -1904,8 +2028,13 @@ def run_scenario(
     must = must_failures(scenario, facts, library_titles)
     failures += must
     counts = change_path_counts(r.events for r in runs)
-    if follow_up_sent and not pressed and not turn_runs and facts.before and not note.startswith(
-        "failed"
+    if (
+        not agent
+        and follow_up_sent
+        and not pressed
+        and not turn_runs
+        and facts.before
+        and not note.startswith("failed")
     ):
         # A follow-up on a plan that made no planning run (an "other" reply, contradicting
         # counts): the reader read it, but no run recorded the call.
@@ -1974,6 +2103,10 @@ def run_scenario(
         change_allowed=change_allowed(scenario),
         unnecessary_question=unnecessary_question(scenario, facts),
         people_turn=turn == "revision" and diner_change is not None,
+        engine=engine,
+        main_calls=sum(r.task == AGENT_EVAL_TASK for r in rows),
+        planner_calls=sum(r.task == EVAL_TASK for r in rows),
+        transcript=transcript,
         **counts,
     )
 
@@ -2039,12 +2172,17 @@ def evaluate(
     use_shortlist: bool = True,
     with_embeddings: bool = False,
     stats: dict[str, int] | None = None,
+    engine: str = "workflow",
 ) -> list[RunOutcome]:
     """Seed, load the library, run every scenario, and always empty the app tables after.
+    `engine` is "workflow", "agent" (the main agent, its model calls on `AGENT_EVAL_TASK`),
+    or "both": each scenario on the workflow, then on the agent.
 
     Refuses before touching anything when the database already holds recipes or ingredients,
     or when a follow-up key names a dish the library does not hold.
     """
+    if engine not in (*ENGINES, "both"):
+        raise ValueError(f"Unknown engine {engine}")
     check_titles(scenarios, [dish["title"] for dish in library])
     with factory() as session:
         ensure_empty(session)
@@ -2061,27 +2199,35 @@ def evaluate(
                     stats["library_embedding_calls"] = len(recipes)
                     stats["library_embeddings_failed"] = failed
         recorder = PlanningRecorder(factory)
-        graph = build_graph(
-            GraphDeps(factory, client, recorder, task=EVAL_TASK, use_shortlist=use_shortlist),
-            checkpointer,
-        )
+        deps = GraphDeps(factory, client, recorder, task=EVAL_TASK, use_shortlist=use_shortlist)
+        engines = ENGINES if engine == "both" else (engine,)
+        graphs: dict[str, Any] = {}
+        if "workflow" in engines:
+            graphs["workflow"] = build_graph(deps, checkpointer)
+        if "agent" in engines:
+            # The planner that make_plan runs keeps `deps.task` (planning_eval).
+            graphs["agent"] = AgentRunner(
+                build_main_graph(deps, checkpointer, task=AGENT_EVAL_TASK), main_context(deps)
+            )
         prices = {
             (m.provider, m.model): (m.input_usd_per_mtok, m.output_usd_per_mtok)
             for m in client.config.models.values()
         }
         for scenario in scenarios:
-            outcome = run_scenario(
-                graph,
-                factory,
-                recorder,
-                scenario,
-                prices,
-                client,
-                [dish["title"] for dish in library],
-            )
-            outcomes.append(outcome)
-            if on_outcome:
-                on_outcome(outcome)
+            for name in engines:
+                outcome = run_scenario(
+                    graphs[name],
+                    factory,
+                    recorder,
+                    scenario,
+                    prices,
+                    client,
+                    [dish["title"] for dish in library],
+                    engine=name,
+                )
+                outcomes.append(outcome)
+                if on_outcome:
+                    on_outcome(outcome)
     finally:
         clear_app_tables(factory)
     return outcomes
@@ -2091,8 +2237,9 @@ def evaluate(
 
 
 def _line(outcome: RunOutcome) -> str:
+    engine = "" if outcome.engine == "workflow" else f" [{outcome.engine}]"
     return (
-        f"{outcome.scenario}: first={'pass' if outcome.first_passed else 'fail'} "
+        f"{outcome.scenario}{engine}: first={'pass' if outcome.first_passed else 'fail'} "
         f"final={'pass' if outcome.final_passed else 'fail'} retries={outcome.retries} "
         f"model_calls={outcome.model_calls} cost=${outcome.cost:.4f} "
         f"uncached_cost=${outcome.uncached_cost:.4f} latency={outcome.latency_ms}ms "
@@ -2123,6 +2270,8 @@ def print_outcome(outcome: RunOutcome) -> None:
                 else ""
             )
         )
+    if outcome.engine == "agent":
+        print(f"  main agent calls: {outcome.main_calls}; planner calls: {outcome.planner_calls}")
     if outcome.fallback_calls:
         print(f"  model calls on the fallback model: {outcome.fallback_calls}")
     if outcome.parse_reasks:
@@ -2309,8 +2458,11 @@ def run_info(
     git_commit: str | None,
     started_at: str,
     finished_at: str,
+    engine: str = "workflow",
 ) -> dict[str, Any]:
-    """The run's times and conditions for summary.json. Holds no URL, key, or environment."""
+    """The run's times and conditions for summary.json. Holds no URL, key, or environment.
+    A run on the main agent ("agent" or "both") also records the agent's model, prompt,
+    tools and limits under `agent`."""
     # Imported here: only the saved results need these constants and versions.
     from minemydinner.agent.planner import (
         MODEL_CALL_LIMIT,
@@ -2328,7 +2480,7 @@ def run_info(
     from minemydinner.planning import shortlist
 
     eval_task = client.config.tasks.get(EVAL_TASK)
-    return {
+    info = {
         "started_at": started_at,
         "finished_at": finished_at,
         "conditions": {
@@ -2370,6 +2522,32 @@ def run_info(
             },
         },
     }
+    if engine != "workflow":
+        info["conditions"]["agent"] = agent_conditions(client)
+        info["conditions"]["models"][AGENT_EVAL_TASK] = task_models(client, AGENT_EVAL_TASK)
+    return info
+
+
+def agent_conditions(client: LLMClient) -> dict[str, Any]:
+    """The main agent's model (the one named by --agent-model, else the configured default),
+    prompt version and hash, tools version, and per-turn limits."""
+    from minemydinner.agent.main import engine as main_engine
+    from minemydinner.agent.main.tools_plan import MAIN_TOOLS_VERSION
+    from minemydinner.agent.request import PROMPT_DIR
+
+    task = client.config.tasks.get(AGENT_EVAL_TASK)
+    prompt = PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md"
+    return {
+        "model": client.config.models[task.primary].model if task else None,
+        "prompt_version": MAIN_PROMPT_VERSION,
+        "prompt_sha256": hashlib.sha256(prompt.read_bytes()).hexdigest(),
+        "tools_version": MAIN_TOOLS_VERSION,
+        "constants": {
+            "MAIN_MODEL_CALL_LIMIT": main_engine.MAIN_MODEL_CALL_LIMIT,
+            "MAIN_TOOL_CALL_LIMIT": main_engine.MAIN_TOOL_CALL_LIMIT,
+            "MAIN_INPUT_TOKEN_BUDGET": main_engine.MAIN_INPUT_TOKEN_BUDGET,
+        },
+    }
 
 
 def make_run_id(
@@ -2378,13 +2556,19 @@ def make_run_id(
     no_shortlist: bool,
     with_embeddings: bool,
     planning_model: str | None = None,
+    engine: str = "workflow",
+    agent_model: str | None = None,
 ) -> str:
+    """The run folder's name; the engine part is left out for the workflow engine."""
     stamp = started.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     name = scenarios_path.stem.removeprefix("scenarios_")
     shortlist_part = "no-shortlist" if no_shortlist else "shortlist"
     vectors_part = "vectors" if with_embeddings else "no-vectors"
-    run_id = f"{stamp}-{name}-{shortlist_part}-{vectors_part}"
-    return f"{run_id}-{planning_model}" if planning_model else run_id
+    parts = [stamp, name, shortlist_part, vectors_part]
+    if engine != "workflow":
+        parts.append(engine)
+    parts += [model for model in (planning_model, agent_model) if model]
+    return "-".join(parts)
 
 
 def percentile(values: list[int], pct: float) -> int:
@@ -2450,7 +2634,12 @@ METRICS_BASIS = (
     "turn with a follow-up diner card the must checks also cover the confirmed set: no "
     "dish of the result breaks its rules (H2 with carried overrides), a card confirmed as "
     "shown loses no diner, guest or meal-only rule, a locked dish leaves only for a rule "
-    "or a quote, and the frame's bound counts are met or the reply says why not."
+    "or a quote, and the frame's bound counts are met or the reply says why not. Engines: "
+    "on the agent engine model_calls (and the max_model_calls check) count the main "
+    "agent's calls (main_calls, chat_agent_eval) with the planner's (planner_calls, "
+    "planning_eval), and the judged run is the planner's; the agent's own turn records are "
+    "saved in results.jsonl, never judged. With engine both, each engine has its own "
+    "metrics and scenarios under `engines`."
 )
 
 
@@ -2502,6 +2691,9 @@ def group_metrics(
             "model_calls": sum(o.model_calls for o in runs),
             "avg_model_calls": s["avg_model_calls"],
             "max_model_calls": max((o.model_calls for o in runs), default=0),
+            # model_calls by kind: the main agent's (0 on the workflow) and the planning task's.
+            "main_calls": sum(o.main_calls for o in runs),
+            "planner_calls": sum(o.planner_calls for o in runs),
             "embedding_calls": embeddings,
         },
         "tokens": {
@@ -2575,27 +2767,52 @@ def group_metrics(
 
 
 def build_summary(
-    run_id: str, info: dict[str, Any], outcomes: list[RunOutcome], library_embedding_calls: int
+    run_id: str,
+    info: dict[str, Any],
+    outcomes: list[RunOutcome],
+    library_embedding_calls: int,
+    engine: str = "workflow",
 ) -> dict[str, Any]:
-    """summary.json: conditions, timing, metrics, and per-scenario results, with no model
-    text (the `detail` text and the record stay in results.jsonl)."""
-    runs = [o for o in outcomes if not o.check_only]
-    s = summarize(outcomes)
+    """summary.json: conditions, timing, the engine, metrics, and per-scenario results, with
+    no model text (the `detail` text, the transcript and the record stay in results.jsonl).
+    With engine "both", the metrics and results are given per engine under `engines`."""
     started = datetime.fromisoformat(info["started_at"])
     finished = datetime.fromisoformat(info["finished_at"])
+    summary: dict[str, Any] = {
+        "run_id": run_id,
+        "started_at": info["started_at"],
+        "finished_at": info["finished_at"],
+        "conditions": info["conditions"],
+        "timing": {"total_seconds": round((finished - started).total_seconds(), 1)},
+        "engine": engine,
+    }
+    if engine == "both":
+        summary["engines"] = {
+            name: _engine_summary(
+                [o for o in outcomes if o.engine == name], library_embedding_calls
+            )
+            for name in ENGINES
+        }
+    else:
+        summary.update(_engine_summary(outcomes, library_embedding_calls))
+    return summary
+
+
+def _engine_summary(
+    outcomes: list[RunOutcome], library_embedding_calls: int
+) -> dict[str, Any]:
+    """The metrics and per-scenario results of one engine's runs."""
+    runs = [o for o in outcomes if not o.check_only]
+    s = summarize(outcomes)
     scenarios = []
     for outcome in outcomes:
         item = _entry(outcome)
         item.pop("detail")
         item.pop("reply_note")
         item.pop("card")
+        item.pop("transcript")
         scenarios.append(item)
     return {
-        "run_id": run_id,
-        "started_at": info["started_at"],
-        "finished_at": info["finished_at"],
-        "conditions": info["conditions"],
-        "timing": {"total_seconds": round((finished - started).total_seconds(), 1)},
         "metrics": {
             "basis": METRICS_BASIS,
             "checks": s["checks"],
@@ -2704,6 +2921,47 @@ def _dump(value: Any, indent: int | None = None) -> str:
     return json.dumps(value, ensure_ascii=False, indent=indent, default=str)
 
 
+def _cell(lines: list[str]) -> str:
+    """Lines as one Markdown table cell."""
+    text = "\n".join(lines).replace("\\", "\\\\").replace("|", "\\|")
+    return text.replace("\r", "").replace("\n", "<br>")
+
+
+def _turn_lines(turn: dict[str, Any]) -> list[str]:
+    lines = [f"User: {turn['user']}"]
+    lines += [f"Assistant: {reply}" for reply in turn["assistant"]]
+    lines += [f"Asked: {kind}" for kind in turn["asked"]]
+    lines.append("Card: " + (", ".join(turn["titles"]) if turn["titles"] else "(none)"))
+    return lines
+
+
+def transcripts(outcomes: list[RunOutcome]) -> str:
+    """transcripts.md: per scenario, each engine's turns (`User:` and `Assistant:` lines, the
+    questions asked, and the newest card's dishes after the turn), the engines side by side
+    in one table with a row per turn, and each engine's note last. Check-only scenarios run
+    no turns and are left out."""
+    by_scenario: dict[str, dict[str, RunOutcome]] = {}
+    for outcome in outcomes:
+        if not outcome.check_only:
+            by_scenario.setdefault(outcome.scenario, {})[outcome.engine] = outcome
+    parts = ["# Transcripts\n"]
+    for name, runs in by_scenario.items():
+        engines = [engine for engine in ENGINES if engine in runs]
+        rows = ["| Turn | " + " | ".join(engines) + " |", "|---" * (len(engines) + 1) + "|"]
+        for index in range(max(len(runs[engine].transcript) for engine in engines)):
+            cells = [
+                _cell(_turn_lines(runs[e].transcript[index]))
+                if index < len(runs[e].transcript)
+                else ""
+                for e in engines
+            ]
+            rows.append(f"| {index + 1} | " + " | ".join(cells) + " |")
+        if any(runs[engine].note for engine in engines):
+            rows.append("| Note | " + " | ".join(_cell([runs[e].note]) for e in engines) + " |")
+        parts.append(f"## {name}\n\n" + "\n".join(rows) + "\n")
+    return "\n".join(parts)
+
+
 def write_run(
     root: Path,
     run_id: str,
@@ -2711,15 +2969,18 @@ def write_run(
     outcomes: list[RunOutcome],
     schemas_root: Path | None = None,
 ) -> Path:
-    """Write the run folder: summary.json and results.jsonl (git-ignored). The prompts and
-    schemas the run used are not copied: summary.json names their versions, and the schema
-    archive (default: ../schemas beside the runs folder) gets any version it lacks. Returns
-    the folder."""
+    """Write the run folder: summary.json, results.jsonl and, when a scenario ran turns,
+    transcripts.md (results.jsonl and transcripts.md hold user and model text and are
+    git-ignored; summary.json holds none). The prompts and schemas the run used are not copied:
+    summary.json names their versions, and the schema archive (default: ../schemas beside
+    the runs folder) gets any version it lacks. Returns the folder."""
     folder = root / run_id
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "summary.json").write_text(_dump(summary, indent=2), encoding="utf-8")
     lines = [_dump({**_entry(o), **o.record}) for o in outcomes]
     (folder / "results.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if any(o.transcript for o in outcomes):
+        (folder / "transcripts.md").write_text(transcripts(outcomes), encoding="utf-8")
     write_schema_archive(schemas_root if schemas_root is not None else root.parent / "schemas")
     return folder
 
@@ -2749,16 +3010,30 @@ def main(argv: list[str] | None = None) -> int:
         help="run the whole planning_eval task (route, parse, planner) on this tool-calling "
         "catalog model, with no fallback",
     )
+    parser.add_argument(
+        "--engine",
+        choices=(*ENGINES, "both"),
+        default="workflow",
+        help="the chat engine the scenarios run on: the workflow graph, the main agent, or "
+        "both (each scenario on each, in one run folder)",
+    )
+    parser.add_argument(
+        "--agent-model",
+        help=f"run the main agent's {AGENT_EVAL_TASK} task on this tool-calling catalog "
+        "model, with no fallback",
+    )
     args = parser.parse_args(argv)
-    if args.planning_model:
+    for flag, model in (("planning", args.planning_model), ("agent", args.agent_model)):
+        if not model:
+            continue
         try:
             models = tool_calling_models()
         except ConfigError as error:
             print(error, file=sys.stderr)
             return 2
-        if args.planning_model not in models:
+        if model not in models:
             print(
-                f"Unknown planning model {args.planning_model}; tool-calling catalog models: "
+                f"Unknown {flag} model {model}; tool-calling catalog models: "
                 + ", ".join(models),
                 file=sys.stderr,
             )
@@ -2782,6 +3057,8 @@ def main(argv: list[str] | None = None) -> int:
     llm_config = load_llm_config(model_overrides=settings.model_overrides())
     if args.planning_model:
         llm_config = pin_task_model(llm_config, EVAL_TASK, args.planning_model)
+    if args.agent_model:
+        llm_config = pin_task_model(llm_config, AGENT_EVAL_TASK, args.agent_model)
     client = LLMClient(
         llm_config,
         factory,
@@ -2789,7 +3066,11 @@ def main(argv: list[str] | None = None) -> int:
         pre_hooks=(replace_nicknames,),
         post_hooks=(restore_labels,),
     )
-    print(f"Planning evaluation of {len(scenarios)} scenarios (task {EVAL_TASK})")
+    tasks = EVAL_TASK if args.engine == "workflow" else f"{EVAL_TASK} and {AGENT_EVAL_TASK}"
+    print(
+        f"Planning evaluation of {len(scenarios)} scenarios on the {args.engine} engine "
+        f"(tasks {tasks})"
+    )
     started = datetime.now(timezone.utc)
     saved: Path | None = None
     failed = True  # until the run completes
@@ -2812,6 +3093,7 @@ def main(argv: list[str] | None = None) -> int:
                 use_shortlist=not args.no_shortlist,
                 with_embeddings=args.with_embeddings,
                 stats=stats,
+                engine=args.engine,
             )
         failed = False
     except (UnsafeDatabase, ValueError) as error:
@@ -2833,6 +3115,7 @@ def main(argv: list[str] | None = None) -> int:
                     commit,
                     started.isoformat(),
                     finished.isoformat(),
+                    engine=args.engine,
                 )
                 run_id = make_run_id(
                     started,
@@ -2840,9 +3123,15 @@ def main(argv: list[str] | None = None) -> int:
                     args.no_shortlist,
                     args.with_embeddings,
                     args.planning_model,
+                    engine=args.engine,
+                    agent_model=args.agent_model,
                 )
                 summary = build_summary(
-                    run_id, info, collected, stats.get("library_embedding_calls", 0)
+                    run_id,
+                    info,
+                    collected,
+                    stats.get("library_embedding_calls", 0),
+                    engine=args.engine,
                 )
                 saved = write_run(args.results_dir, run_id, summary, collected)
             except Exception as error:
@@ -2850,7 +3139,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Could not save the results: {type(error).__name__}", file=sys.stderr)
             if saved and failed:
                 print(f"Partial results saved to {saved}", file=sys.stderr)
-    print_summary(outcomes)
+    if args.engine == "both":
+        for name in ENGINES:
+            print(f"\n== {name} engine ==")
+            print_summary([o for o in outcomes if o.engine == name])
+    else:
+        print_summary(outcomes)
     if saved:
         print(f"Run folder: {saved}")
     return 0

@@ -60,6 +60,9 @@ TURN_SNAPSHOT_KEYS = tuple(
 _LIBRARY_LIMIT_PREFIX = "Model call limits exceeded"
 # The result of a tool call a limit stopped before it ran.
 _NOT_RUN_ENDED = "Not run: the turn ended."
+# The graph node of `FinishTurnMiddleware.after_agent`: its update carries the final reply and
+# the turn's card, and a card written from outside the turn (a hand edit) is written as it.
+AGENT_FINISH_NODE = "FinishTurnMiddleware.after_agent"
 
 
 def _text(locale: str, texts: dict[str, str]) -> str:

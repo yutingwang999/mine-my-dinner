@@ -28,6 +28,7 @@ from minemydinner.agent.edits import Conflict, EditError, newest_reply_id
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.main.engine import build_main_graph, main_context
 from minemydinner.agent.main.state import MainDeps
+from minemydinner.agent.main.turn import AGENT_FINISH_NODE
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import ACTION_MESSAGES, REPLAN_MESSAGE
@@ -74,9 +75,6 @@ TOOL_STEPS = {
 }
 # The main agent's nodes and the progress step each one reports when it finishes.
 AGENT_NODE_STEPS = {"model": "context", "tools": "check"}
-# The main agent's end-of-turn node: its update carries the final reply and the turn's card,
-# and a hand edit of an agent thread's card is written as its output.
-AGENT_FINISH_NODE = "FinishTurnMiddleware.after_agent"
 # The node a hand edit of each engine's card is written as.
 CARD_NODES = {"workflow": "present_plan", "agent": AGENT_FINISH_NODE}
 # The `token` event is reserved: this slice never emits it, because its model calls are
