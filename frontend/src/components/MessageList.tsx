@@ -6,12 +6,14 @@ import { DinerCard, type DinerDraft } from "@/components/DinerCard";
 import { MemoryNote } from "@/components/MemoryNote";
 import { Notice } from "@/components/Notice";
 import { PlanCard } from "@/components/PlanCard";
+import { ConfirmButtons, ConflictQuestion } from "@/components/PlanEditor";
 import { RequestStylePrompt } from "@/components/RequestStylePrompt";
 import { ShoppingList } from "@/components/ShoppingList";
 import type { MemoryItem } from "@/lib/api";
 import type {
   AskedQuestion,
   ChatPlan,
+  ConfirmAnswer,
   DinerAnswer,
   NextAction,
   Pending,
@@ -33,6 +35,8 @@ type Props = {
   onReplan: () => void;
   onChooseStyle: (value: RequestStyle | null) => void;
   onConfirmDiners: (answer: DinerAnswer) => void;
+  /** Answers the agent's conflict confirmation: the shown conflicts to confirm, or null to cancel. */
+  onAnswerConflicts: (answer: ConfirmAnswer | null) => void;
   /** The pending card's edits, kept across a failed confirm. */
   dinerDraft?: DinerDraft;
   onDinerDraft?: (draft: DinerDraft) => void;
@@ -103,6 +107,7 @@ export function MessageList({
   onReplan,
   onChooseStyle,
   onConfirmDiners,
+  onAnswerConflicts,
   dinerDraft,
   onDinerDraft,
   editable = false,
@@ -231,6 +236,23 @@ export function MessageList({
               onConfirm={onConfirmDiners}
               draft={dinerDraft}
               onDraft={onDinerDraft}
+            />
+          </li>
+        )}
+        {pending?.kind === "confirm_conflicts" && pending.conflicts.length > 0 && (
+          <li className="chat-message chat-assistant">
+            <strong className="sr-only">{t("assistant")}</strong>
+            <ConflictQuestion
+              asking={{ action: "add", recipeId: pending.conflicts[0].recipe_id, conflicts: pending.conflicts }}
+              shown={[]}
+              questionId="confirm-conflicts-question"
+            />
+            <ConfirmButtons
+              asking={{ action: "add", recipeId: pending.conflicts[0].recipe_id, conflicts: pending.conflicts }}
+              questionId="confirm-conflicts-question"
+              disabled={busy}
+              onConfirm={() => onAnswerConflicts({ confirm: pending.conflicts })}
+              onCancel={() => onAnswerConflicts(null)}
             />
           </li>
         )}

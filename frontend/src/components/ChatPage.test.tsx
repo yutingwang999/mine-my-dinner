@@ -449,6 +449,72 @@ describe("ChatPage", () => {
     expect(screen.getByRole("button", { name: "Skip" })).toBeEnabled();
   });
 
+  describe("confirm_conflicts pending", () => {
+    const conflict = {
+      recipe_id: 7,
+      diner_key: "diner:2",
+      diner_name: "Wang",
+      is_self: false,
+      kind: "ingredient",
+      allergen: null,
+      ingredient_id: 40,
+      ingredient_name: "beef",
+      text: null,
+      rule_type: "dietary restriction",
+      lines: ["beef"],
+    };
+
+    function openConfirmation() {
+      window.localStorage.setItem(THREAD_KEY, "t9");
+      setup({
+        "GET /api/chat/threads/t9": () => ({
+          items: [{ type: "user", text: "add the beef soup" }],
+          pending: { kind: "confirm_conflicts", conflicts: [conflict], titles: { "7": "Beef soup" } },
+        }),
+        "POST /api/chat/threads/t9/resume": () => stream(DONE),
+      });
+    }
+
+    it("renders confirm_conflicts with the add question and buttons", async () => {
+      openConfirmation();
+      expect(await screen.findByText("Wang avoids beef")).toBeInTheDocument();
+      expect(screen.getByText("Add it anyway, with the conflict above?")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add anyway" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    });
+
+    it("confirm resumes with the shown conflicts", async () => {
+      openConfirmation();
+      await userEvent.click(await screen.findByRole("button", { name: "Add anyway" }));
+      await waitFor(() => expect(callsTo(calls, "POST", "/api/chat/threads/t9/resume")).toHaveLength(1));
+      expect(callsTo(calls, "POST", "/api/chat/threads/t9/resume")[0].body).toMatchObject({
+        value: { confirm: [conflict] },
+      });
+    });
+
+    it("cancel resumes with null", async () => {
+      openConfirmation();
+      await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(callsTo(calls, "POST", "/api/chat/threads/t9/resume")).toHaveLength(1));
+      expect(callsTo(calls, "POST", "/api/chat/threads/t9/resume")[0].body).toMatchObject({ value: null });
+    });
+
+    it("takes one answer: the buttons leave while the answer runs", async () => {
+      window.localStorage.setItem(THREAD_KEY, "t9");
+      setup({
+        "GET /api/chat/threads/t9": () => ({
+          items: [{ type: "user", text: "add the beef soup" }],
+          pending: { kind: "confirm_conflicts", conflicts: [conflict], titles: {} },
+        }),
+        "POST /api/chat/threads/t9/resume": () => new Promise(() => {}) as never,
+      });
+      await userEvent.click(await screen.findByRole("button", { name: "Add anyway" }));
+      // The pending card leaves while the run is busy; the page does not offer a second answer.
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Add anyway" })).toBeNull());
+      expect(callsTo(calls, "POST", "/api/chat/threads/t9/resume")).toHaveLength(1);
+    });
+  });
+
   it("shows the welcome state for an empty conversation and an example fills the input only", async () => {
     setup();
     expect(await screen.findByRole("heading", { name: "MineMyDinner" })).toBeInTheDocument();

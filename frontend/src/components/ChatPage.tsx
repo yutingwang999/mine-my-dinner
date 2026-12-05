@@ -14,6 +14,7 @@ import { api, ApiError, type MemoryItem } from "@/lib/api";
 import {
   type ChatEvent,
   type ChatPlan,
+  type ConfirmAnswer,
   type DinerAnswer,
   dinerSummary,
   getRequestStyle,
@@ -452,6 +453,12 @@ export function ChatPage() {
     void run((id) => resume(id, answer, locale), answered);
   }
 
+  function answerConflicts(answer: ConfirmAnswer | null) {
+    if (pending?.kind !== "confirm_conflicts") return;
+    followRef.current = true;
+    void run((id) => resume(id, answer, locale));
+  }
+
   function newConversation() {
     openCount.current += 1;
     setView("chat");
@@ -702,6 +709,7 @@ export function ChatPage() {
           }}
           onChooseStyle={chooseStyle}
           onConfirmDiners={confirmDiners}
+          onAnswerConflicts={answerConflicts}
           dinerDraft={dinerDraft && dinerDraft.pending === pending ? dinerDraft.draft : undefined}
           onDinerDraft={keepDinerDraft}
           editable={editable && !loading}
