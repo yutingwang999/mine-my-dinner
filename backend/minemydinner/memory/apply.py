@@ -192,6 +192,9 @@ def listed_hits(
     return hits[:MATCH_TOP_K]
 
 
+LIBRARY_RESERVED = 2
+
+
 def _by_name(
     name: str,
     library: Library,
@@ -210,10 +213,14 @@ def _by_name(
     if found.single is not None:
         return DishResolution(kind="one", recipe=found.single)
     ids = {dish.recipe_id for dish in listed}
-    candidates = [*listed, *(dish for dish in found.candidates if dish.recipe_id not in ids)]
+    unlisted = [dish for dish in found.candidates if dish.recipe_id not in ids]
+    # Up to LIBRARY_RESERVED slots stay for library titles, so weak listed hits cannot crowd
+    # out the titles that contain the name.
+    listed_room = MATCH_TOP_K - min(len(unlisted), LIBRARY_RESERVED)
+    candidates = [*listed[:listed_room], *unlisted][:MATCH_TOP_K]
     candidates = [
         dish.model_copy(update={"saved_on": None}) if dish.recipe_id in card_ids else dish
-        for dish in candidates[:MATCH_TOP_K]
+        for dish in candidates
     ]
     if not candidates:
         return DishResolution(kind="none")
@@ -387,27 +394,26 @@ def apply_note(
     current = get_note(store, recipe.recipe_id, target.key) if target is not None else None
     if target is None or current is None or current.text != target.text:
         note_action = ADD
-    if note_action.action == "same":
-        assert current is not None
+    # A missing target is an add (as above): the branches below fall through to it.
+    if note_action.action == "same" and current is not None:
         # The stored note's marker (None when it has none), as its text and key are.
         return {**decision, "state": "known", "action": "same", "text": current.text,
                 "complaint": note_complaint(store, recipe.recipe_id, current.key),
                 "note_key": current.key}
-    if note_action.action == "replaces":
-        assert current is not None
+    if note_action.action == "replaces" and current is not None:
         if any(_same_text(note.text, text) for note in list_notes(store, recipe.recipe_id)):
             return {**decision, "state": "known"}
         previous = replace_note(store, recipe.recipe_id, current.key, text, complaint)
-        assert previous is not None
-        return {
-            **decision,
-            "action": "replaces",
-            "note_key": current.key,
-            "replaced_text": previous["text"],
-            "replaced_complaint": previous.get("complaint"),
-            # Whether the old note had a marker at all: an undo restores its absence too.
-            "replaced_marked": "complaint" in previous,
-        }
+        if previous is not None:  # else the target vanished meanwhile: an add
+            return {
+                **decision,
+                "action": "replaces",
+                "note_key": current.key,
+                "replaced_text": previous["text"],
+                "replaced_complaint": previous.get("complaint"),
+                # Whether the old note had a marker at all: an undo restores its absence too.
+                "replaced_marked": "complaint" in previous,
+            }
     note = add_note(store, recipe.recipe_id, text, "chat", write_id, complaint)
     if note is None:
         return {**decision, "state": "known"}

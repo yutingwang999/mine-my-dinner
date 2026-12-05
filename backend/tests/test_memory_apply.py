@@ -667,6 +667,22 @@ def test_matcher_candidates_capped_listed_first(session, seeded, memory_store):
     assert set(asked[:3]) == {dish.id for dish in listed}
 
 
+def test_weak_listed_hits_leave_two_slots_for_library_titles(session, seeded, memory_store):
+    listed = [
+        make_recipe(session, title)
+        for title in ("红烧肉", "回锅肉", "青椒肉丝", "肉末茄子", "鱼香肉丝")
+    ]
+    containing = [make_recipe(session, title) for title in ("土豆炖牛肉", "牛肉面")]
+
+    [asked], _ = _matched(
+        session, memory_store, _context(recent=[_dish(dish) for dish in listed]), name="牛肉"
+    )
+
+    assert len(asked) == MATCH_TOP_K
+    assert set(asked[:3]) <= {dish.id for dish in listed}
+    assert set(asked[3:]) == {dish.id for dish in containing}
+
+
 def test_two_listed_dishes_fit_the_name_user_chooses(session, seeded, memory_store):
     one, two = make_recipe(session, "番茄炒蛋"), make_recipe(session, "蛋炒饭")
     unsure = StructuredResult(DishMatch(recipe_id=None, sure=False), "openai:test-model", False)

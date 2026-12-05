@@ -47,8 +47,8 @@ Counts per section (2026-12-05; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 18 | 3 | 1 | 10 |
 | Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 4 |
-| Deferred from the T1.6 memory_v3 plan | 5 | 5 | 3 | 0 |
-| **Total** | **231** | **44** | **11** | **133** |
+| Deferred from the T1.6 memory_v3 plan | 6 | 5 | 3 | 0 |
+| **Total** | **232** | **44** | **11** | **133** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1323,3 +1323,4 @@ Minor findings deferred during the task reviews of the memory_v3 plan (design `d
 - `Note` **One development case is close in meaning to a prompt example (Task 4 review).** `v3_not_complaint_card_en` ("sprinkle a little more scallion") is near `memory_v3`'s "下次可以多放点葱" suggestion; it differs in language, dish and sentence, so it was kept.
 - `Open` **A dish name with an English article finds no title (memory evaluation round 3, 2026-12-05) (→ the next change to `resolve_dish` or the next memory prompt).** In one run of `alias_egg_by_name_en` the model gave the dish as "The egg"; the whole-word title match and the listed-dish scoring found nothing for the phrase, so the note found no dish and nothing was written (the user is told no dish was found). Either the prompt asks for the bare dish name, or resolution drops a leading article (a fixed word list, not a reading of the user's words).
 - `Watch` **Praise that carries a cooking idea gives only a rating (memory evaluation round 4, 2026-12-05) (→ the next memory prompt version).** In a held-out case that praised a card dish with an added ingredient, `memory_v3` gave a good rating every run and no note, so the idea was not kept for next time. Nothing was written wrongly. Look at it when the next memory prompt version is written; never tune on the held-out case itself.
+- `Open` **A dish both recent and on the card lists its notes twice (final review) (→ the next memory prompt version).** `_dish_lines` (`memory/extraction.py`) renders a dish's labelled notes under each list it is in, with the same labels, so a card dish saved in a recent plan shows its notes twice. Nothing is wrong, but it costs tokens and may read as more notes. Change it only with a new evaluation round, because the context block is model-facing input that rounds 3 and 4 measured.
