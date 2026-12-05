@@ -814,7 +814,59 @@ def _empty_search_notes() -> dict:
     return {"left_out_unknown_allergens": [], "left_out_details": [], "semantic_paused": False}
 
 
-def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
+# The keys a thread keeps across turns: the plan flow takes them as input with the turn's
+# messages, locale and parsed request.
+PERSISTENT_KEYS: tuple[str, ...] = (
+    "current_plan",
+    "plan_versions",
+    "plan_request",
+    "reply_plans",
+    "settled_diners",
+    "diner_labels",
+    "questions",
+    "saved_plan_id",
+    "saved_plans",
+    "spec",
+    "constraints",
+    "request",
+    "defaults_used",
+    "asked_question",
+)
+
+
+@dataclass
+class WorkflowNodes:
+    """Every node and router `build_graph` registers, under their own names, plus the checks
+    the plan flow's gate reuses (`diner_card_needed`) and the label wrapper (`with_labels`)."""
+
+    route_intent: Callable
+    read_follow_up: Callable
+    other: Callable
+    save_by_words: Callable
+    parse_request: Callable
+    ask_style: Callable
+    ask_question: Callable
+    select_diners: Callable
+    unclear: Callable
+    load_context: Callable
+    planner: Callable
+    feasibility_step: Callable
+    check_plan: Callable
+    present_plan: Callable
+    build_change: Callable
+    pick_dishes: Callable
+    present_change: Callable
+    after_reading: Callable
+    choose: Callable
+    after_parse: Callable
+    after_diners: Callable
+    diner_card_needed: Callable
+    with_labels: Callable
+
+
+def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
+    """The workflow's nodes and routers, built over `deps`; `build_graph` registers them,
+    and `build_plan_flow` reuses the planning ones."""
     planner_agent: CompiledStateGraph | None = None
 
     def get_planner() -> CompiledStateGraph:
@@ -2988,38 +3040,67 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
 
         return run
 
+    return WorkflowNodes(
+        route_intent=route_intent,
+        read_follow_up=read_follow_up,
+        other=other,
+        save_by_words=save_by_words,
+        parse_request=parse_request,
+        ask_style=ask_style,
+        ask_question=ask_question,
+        select_diners=select_diners,
+        unclear=unclear,
+        load_context=load_context,
+        planner=planner,
+        feasibility_step=feasibility_step,
+        check_plan=check_plan,
+        present_plan=present_plan,
+        build_change=build_change,
+        pick_dishes=pick_dishes,
+        present_change=present_change,
+        after_reading=after_reading,
+        choose=choose,
+        after_parse=after_parse,
+        after_diners=after_diners,
+        diner_card_needed=diner_card_needed,
+        with_labels=with_labels,
+    )
+
+
+def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
+    nodes = workflow_nodes(deps)
     builder = StateGraph(ChatState)
-    builder.add_node("route_intent", with_labels(route_intent))
-    builder.add_node("read_follow_up", with_labels(read_follow_up))
-    builder.add_node("other", with_labels(other))
-    builder.add_node("save_by_words", with_labels(save_by_words))
+    builder.add_node("route_intent", nodes.with_labels(nodes.route_intent))
+    builder.add_node("read_follow_up", nodes.with_labels(nodes.read_follow_up))
+    builder.add_node("other", nodes.with_labels(nodes.other))
+    builder.add_node("save_by_words", nodes.with_labels(nodes.save_by_words))
     # The parse output keeps labels as labels (friend_rules codes are resolved by code), so
     # no nickname reaches the state's request through the post-hook.
-    builder.add_node("parse_request", with_labels(parse_request, restore=False))
-    builder.add_node("ask_style", with_labels(ask_style))
-    builder.add_node("ask_question", with_labels(ask_question))
-    builder.add_node("select_diners", with_labels(select_diners))
-    builder.add_node("unclear", with_labels(unclear))
-    builder.add_node("load_context", with_labels(load_context))
-    builder.add_node("planner", with_labels(planner))
+    builder.add_node("parse_request", nodes.with_labels(nodes.parse_request, restore=False))
+    builder.add_node("ask_style", nodes.with_labels(nodes.ask_style))
+    builder.add_node("ask_question", nodes.with_labels(nodes.ask_question))
+    builder.add_node("select_diners", nodes.with_labels(nodes.select_diners))
+    builder.add_node("unclear", nodes.with_labels(nodes.unclear))
+    builder.add_node("load_context", nodes.with_labels(nodes.load_context))
+    builder.add_node("planner", nodes.with_labels(nodes.planner))
     builder.add_node(
         "check_feasibility",
-        with_labels(feasibility_step),
+        nodes.with_labels(nodes.feasibility_step),
         destinations=("planner", "present_plan"),
     )
     builder.add_node(
         "validate_plan",
-        with_labels(check_plan),
+        nodes.with_labels(nodes.check_plan),
         destinations=("check_feasibility", "present_plan"),
     )
-    builder.add_node("present_plan", with_labels(present_plan))
+    builder.add_node("present_plan", nodes.with_labels(nodes.present_plan))
     builder.add_node(
         "build_change",
-        with_labels(build_change),
+        nodes.with_labels(nodes.build_change),
         destinations=("pick_dishes", "present_change", "unclear"),
     )
-    builder.add_node("pick_dishes", with_labels(pick_dishes))
-    builder.add_node("present_change", with_labels(present_change))
+    builder.add_node("pick_dishes", nodes.with_labels(nodes.pick_dishes))
+    builder.add_node("present_change", nodes.with_labels(nodes.present_change))
     builder.add_conditional_edges(
         START,
         lambda state: "read_follow_up" if _reads_follow_up(state) else "route_intent",
@@ -3027,7 +3108,7 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
     )
     builder.add_conditional_edges(
         "read_follow_up",
-        after_reading,
+        nodes.after_reading,
         ["build_change", "parse_request", "other", "save_by_words"],
     )
     gates = [
@@ -3039,16 +3120,16 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
     ]
     builder.add_conditional_edges(
         "route_intent",
-        choose,
+        nodes.choose,
         ["parse_request", "other", "build_change", *gates],
     )
     builder.add_edge("pick_dishes", "present_change")
     builder.add_edge("present_change", END)
-    builder.add_conditional_edges("parse_request", after_parse, gates)
-    builder.add_conditional_edges("ask_style", after_parse, gates)
+    builder.add_conditional_edges("parse_request", nodes.after_parse, gates)
+    builder.add_conditional_edges("ask_style", nodes.after_parse, gates)
     builder.add_edge("ask_question", "parse_request")
     builder.add_conditional_edges(
-        "select_diners", after_diners, ["build_change", "load_context"]
+        "select_diners", nodes.after_diners, ["build_change", "load_context"]
     )
     builder.add_edge("load_context", "check_feasibility")
     builder.add_edge("planner", "validate_plan")
@@ -3057,3 +3138,66 @@ def build_graph(deps: GraphDeps, checkpointer) -> CompiledStateGraph:
     builder.add_edge("save_by_words", END)
     builder.add_edge("unclear", END)
     return builder.compile(checkpointer=checkpointer)
+
+
+def build_plan_flow(deps: GraphDeps) -> CompiledStateGraph:
+    """The workflow's planning nodes as their own graph, for one new meal from a parsed
+    request. Input: the conversation's messages, `locale`, `request` (a ParsedRequest dump) and
+    the thread's `PERSISTENT_KEYS`. A plan sets `current_plan` and the plan keys, and its last
+    message is `present_plan`'s note; a gate sets `plan_gate` and changes nothing else.
+
+    Compiled with no checkpointer: invoked inside a parent graph's node or tool it inherits
+    the parent's, so its interrupts (the request-style question, the diner card) pause and
+    resume through the parent."""
+    nodes = workflow_nodes(deps)
+
+    def plan_gate(state: ChatState) -> Command:
+        """What the request still needs before planning: an answer to a count problem or to
+        the ask-first fields ends the flow with a gate; the style question and the diner
+        card run as nodes. The flow always plans a new meal, so two exact sides below the
+        total are a problem."""
+        parsed = ParsedRequest.model_validate(state["request"])
+        problem = request_problem(parsed, exact_sides_below_total=True)
+        if problem:
+            gate = {"kind": "needs_answers", "fields": ["composition"], "problem": problem}
+            return Command(update={"plan_gate": gate}, goto=END)
+        with deps.session_factory() as session:
+            style = get_request_style(session)
+        if style is None:
+            return Command(update={"plan_gate": None}, goto="ask_style")
+        fields = needs_question(parsed, style)
+        if fields and not state.get("asked_question"):
+            gate = {"kind": "needs_answers", "fields": fields}
+            return Command(update={"plan_gate": gate, "asked_question": True}, goto=END)
+        if nodes.diner_card_needed(state, parsed):
+            return Command(update={"plan_gate": None}, goto="select_diners")
+        return Command(update={"plan_gate": None}, goto="load_context")
+
+    builder = StateGraph(ChatState)
+    builder.add_node(
+        "plan_gate",
+        nodes.with_labels(plan_gate),
+        destinations=("ask_style", "select_diners", "load_context", END),
+    )
+    builder.add_node("ask_style", nodes.with_labels(nodes.ask_style))
+    builder.add_node("select_diners", nodes.with_labels(nodes.select_diners))
+    builder.add_node("load_context", nodes.with_labels(nodes.load_context))
+    builder.add_node(
+        "check_feasibility",
+        nodes.with_labels(nodes.feasibility_step),
+        destinations=("planner", "present_plan"),
+    )
+    builder.add_node("planner", nodes.with_labels(nodes.planner))
+    builder.add_node(
+        "validate_plan",
+        nodes.with_labels(nodes.check_plan),
+        destinations=("check_feasibility", "present_plan"),
+    )
+    builder.add_node("present_plan", nodes.with_labels(nodes.present_plan))
+    builder.add_edge(START, "plan_gate")
+    builder.add_edge("ask_style", "plan_gate")
+    builder.add_edge("select_diners", "load_context")
+    builder.add_edge("load_context", "check_feasibility")
+    builder.add_edge("planner", "validate_plan")
+    builder.add_edge("present_plan", END)
+    return builder.compile()
