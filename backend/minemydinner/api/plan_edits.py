@@ -3,8 +3,9 @@ card, remove a dish, add one (after confirming its conflicts), keep a dish that 
 conflict, and restore the model's plan.
 
 An edit reads the thread's checkpointed state, applies `apply_edit` (code only, no model
-call), and writes the result back as if `present_plan` had produced it, so the thread's next
-step stays the end. No chat message is added, and the planning record is not touched.
+call), and writes the result back as if `present_plan` (on an agent thread, the end of the
+turn) had produced it, so the thread's next step stays the end. No chat message is added, and
+the planning record is not touched.
 """
 
 from collections.abc import Iterator
@@ -31,7 +32,7 @@ from minemydinner.agent.edits import (
 )
 from minemydinner.agent.labels import LabelTable, labels_scope, load_label_context
 from minemydinner.agent.plan_card import client_card, meal_constraints
-from minemydinner.api.chat import RuntimeDep, _snapshot, edit_refusal
+from minemydinner.api.chat import RuntimeDep, _snapshot, card_writer, edit_refusal
 from minemydinner.api.deps import ApiError
 from minemydinner.api.recipe_match import recipe_text_match, title_contains
 from minemydinner.api.thread_locks import thread_lock
@@ -145,8 +146,10 @@ def _edit(runtime, session: Session, thread_id: str, body: Any, action: Any) -> 
         if outcome.plan is None:
             conflicts = [c.model_dump() for c in outcome.needs_confirmation]
             raise ApiError(409, "needs_confirmation", extra={"conflicts": conflicts})
-        # Written as present_plan's output: the thread's next step stays the end.
-        runtime.graph.update_state(config, update, as_node="present_plan")
+        # Written as the output of the node that shows the card (present_plan, or the end of
+        # an agent turn): the thread's next step stays the end.
+        graph, as_node = card_writer(runtime, thread_id)
+        graph.update_state(config, update, as_node=as_node)
         record_activity(session, thread_id)
         session.commit()
     return {"plan": client_card(outcome.plan)}

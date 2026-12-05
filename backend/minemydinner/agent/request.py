@@ -27,6 +27,9 @@ PROMPT_VERSIONS = {
     "pick": "pick_v6",
 }
 PROMPT_VERSION = "+".join(PROMPT_VERSIONS.values())
+# The main agent's prompt (the second chat engine). It is not part of the workflow's
+# PROMPT_VERSIONS, so the workflow's records keep their version string.
+MAIN_PROMPT_VERSION = "main_v1"
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 
 # The fixed message of "plan again" (spec 5.7); code reuses the previous parsed request for it.
@@ -77,10 +80,11 @@ def prompt_files() -> list[Path]:
 
 
 def load_prompt(
-    kind: Literal["route", "parse", "planner", "follow_up", "pick"],
+    kind: Literal["route", "parse", "planner", "follow_up", "pick", "main"],
 ) -> str:
     """The current version of one prompt."""
-    return (PROMPT_DIR / f"{PROMPT_VERSIONS[kind]}.md").read_text(encoding="utf-8")
+    version = MAIN_PROMPT_VERSION if kind == "main" else PROMPT_VERSIONS[kind]
+    return (PROMPT_DIR / f"{version}.md").read_text(encoding="utf-8")
 
 
 class AvoidItem(BaseModel):

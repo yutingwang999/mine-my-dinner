@@ -6,6 +6,7 @@ Starlette iterates in a threadpool.
 
 import json
 import logging
+import threading
 import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.store.base import BaseStore
 from langgraph.types import Command
@@ -23,8 +24,12 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.conversations import record_activity
 from minemydinner.agent.diners import CardOutOfDate, DinerAnswer
-from minemydinner.agent.edits import EditError, newest_reply_id
+from minemydinner.agent.edits import Conflict, EditError, newest_reply_id
 from minemydinner.agent.graph import GraphDeps, build_graph
+from minemydinner.agent.main.engine import build_main_graph, main_context
+from minemydinner.agent.main.state import MainDeps
+from minemydinner.agent.main.tools_plan import SAVE_PLAN
+from minemydinner.agent.main.turn import AGENT_FINISH_NODE
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import ACTION_MESSAGES, REPLAN_MESSAGE
@@ -36,6 +41,7 @@ from minemydinner.llm.client import AllModelsFailed
 from minemydinner.memory.apply import MemoryTurn, client_memory
 from minemydinner.memory.turns import MemoryTurns, memory_job
 from minemydinner.models import MemoryWrite
+from minemydinner.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +74,10 @@ TOOL_STEPS = {
     "check_cookware": "check",
     "validate_plan": "check",
 }
+# The main agent's nodes and the progress step each one reports when it finishes.
+AGENT_NODE_STEPS = {"model": "context", "tools": "check"}
+# The node a hand edit of each engine's card is written as.
+CARD_NODES = {"workflow": "present_plan", "agent": AGENT_FINISH_NODE}
 # The `token` event is reserved: this slice never emits it, because its model calls are
 # structured output or the planner's tool loop. Streaming it later needs the "messages"
 # stream mode.
@@ -84,6 +94,54 @@ class ChatRuntime:
     store: BaseStore | None = None
     client: Any = None
     session_factory: Any = None
+    # The main agent (the "agent" engine) and its runtime context, built from `graph_deps` on
+    # first use, on the same checkpointer as `graph`.
+    main_graph: CompiledStateGraph | None = None
+    main_deps: MainDeps | None = None
+    graph_deps: GraphDeps | None = None
+
+
+_MAIN_BUILD_LOCK = threading.Lock()
+
+
+def main_engine(runtime: ChatRuntime) -> tuple[CompiledStateGraph, MainDeps]:
+    """The main agent graph and its context, built on first use."""
+    if runtime.main_graph is None or runtime.main_deps is None:
+        with _MAIN_BUILD_LOCK:
+            if runtime.main_graph is None or runtime.main_deps is None:
+                if runtime.graph_deps is None:
+                    raise RuntimeError("The chat runtime cannot build the main agent")
+                runtime.main_deps = main_context(runtime.graph_deps)
+                runtime.main_graph = build_main_graph(
+                    runtime.graph_deps, runtime.graph.checkpointer
+                )
+    return runtime.main_graph, runtime.main_deps
+
+
+def thread_engine(checkpointer, thread_id: str) -> str:
+    """The engine that owns the thread: the one its checkpoint names, or "workflow" for a
+    thread created before the switch (or with no checkpoint)."""
+    saved = checkpointer.get_tuple({"configurable": {"thread_id": thread_id}})
+    if saved is None:
+        return "workflow"
+    return saved.checkpoint["channel_values"].get("engine") or "workflow"
+
+
+def graph_for(runtime: ChatRuntime, thread_id: str) -> tuple[CompiledStateGraph, dict]:
+    """The thread's graph and the extra keyword arguments its runs take."""
+    if thread_engine(runtime.graph.checkpointer, _thread_key(_config(thread_id))) == "agent":
+        graph, deps = main_engine(runtime)
+        return graph, {"context": deps}
+    return runtime.graph, {}
+
+
+def card_writer(runtime: ChatRuntime, thread_id: str) -> tuple[CompiledStateGraph, str]:
+    """The thread's graph and the node a change of its plan card is written as, so the
+    thread's next step stays the end."""
+    key = _thread_key(_config(thread_id))
+    engine = thread_engine(runtime.graph.checkpointer, key)
+    graph = main_engine(runtime)[0] if engine == "agent" else runtime.graph
+    return graph, CARD_NODES[engine]
 
 
 def get_chat_runtime(request: Request) -> ChatRuntime:
@@ -102,6 +160,7 @@ def get_chat_runtime(request: Request) -> ChatRuntime:
             store=request.app.state.store,
             client=client,
             session_factory=SessionFactory,
+            graph_deps=deps,
         )
         request.app.state.chat_runtime = runtime
     return runtime
@@ -116,10 +175,26 @@ class MessageBody(BaseModel):
     locale: Literal["zh", "en"]
 
 
+class ConflictConfirmation(BaseModel):
+    """The answer that confirms a `confirm_conflicts` question: the conflicts it showed."""
+
+    confirm: list[Conflict] = Field(max_length=100)
+
+
 class ResumeBody(BaseModel):
-    # Text or null answers a question (null skips it); the diner card answers with an object.
-    value: Annotated[str, Field(max_length=4000)] | DinerAnswer | None = None
+    # Text or null answers a question (null skips it); the diner card answers with an object,
+    # and the conflict question with its conflicts confirmed (null declines).
+    value: Annotated[str, Field(max_length=4000)] | DinerAnswer | ConflictConfirmation | None = (
+        None
+    )
     locale: Literal["zh", "en"]
+
+
+# The answer type of each pending question kind; any other kind is answered with text.
+ANSWER_TYPES: dict[str | None, type] = {
+    "diners": DinerAnswer,
+    "confirm_conflicts": ConflictConfirmation,
+}
 
 
 def _config(thread_id: str) -> dict[str, Any]:
@@ -133,7 +208,8 @@ def _config(thread_id: str) -> dict[str, Any]:
 def _snapshot(runtime: ChatRuntime, thread_id: str):
     """The thread's state, or 404 when it has no checkpoint."""
     config = _config(thread_id)
-    state = runtime.graph.get_state(config)
+    graph, _ = graph_for(runtime, thread_id)
+    state = graph.get_state(config)
     if not state.config["configurable"].get("checkpoint_id"):
         raise ApiError(404, "thread_not_found")
     return config, state
@@ -294,25 +370,61 @@ def _events_for_update(namespace: tuple, node: str, update: Any) -> Iterator[str
             # The reply's id rides with its card: card actions name it (plan 3c spec 5.1).
             yield event("plan", {**client_card(reply_plans[message.id]), "reply_id": message.id})
     if node == "save_by_words":
-        # A typed save (plan 3b-3a spec 5.4). A card the save's check rewrote (a conflict
-        # marked, a dish that left the library) replaces the shown one in place, as after the
-        # save button; a saved plan tells the client to read the thread's saved state again.
-        # The rewritten card is the newest one, which the update also writes as the current
-        # plan (`recheck`); the other cards in `reply_plans` are unchanged.
-        rewritten = update.get("current_plan")
-        changed = [i for i, card in reply_plans.items() if card == rewritten]
-        if rewritten is not None and changed:
-            yield event("card_updated", {**client_card(rewritten), "reply_id": changed[-1]})
-        if update.get("saved_plan_id") is not None:
-            yield event("saved", {"plan_id": update["saved_plan_id"]})
+        yield from _typed_save_events(update)
+
+
+def _typed_save_events(update: dict) -> Iterator[str]:
+    """The events of a typed save (plan 3b-3a spec 5.4). A card the save's check rewrote (a
+    conflict marked, a dish that left the library) replaces the shown one in place, as after
+    the save button; a saved plan tells the client to read the thread's saved state again.
+    The rewritten card is the newest one, which the update also writes as the current plan
+    (`recheck`); the other cards in `reply_plans` are unchanged."""
+    reply_plans = update.get("reply_plans") or {}
+    rewritten = update.get("current_plan")
+    changed = [i for i, card in reply_plans.items() if card == rewritten]
+    if rewritten is not None and changed:
+        yield event("card_updated", {**client_card(rewritten), "reply_id": changed[-1]})
+    if update.get("saved_plan_id") is not None:
+        yield event("saved", {"plan_id": update["saved_plan_id"]})
+
+
+def agent_events_for_update(namespace: tuple, node: str, update: Any) -> Iterator[str]:
+    """The events of one update of an agent thread's run. The reply and its card come only
+    from the end of the turn, whose update re-adds the final reply (same id) with the turn's
+    card; inside the plan flow, the planner's tool calls report progress as on a workflow
+    thread."""
+    if namespace:
+        yield from _events_for_update(namespace, node, update)
+        return
+    if node in AGENT_NODE_STEPS:
+        yield event("progress", {"step": AGENT_NODE_STEPS[node]})
+    if node == "tools":
+        # A `save_plan` call's update carries the save, as the workflow's typed save does
+        # (other tools' updates may carry the thread's saved plan unchanged). The node's
+        # update is one dict, or a list of them when several calls ran.
+        for part in update if isinstance(update, list) else [update]:
+            if isinstance(part, dict) and _saves(part):
+                yield from _typed_save_events(part)
+    if node == AGENT_FINISH_NODE:
+        yield from _events_for_update(namespace, node, update)
+
+
+def _saves(update: dict) -> bool:
+    """Whether a tools-node update is a `save_plan` call's."""
+    return any(
+        isinstance(m, ToolMessage) and m.name == SAVE_PLAN for m in update.get("messages") or []
+    )
 
 
 def _fail_record(runtime: ChatRuntime, config: dict) -> None:
-    """Finish the planning record of an interrupted run, if it has one."""
+    """Finish the planning record of an interrupted run, if it has one (a main-agent turn
+    keeps its record in `turn_run_id`)."""
     try:
-        values = runtime.graph.get_state(config).values
-        if values.get("run_id") is not None:
-            runtime.recorder.fail(values["run_id"], values.get("retries") or 0)
+        graph, _ = graph_for(runtime, _thread_key(config))
+        values = graph.get_state(config).values
+        key = "turn_run_id" if graph is not runtime.graph else "run_id"
+        if values.get(key) is not None:
+            runtime.recorder.fail(values[key], values.get("retries") or 0)
     except Exception:
         logger.exception("Finishing the planning record failed")
 
@@ -408,8 +520,10 @@ def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
     # closes the planning record, and nothing is yielded afterwards.
     settled = False
     try:
-        for namespace, mode, data in runtime.graph.stream(
-            graph_input, config, stream_mode=["updates", "custom"], subgraphs=True
+        graph, extra = graph_for(runtime, _thread_key(config))
+        events_for = _events_for_update if graph is runtime.graph else agent_events_for_update
+        for namespace, mode, data in graph.stream(
+            graph_input, config, stream_mode=["updates", "custom"], subgraphs=True, **extra
         ):
             if mode == "custom":
                 # A step a node reports while it runs (the `other` node's reply).
@@ -417,8 +531,8 @@ def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
                     yield event("progress", {"step": data["progress"]})
                 continue
             for node, update in data.items():
-                yield from _events_for_update(namespace, node, update)
-        pending = _pending(runtime.graph.get_state(config))
+                yield from events_for(namespace, node, update)
+        pending = _pending(graph.get_state(config))
         settled = True
         if pending:
             yield event("interrupt", pending[0].value)
@@ -450,10 +564,14 @@ def _response(stream: Iterator[str]) -> StreamingResponse:
 @router.post("/threads")
 def create_thread(runtime: RuntimeDep) -> dict[str, str]:
     thread_id = str(uuid.uuid4())
-    # An initial checkpoint, so the thread exists before its first message.
-    runtime.graph.update_state(
-        _config(thread_id), {"messages": [], "locale": "en"}, as_node="__start__"
-    )
+    # An initial checkpoint, so the thread exists before its first message. An agent thread's
+    # checkpoint names its engine, which the thread keeps whatever the setting later says.
+    if get_settings().chat_engine == "agent":
+        graph, _ = main_engine(runtime)
+        seed = {"messages": [], "locale": "en", "engine": "agent"}
+    else:
+        graph, seed = runtime.graph, {"messages": [], "locale": "en"}
+    graph.update_state(_config(thread_id), seed, as_node="__start__")
     return {"thread_id": thread_id}
 
 
@@ -466,7 +584,10 @@ def post_message(
     record_activity(session, thread_id, body.text, body.locale)
     session.commit()
     graph_input = {"messages": [HumanMessage(body.text)], "locale": body.locale}
-    memory = MessageMemory(body.text, body.locale) if extracts_memory(body.text) else None
+    # The memory extraction runs beside workflow threads only.
+    workflow = thread_engine(runtime.graph.checkpointer, _thread_key(config)) == "workflow"
+    extracted = workflow and extracts_memory(body.text)
+    memory = MessageMemory(body.text, body.locale) if extracted else None
     return _response(_stream(runtime, graph_input, config, thread_id, memory))
 
 
@@ -479,10 +600,15 @@ def resume(
     if not pending:
         raise ApiError(409, "nothing_pending")
     value = body.value
-    # The diner card takes an answer object or null; every other question text or null.
-    card = isinstance(pending[0].value, dict) and pending[0].value.get("kind") == "diners"
-    if value is not None and card != isinstance(value, DinerAnswer):
+    # The diner card takes an answer object or null, the conflict question the conflicts it
+    # showed or null, and every other question text or null.
+    asked = pending[0].value
+    kind = asked.get("kind") if isinstance(asked, dict) else None
+    expected = ANSWER_TYPES.get(kind, str)
+    if value is not None and not isinstance(value, expected):
         raise ApiError(422, "wrong_answer_type")
+    if isinstance(value, ConflictConfirmation):
+        value = value.model_dump(mode="json")
     if isinstance(value, DinerAnswer):
         if value.headcount_too_low:
             # The card's total cannot be below the people ticked and added on it.

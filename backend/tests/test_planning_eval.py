@@ -654,8 +654,10 @@ def test_run_folder_layout_and_summary(tmp_path):
     assert folder == tmp_path / "runs" / "RID"
     assert {p.name for p in folder.iterdir()} == {"summary.json", "results.jsonl"}
     assert set(data) == {
-        "run_id", "started_at", "finished_at", "conditions", "timing", "metrics", "scenarios"
+        "run_id", "started_at", "finished_at", "conditions", "timing", "engine", "metrics",
+        "scenarios",
     }
+    assert data["engine"] == "workflow"
     cond = data["conditions"]
     assert set(cond) == {
         "git_commit", "scenarios_file", "library_file", "prompt_version", "prompt_versions",
@@ -3444,7 +3446,7 @@ def _stub_drive(monkeypatch, factory, graph, turns):
     steps = list(turns)
 
     def drive(graph_, factory_, config, scenario, text, answers, cards, questions=None,
-              follow_up=False):
+              follow_up=False, transcript=None):
         sent.append(text)
         graph.values["messages"].append(HumanMessage(text))
         step = steps.pop(0)

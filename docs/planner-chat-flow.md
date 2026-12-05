@@ -403,3 +403,47 @@ In 3b-1 and 3b-1b a follow-up went through three models: the route (`route_v3` �
 | Calls per change turn | Route 1 + parse 1 + the revise step per attempt, up to 3 attempts | At most 7 in all, usually 2 |
 
 No **[Compatibility]** leftover of that flow is in the code: plan 3b-2 (two) removed them with every other branch kept for older threads (its design 5.9), including the chat page's history line for an answered choice card. The modules once named `agent/revise_step.py` and `agent/revision.py` are now `agent/change_text.py` (the change reply's sentences) and `agent/change_rules.py` (the spec, carry-over and limit rules).
+
+---
+
+## 6. The main agent engine (since the main agent plan 1)
+
+Sections 1 to 5 describe the **workflow engine**. A second engine, the **main agent**, runs a chat thread when the thread was created while `CHAT_ENGINE=agent` (`docs/local-development.md`). A thread keeps the engine it was created with: its checkpoint names it (`engine` in the state, read by `thread_engine` in `api/chat.py`), and a thread with no name is a workflow thread. The agent is `build_main_graph` in `backend/minemydinner/agent/main/engine.py`: one tool-calling model (task `chat_agent`) that reads the whole conversation, decides what the message asks for, acts through tools and writes the reply. There is no route, reader, parse or picker call on this engine; the model's own choice of tool replaces them. A whole new meal still goes through the planner: `make_plan` runs the workflow's planning nodes as a nested graph (`build_plan_flow` in `agent/graph.py`).
+
+### One turn
+
+```mermaid
+flowchart TD
+    M["A typed message"] --> TS["TurnStartMiddleware<br/>planning record, turn snapshot, diner labels"]
+    TS --> A["The main agent<br/>(model call: system prompt, context block, messages)"]
+    A -->|"no tool call"| FIN
+    A -->|"tool calls"| T["Tools"]
+    T --> A
+    T -.- RT["search_recipes, get_recipe, get_inventory: read only"]
+    T -.- MP["make_plan ⏸: the plan flow (nested graph)<br/>diner card and request-style question interrupt here"]
+    T -.- CH["change_plan: change by dish ids, in code"]
+    T -.- CC["confirm_conflicts ⏸: asks the user to confirm conflicts, then changes"]
+    T -.- SP["save_plan: the card's save button, for a plan the user has seen"]
+    FIN["FinishTurnMiddleware<br/>limit reply, guarantee check, card on the reply"] --> E["Reply (and card) to the user"]
+```
+
+1. **Start of the turn** (`TurnStartMiddleware`, `agent/main/turn.py`). It starts the turn's `PlanningRun` (prompt version `main_v1`, the tools version), resets the turn's fields (`turn_card`), gives every settled diner a label ("Diner N"), and keeps a snapshot of the thread's persistent keys (`turn_before`) so a failed guarantee check can put them back.
+2. **The agent loop.** Each model call sees the system prompt, the context block and the messages (`planner-what-each-model-sees.md`, Section 16). The model answers with text (the reply) or tool calls. A tool result goes back to the model, which calls another tool or writes the reply. `make_plan` and `confirm_conflicts` run alone (`SoloToolMiddleware`): a call beside one of them is not run and is told to call again after it.
+3. **`make_plan`** (`agent/main/tools_plan.py`) takes a `brief` (what the user wants, quoting the user) and a `request` (a `ParsedRequest`: only what the user stated). It starts the nested plan flow with the conversation's user messages and final replies, the request, and the thread's persistent keys. The flow's interrupts pause the turn inside the tool: the request-style question (text answer) and the diner card (`kind` `diners`, answered with the card's answer object or null). After the answer the tool runs again from its start and the flow resumes from its own checkpoint. The tool returns one of: `needs_answers` (the flow stopped at a gate; the agent asks in its reply), or the plan (`planned`, `closest` or `no_plan`, with the dishes, the planner's note, unmet rules, reasons, missing ingredients and the defaults used). A plan sets `turn_card`, the card the user sees under the turn's reply.
+4. **`change_plan`** (`agent/main/tools_change.py`, `apply_agent_change` in `agent/main/changes.py`) changes the current plan by dish ids: `remove`, `add`, `replace` (`{"out", "in"}`) and a `quote`. A locked dish is removed only when `quote` holds the user's own words from this turn, copied exactly. Code re-checks the changed plan; the result is `changed` (with refused ids and their reasons, and the rules the plan no longer meets), `unchanged`, `no_plan`, or `needs_confirmation`. When a dish to add breaks a diner's rule or has unknown allergens, nothing changes and the result lists the conflicts.
+5. **`confirm_conflicts`** takes the same arguments after the user wants the dish. It raises an interrupt of `kind` `confirm_conflicts` with the conflicts and the dish titles; the chat page shows them as the card's own confirmation does. The resume value is `{"confirm": [the conflicts shown]}` to confirm, or null to decline (`POST /threads/{id}/resume`, `ConflictConfirmation` in `api/chat.py`). Raised before any write, so the tool writes once when it runs again on resume. On a decline the result is `declined` and nothing changes. On a confirmation the change is computed again and only the conflicts the user saw are granted, compared by key: a conflict that appeared since the question is not granted, and the result asks again.
+6. **`save_plan`** saves the newest card as the card's save button does (`saved`, `already`, `blocked`, `nothing`). In the turn that made or changed the plan it returns `not_shown_yet`: only a plan the user has seen is saved.
+7. **End of the turn** (`FinishTurnMiddleware`):
+   - **A limit.** The turn is ended by `MAIN_MODEL_CALL_LIMIT`, `MAIN_TOOL_CALL_LIMIT` or `MAIN_INPUT_TOKEN_BUDGET` (`agent/main/engine.py`), and its reply is the fixed `LIMIT_REPLY`. The token budget stops only a model call that asks for tools (`TokenBudgetMiddleware.after_model`, `agent/budget.py`); a final text answer is kept at any size. A tool call the limit stopped gets the result "Not run: the turn ended.", so the history stays valid.
+   - **The guarantee check** (`check_guarantees`). It runs only when the turn changed the plan (`current_plan` differs from the turn-start snapshot). It fails when a dish is not a library recipe (`not_in_library`) or breaks a diner's rule that no override of the plan covers (`unconfirmed_rule`). Only conflicts new in this turn count: a conflict already open at the turn's start (a rule added after the plan was made) is not the turn's doing. On a failure the thread's persistent keys go back to the turn-start snapshot (the reply cards and the label table stay), the turn's card is dropped, the reply becomes the fixed `GUARANTEE_REPLY`, and the planning record gets a `guarantee` event.
+   - **The card.** The turn's card (`turn_card`) is attached to the final reply (`reply_plans`), so the chat page shows it under that reply. A turn with no card shows none.
+   - The turn's `PlanningRun` is finished; it passes when no limit and no guarantee failure ended the turn.
+
+A hand edit of the card goes through the same API as on the workflow engine, and an agent thread accepts it: a card written from outside the turn is written as the agent's finish node, so the thread's next step stays the end (`card_writer` in `api/chat.py`).
+
+### What the agent engine does not do yet
+
+The workflow engine does these; the agent engine does not, and they come in the main agent plans 2 and 3:
+
+- **Changing the conditions of the meal or who eats.** `change_plan` changes dishes only. The agent has no tool that changes the meal's counts, time limit, stock mode or diners; it can only plan a new meal with `make_plan` or say so in its reply.
+- **Memory.** The memory extraction (`POST /threads/{id}/messages` with `MessageMemory`) runs beside workflow threads only; an agent thread writes no recipe notes and no ratings, and the agent is given no notes.

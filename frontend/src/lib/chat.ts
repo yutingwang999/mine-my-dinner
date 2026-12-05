@@ -180,9 +180,20 @@ export type DinerAnswer = {
 /** The history summary of a confirmed card: friends' and guests' names, and how many more. */
 export type DinerSummary = { self: boolean; names: string[]; others: number };
 
+/** The agent asks to confirm the conflicts of a dish it is adding; `titles` are keyed by recipe id. */
+export type ConfirmConflictsPending = {
+  kind: "confirm_conflicts";
+  conflicts: Conflict[];
+  titles: Record<string, string>;
+};
+
+/** Confirming resumes with the exact conflicts shown (the backend takes only these); cancelling resumes with null. */
+export type ConfirmAnswer = { confirm: Conflict[] };
+
 export type Pending =
   | { kind: "request_style" }
   | DinersPending
+  | ConfirmConflictsPending
   | {
       kind: "question";
       fields: string[];
@@ -358,7 +369,7 @@ export function sendMessage(threadId: string, text: string, locale: Locale): Pro
 /** Answers a pending question with text, or the diner card with its answer; null skips it. */
 export function resume(
   threadId: string,
-  value: string | DinerAnswer | null,
+  value: string | DinerAnswer | ConfirmAnswer | null,
   locale: Locale,
 ): Promise<Response> {
   return post(`/api/chat/threads/${threadId}/resume`, { value, locale });

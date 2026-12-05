@@ -1,0 +1,70 @@
+"""The main agent: one tool-calling agent that reads the whole conversation and acts through
+tools. A whole new meal goes through the plan flow inside `make_plan`."""
+
+from langchain.agents import create_agent
+from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langgraph.graph.state import CompiledStateGraph
+
+from minemydinner.agent.budget import TokenBudgetMiddleware
+from minemydinner.agent.graph import GraphDeps, build_plan_flow
+from minemydinner.agent.main.state import MainDeps, MainState
+from minemydinner.agent.main.tools_change import CHANGE_TOOLS
+from minemydinner.agent.main.tools_plan import PLAN_TOOLS
+from minemydinner.agent.main.tools_read import READ_TOOLS
+from minemydinner.agent.main.turn import (
+    ContextMiddleware,
+    FinishTurnMiddleware,
+    LabelsMiddleware,
+    SoloToolMiddleware,
+    TurnStartMiddleware,
+)
+from minemydinner.agent.middleware import CallLayerMiddleware
+from minemydinner.agent.request import load_prompt
+from minemydinner.llm.registry import build_chat_model
+
+# Per turn (starting values, tuned in evaluation). A turn a limit ends gets the fixed reply.
+MAIN_MODEL_CALL_LIMIT = 8
+MAIN_TOOL_CALL_LIMIT = 12
+# The most input tokens one main-agent model call may carry (TokenBudgetMiddleware).
+MAIN_INPUT_TOKEN_BUDGET = 32000
+
+
+def main_context(deps: GraphDeps) -> MainDeps:
+    """The runtime context the caller passes on every invoke of the main graph."""
+    return MainDeps(
+        session_factory=deps.session_factory,
+        client=deps.client,
+        recorder=deps.recorder,
+        graph_deps=deps,
+        plan_flow=build_plan_flow(deps),
+    )
+
+
+def build_main_graph(deps: GraphDeps, checkpointer, task: str = "chat_agent") -> CompiledStateGraph:
+    """The main agent with its middleware. Its model is only a placeholder: the call layer
+    swaps in the model of each attempt `LLMClient.run_task` makes for `task`. The planner
+    that `make_plan` runs keeps `deps.task`."""
+    config = deps.client.config
+    settings = config.tasks[task]
+    placeholder = build_chat_model(config.models[settings.primary], settings.timeout_seconds)
+    return create_agent(
+        model=placeholder,
+        tools=READ_TOOLS + PLAN_TOOLS + CHANGE_TOOLS,
+        system_prompt=load_prompt("main"),
+        middleware=[
+            TurnStartMiddleware(deps),
+            LabelsMiddleware(deps),
+            ContextMiddleware(deps),
+            CallLayerMiddleware(
+                deps.client, task, deps.recorder, step="main", run_key="turn_run_id"
+            ),
+            TokenBudgetMiddleware(MAIN_INPUT_TOKEN_BUDGET, deps.recorder, run_key="turn_run_id"),
+            ModelCallLimitMiddleware(run_limit=MAIN_MODEL_CALL_LIMIT),
+            ToolCallLimitMiddleware(run_limit=MAIN_TOOL_CALL_LIMIT),
+            SoloToolMiddleware(),
+            FinishTurnMiddleware(deps),
+        ],
+        state_schema=MainState,
+        context_schema=MainDeps,
+        checkpointer=checkpointer,
+    )

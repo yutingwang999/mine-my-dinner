@@ -109,7 +109,7 @@ def test_repository_config_matches_design():
         assert config.tasks[task].requires == ["strict_json"]
 
 
-def test_repository_config_lists_every_task_and_only_planning_is_essential():
+def test_repository_config_lists_every_task_and_only_planning_and_chat_are_essential():
     config = load_llm_config(REPO_CONFIG)
     assert set(config.tasks) == {
         "extraction",
@@ -117,6 +117,8 @@ def test_repository_config_lists_every_task_and_only_planning_is_essential():
         "allergen_suggestions",
         "planning",
         "planning_eval",
+        "chat_agent",
+        "chat_agent_eval",
         "memory",
         "memory_eval",
         "memory_match",
@@ -124,7 +126,10 @@ def test_repository_config_lists_every_task_and_only_planning_is_essential():
         "embeddings",
         "smoke",
     }
-    assert {name for name, task in config.tasks.items() if task.essential} == {"planning"}
+    assert {name for name, task in config.tasks.items() if task.essential} == {
+        "planning",
+        "chat_agent",
+    }
 
 
 def test_repository_config_sets_tool_options_for_openai_fallback():
@@ -139,6 +144,19 @@ def test_repository_config_has_non_essential_planning_eval():
     assert evaluation.candidates == planning.candidates
     assert evaluation.requires == planning.requires
     assert evaluation.timeout_seconds == planning.timeout_seconds
+
+
+def test_repository_config_has_chat_agent_and_its_evaluation_task():
+    cfg = load_llm_config(REPO_CONFIG)
+    chat, evaluation = cfg.tasks["chat_agent"], cfg.tasks["chat_agent_eval"]
+    assert provider_of(cfg, "chat_agent", "primary") == "deepseek"
+    assert provider_of(cfg, "chat_agent", "fallback") == "openai"
+    assert chat.requires == ["tool_calling"] and chat.essential is True
+    assert chat.timeout_seconds == 60
+    assert evaluation.essential is False
+    assert evaluation.candidates == chat.candidates
+    assert evaluation.requires == chat.requires
+    assert evaluation.timeout_seconds == chat.timeout_seconds
 
 
 def test_chat_models_declare_cached_price_and_context_window():

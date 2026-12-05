@@ -105,3 +105,7 @@ class ChatState(TypedDict):
     # fingerprint (`{"reply_id", "fingerprint"}`).
     saved_plan_id: int | None
     saved_plans: dict[str, dict]
+    # The plan flow's gate (`build_plan_flow`): what the request still needs before planning,
+    # `{"kind": "needs_answers", "fields": [...]}` with the count `problem` when there is one;
+    # None when the flow planned.
+    plan_gate: dict | None
