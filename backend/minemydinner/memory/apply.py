@@ -7,7 +7,7 @@ the Store.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -25,6 +25,7 @@ from minemydinner.llm.client import StructuredResult
 from minemydinner.memory.extraction import (
     ALLERGEN_NAMES_ZH,
     MEMORY_PROMPT_VERSION,
+    LabelledNote,
     MemoryContext,
     MemoryExtraction,
     NoteItem,
@@ -34,6 +35,7 @@ from minemydinner.memory.extraction import (
     RuleItem,
 )
 from minemydinner.memory.matching import (
+    MATCH_MIN_SCORE,
     MATCH_PROMPT_VERSION,
     MATCH_TOP_K,
     Matcher,
@@ -44,7 +46,11 @@ from minemydinner.memory.matching import (
 from minemydinner.memory.store import (
     add_note,
     add_taste_preference,
+    get_note,
+    list_notes,
     list_taste_preferences,
+    note_complaint,
+    replace_note,
     replace_taste_preference,
     restate_taste_preference,
 )
@@ -61,6 +67,12 @@ DEICTIC_DISHES = frozenset(
         "the meal",
     }
 )
+
+# A listed dish (card or recent) is a candidate for a name it shares this much with (the
+# matching score, `rank_dishes`), or whose title contains the name. Lower than
+# MATCH_MIN_SCORE for a Chinese name, so "鸡蛋" reaches 番茄炒蛋 (one shared character of
+# a short name); a Latin-script name keeps MATCH_MIN_SCORE, as letters overlap far more.
+LISTED_MIN_SCORE = 0.3
 
 RULE_TYPES = {"restriction": "dietary restriction", "dislike": "dislike"}
 # Rule strength: a rule is covered by an equal-target rule of the same or a stronger type.
@@ -89,6 +101,9 @@ class DishResolution(BaseModel):
     match_model: str | None = None
     # The candidates are the conversation card's dishes (not recent plans' or library ones).
     on_card: bool = False
+    # The candidates that are dishes of the conversation's card, when only some are (a name's
+    # listed hits beside library titles).
+    card_ids: list[int] = []
 
 
 @dataclass(frozen=True)
@@ -106,13 +121,13 @@ class MemoryTurn:
 # ---- which dish ----
 
 
-def library_titles(session: Session) -> Library:
+def library_titles(session: Session, aliases: dict[str, str] | None = None) -> Library:
     """Library recipes by title (spec 6.4): exactly one exact title (case folded) is the
     recipe. Otherwise the exact titles, or the titles containing the name, are the candidates,
     ranked by the matching score, even a single one (a containing title is never written
     without the matching model being sure or the user choosing); none makes the similar
-    titles the candidates. Containing is `title_has_name`."""
-    aliases: dict[str, str] | None = None
+    titles the candidates. Containing is `title_has_name`. `aliases` are the dictionary's
+    (read when first needed if not given)."""
 
     def find(name: str) -> TitleMatches:
         nonlocal aliases
@@ -161,18 +176,49 @@ def _pick(dishes: list[RecentDish], on_card: bool) -> DishResolution:
     return DishResolution(kind="none")
 
 
-def _by_name(name: str, library: Library, matcher: Matcher | None) -> DishResolution:
-    """A single exact title, else the matching model over the candidates, containing titles
-    included (spec 6.4: only after the plain title match finds no single exact recipe); no
-    candidates is not found, without a model call. Without a matcher, or when the model is
-    unsure, names an id outside the candidates, or fails, the user chooses."""
+def listed_hits(
+    name: str, listed: Sequence[RecentDish], aliases: dict[str, str]
+) -> list[RecentDish]:
+    """The listed dishes the name may mean, scored as retrieval scores titles (the
+    dictionary's aliases, character overlap), best first, at most MATCH_TOP_K: those scoring
+    at least LISTED_MIN_SCORE (MATCH_MIN_SCORE for a name with no Chinese character), or
+    whose title contains the name."""
+    bar = LISTED_MIN_SCORE if any(is_cjk(char) for char in name) else MATCH_MIN_SCORE
+    hits = [
+        dish
+        for score, dish in rank_dishes(name, listed, aliases)
+        if score >= bar or title_has_name(name, dish.title)
+    ]
+    return hits[:MATCH_TOP_K]
+
+
+def _by_name(
+    name: str,
+    library: Library,
+    matcher: Matcher | None,
+    listed: list[RecentDish],
+    card_ids: set[int],
+) -> DishResolution:
+    """A single exact title, else the matching model over the candidates: the listed dishes
+    the name fits (goal 4 of the memory_v3 design), then the library's containing or similar
+    titles (spec 6.4: only after the plain title match finds no single exact recipe), at most
+    MATCH_TOP_K in all; no candidates is not found, without a model call. Without a matcher,
+    or when the model is unsure, names an id outside the candidates, or fails, the user
+    chooses; a candidate on the conversation's card (`card_ids`) is offered as a card dish,
+    with no saved date."""
     found = library(name)
     if found.single is not None:
         return DishResolution(kind="one", recipe=found.single)
-    candidates = found.candidates
+    ids = {dish.recipe_id for dish in listed}
+    candidates = [*listed, *(dish for dish in found.candidates if dish.recipe_id not in ids)]
+    candidates = [
+        dish.model_copy(update={"saved_on": None}) if dish.recipe_id in card_ids else dish
+        for dish in candidates[:MATCH_TOP_K]
+    ]
     if not candidates:
         return DishResolution(kind="none")
-    choose = DishResolution(kind="choose", candidates=candidates)
+    on_card = [dish.recipe_id for dish in candidates if dish.recipe_id in card_ids]
+    choose = DishResolution(kind="choose", candidates=candidates, card_ids=on_card)
     answer = matcher(name, candidates) if matcher is not None else None
     if answer is None or not answer.parsed.sure:
         return choose
@@ -192,10 +238,13 @@ def resolve_dish(
     context: MemoryContext,
     library: Library,
     matcher: Matcher | None = None,
+    aliases: dict[str, str] | None = None,
 ) -> DishResolution:
     """Spec 6.4: a listed recipe id, else the library by name (only one exact title is the
-    recipe; otherwise the matching model over the containing or similar titles), else (no
-    usable name) the conversation's card or the recent dishes."""
+    recipe; otherwise the matching model over the listed dishes the name fits, then the
+    containing or similar titles), else (no usable name) the conversation's card or the
+    recent dishes. `aliases` are the dictionary's, for scoring the listed dishes (none when
+    not given)."""
     listed: dict[int, RecentDish] = {}
     for item in (*context.recent, *context.conversation_dishes):
         listed.setdefault(item.recipe_id, item)
@@ -203,7 +252,9 @@ def resolve_dish(
         return DishResolution(kind="one", recipe=listed[recipe_id])
     name = dish.strip()
     if name and name.casefold() not in DEICTIC_DISHES:
-        return _by_name(name, library, matcher)
+        hits = listed_hits(name, list(listed.values()), aliases or {})
+        card_ids = {item.recipe_id for item in context.conversation_dishes}
+        return _by_name(name, library, matcher, hits, card_ids)
     if context.conversation_dishes:
         card = [dish.model_copy(update={"saved_on": None}) for dish in context.conversation_dishes]
         return _pick(card, on_card=True)
@@ -213,29 +264,66 @@ def resolve_dish(
 # ---- decisions ----
 
 
+@dataclass(frozen=True)
+class NoteAction:
+    """What a note item does once its label is checked: `target` is the listed note it acts
+    on (None for an add)."""
+
+    action: Literal["add", "same", "replaces"]
+    target: LabelledNote | None = None
+
+
+ADD = NoteAction("add")
+
+
+def note_actions(
+    items: Sequence[tuple[NoteItem, int | None]],
+    dish_notes: dict[int, list[LabelledNote]],
+) -> list[NoteAction]:
+    """The effective action of each note item of one message, in order, from the items with
+    the recipe id each resolved to (None when it resolved to no single dish) and the
+    context's labelled notes. Pure: no Store or database access (the memory evaluation runs
+    it too). A `same` or `replaces` keeps its target only when the label is one of that
+    dish's labels in the context; an unknown label or another dish's label is an add. The
+    first item acting on a label wins; a later one on the same label is an add, so no note
+    is lost. Whether the note still holds the shown text is checked when writing."""
+    claimed: set[str] = set()
+    actions: list[NoteAction] = []
+    for item, recipe_id in items:
+        label = (item.target or "").strip()
+        shown = dish_notes.get(recipe_id, []) if recipe_id is not None else []
+        target = next((note for note in shown if note.label == label), None)
+        if item.action == "add" or target is None or target.label in claimed:
+            actions.append(ADD)
+            continue
+        claimed.add(target.label)
+        actions.append(NoteAction(item.action, target))
+    return actions
+
+
 def _dish_decision(
     session: Session,
     store: BaseStore,
     item: RatingItem | NoteItem,
-    context: MemoryContext,
-    library: Library,
+    found: DishResolution,
     write_id: int,
-    matcher: Matcher | None,
+    note_action: NoteAction,
 ) -> dict[str, Any]:
-    found = resolve_dish(item.dish, item.recipe_id, context, library, matcher)
     if found.kind == "none":
         return {"kind": item.type, "state": "not_found", "dish": item.dish.strip()}
     if found.kind == "choose":
+        # The user's pick is written as an add (`lines.choose_line`): a note's action and
+        # target are not kept, its complaint marker is.
         return {
             "kind": item.type,
             "state": "choose",
-            **item.model_dump(exclude={"type", "recipe_id"}),
+            **item.model_dump(exclude={"type", "recipe_id", "action", "target"}),
             "candidates": [
                 {
                     "recipe_id": dish.recipe_id,
                     "title": dish.title,
                     "saved_on": dish.saved_on.isoformat() if dish.saved_on else None,
-                    "on_card": found.on_card,
+                    "on_card": found.on_card or dish.recipe_id in found.card_ids,
                 }
                 for dish in found.candidates
             ],
@@ -245,7 +333,7 @@ def _dish_decision(
     if isinstance(item, RatingItem):
         decision = apply_rating(session, recipe, item.score)
     else:
-        decision = apply_note(store, recipe, item.text, write_id)
+        decision = apply_note(store, recipe, item.text, write_id, item.complaint, note_action)
     if found.matched_from is not None:
         decision["said"] = found.matched_from
         decision["match"] = {"prompt_version": MATCH_PROMPT_VERSION, "model": found.match_model}
@@ -271,17 +359,59 @@ def apply_rating(session: Session, recipe: RecentDish, score: int) -> dict[str, 
 
 
 def apply_note(
-    store: BaseStore, recipe: RecentDish, text: str, write_id: int | None
+    store: BaseStore,
+    recipe: RecentDish,
+    text: str,
+    write_id: int | None,
+    complaint: bool | None,
+    note_action: NoteAction = ADD,
 ) -> dict[str, Any]:
-    note = add_note(store, recipe.recipe_id, text, "chat", write_id)
-    return {
+    """Write one note. A target that no longer holds the text the context showed (edited or
+    deleted since) makes the item an add. `same` writes nothing (state `known`, the existing
+    note's key and text). `replaces` changes the target's text and marker in place, keeping
+    the old ones for undo; a replacing text equal to a note the dish has is `known`, as an
+    equal add is. An add equal to an existing note is `known`. `complaint` None stores no
+    marker."""
+    text = text.strip()
+    decision: dict[str, Any] = {
         "kind": "note",
-        "state": "applied" if note is not None else "known",
+        "state": "applied",
+        "action": "add",
         "recipe_id": recipe.recipe_id,
         "title": recipe.title,
-        "text": text.strip(),
-        "note_key": note.key if note is not None else None,
+        "text": text,
+        "complaint": complaint,
+        "note_key": None,
     }
+    target = note_action.target
+    current = get_note(store, recipe.recipe_id, target.key) if target is not None else None
+    if target is None or current is None or current.text != target.text:
+        note_action = ADD
+    if note_action.action == "same":
+        assert current is not None
+        # The stored note's marker (None when it has none), as its text and key are.
+        return {**decision, "state": "known", "action": "same", "text": current.text,
+                "complaint": note_complaint(store, recipe.recipe_id, current.key),
+                "note_key": current.key}
+    if note_action.action == "replaces":
+        assert current is not None
+        if any(_same_text(note.text, text) for note in list_notes(store, recipe.recipe_id)):
+            return {**decision, "state": "known"}
+        previous = replace_note(store, recipe.recipe_id, current.key, text, complaint)
+        assert previous is not None
+        return {
+            **decision,
+            "action": "replaces",
+            "note_key": current.key,
+            "replaced_text": previous["text"],
+            "replaced_complaint": previous.get("complaint"),
+            # Whether the old note had a marker at all: an undo restores its absence too.
+            "replaced_marked": "complaint" in previous,
+        }
+    note = add_note(store, recipe.recipe_id, text, "chat", write_id, complaint)
+    if note is None:
+        return {**decision, "state": "known"}
+    return {**decision, "note_key": note.key}
 
 
 def _same_text(left: str, right: str) -> bool:
@@ -490,13 +620,31 @@ def apply_extraction(
         )
         session.add(row)
         session.flush()
-        library = library_titles(session)
+        dish_items = {
+            index: item
+            for index, item in enumerate(items)
+            if isinstance(item, RatingItem | NoteItem)
+        }
+        aliases = dictionary_aliases(session) if dish_items else {}
+        library = library_titles(session, aliases)
+        # Every dish first (the matching calls), then the notes' labels, then the writes in
+        # the items' order.
+        found = {
+            index: resolve_dish(item.dish, item.recipe_id, context, library, matcher, aliases)
+            for index, item in dish_items.items()
+        }
+        notes = [(index, item) for index, item in dish_items.items() if isinstance(item, NoteItem)]
+        resolved = [(item, _single_id(found[index])) for index, item in notes]
+        checked = note_actions(resolved, context.dish_notes)
+        actions = dict(zip([index for index, _ in notes], checked, strict=True))
         rules: tuple[int, list[DietaryRule]] | None = None
         decisions: list[dict[str, Any]] = []
-        for item in items:
+        for index, item in enumerate(items):
             if isinstance(item, RatingItem | NoteItem):
                 decisions.append(
-                    _dish_decision(session, store, item, context, library, row.id, matcher)
+                    _dish_decision(
+                        session, store, item, found[index], row.id, actions.get(index, ADD)
+                    )
                 )
             elif isinstance(item, PreferenceItem):
                 decisions.append(_preference_decision(store, item, row.id))
@@ -519,6 +667,10 @@ def apply_extraction(
         decisions=decisions,
         only_memory=result.parsed.only_memory,
     )
+
+
+def _single_id(found: DishResolution) -> int | None:
+    return found.recipe.recipe_id if found.kind == "one" and found.recipe else None
 
 
 def client_memory(write: MemoryWrite) -> dict[str, Any]:

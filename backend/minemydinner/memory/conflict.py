@@ -1,9 +1,10 @@
 """Whether the memory a message stated touches the plan card (spec 6.3, added 2026-12-03).
 
 On a memory-only turn that reaches the `other` node, the reply asks whether to adjust the
-plan when the memory concerns a dish on the card: a bad rating of that dish, or a
-preference that a small model call finds some dishes go against. Computed inside the memory
-job, so the `other` node only reads `MemoryTurn.conflicts`.
+plan when the memory concerns a dish on the card: a bad rating of that dish, a complaint
+note written about it in this turn, or a preference that a small model call finds some
+dishes go against. Computed inside the memory job, so the `other` node only reads
+`MemoryTurn.conflicts`.
 """
 
 import logging
@@ -79,6 +80,16 @@ def find_plan_conflicts(
     return [rid for rid in dict.fromkeys(answer.parsed.recipe_ids) if rid in on_card]
 
 
+def asks_swap(decision: dict[str, Any]) -> bool:
+    """A rating of SWAP_MAX_SCORE or lower, or a complaint note this turn wrote (added or
+    replacing; a `same` note wrote nothing, and a note with no marker is no complaint)."""
+    if decision.get("kind") == "rating":
+        return decision.get("score", 5) <= SWAP_MAX_SCORE
+    if decision.get("kind") == "note":
+        return decision.get("complaint") is True and decision.get("state") == "applied"
+    return False
+
+
 def plan_conflicts(
     client: LLMClient,
     task: str,
@@ -93,10 +104,7 @@ def plan_conflicts(
     found: list[dict[str, Any]] = []
     for decision in decisions:
         recipe_id = decision.get("recipe_id")
-        # Only a low rating asks to swap a dish; a note is stored and asks nothing.
-        if decision.get("kind") != "rating" or recipe_id not in titles:
-            continue
-        if decision.get("score", 5) > SWAP_MAX_SCORE:
+        if recipe_id not in titles or not asks_swap(decision):
             continue
         if not any(c["recipe_id"] == recipe_id for c in found):
             found.append({"recipe_id": recipe_id, "title": titles[recipe_id], "reason": "dish"})

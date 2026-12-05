@@ -5,20 +5,34 @@ from langgraph.store.memory import InMemoryStore
 from sqlalchemy import select
 
 from minemydinner.llm.client import StructuredResult
-from minemydinner.memory.apply import apply_extraction, client_memory, library_titles, resolve_dish
+from minemydinner.memory.apply import (
+    NoteAction,
+    apply_extraction,
+    client_memory,
+    library_titles,
+    note_actions,
+    resolve_dish,
+)
 from minemydinner.memory.extraction import (
     MEMORY_PROMPT_VERSION,
+    LabelledNote,
     MemoryContext,
     MemoryExtraction,
+    NoteItem,
     RecentDish,
+    labelled_dish_notes,
     recent_dishes,
 )
+from minemydinner.memory.matching import MATCH_TOP_K, DishMatch
 from minemydinner.memory.store import (
     add_note,
     add_taste_preference,
+    delete_note,
     list_notes,
     list_taste_preferences,
+    update_note,
 )
+from minemydinner.memory.turns import memory_turn_reply
 from minemydinner.models import DietaryRule, MealPlan, MealPlanItem, MemoryWrite, Rating
 from minemydinner.settings import Settings, local_date
 from tests.planningfakes import make_recipe, rule, self_diner
@@ -26,6 +40,7 @@ from tests.recipefakes import by_zh, count, seeded  # noqa: F401
 
 
 def _context(store=None, recent=(), conversation=()) -> MemoryContext:
+    """The context the memory job would build; with a store, the listed dishes' notes too."""
     return MemoryContext(
         today=date(2026, 12, 5),
         locale="zh",
@@ -33,6 +48,9 @@ def _context(store=None, recent=(), conversation=()) -> MemoryContext:
         rules=[],
         recent=list(recent),
         conversation_dishes=list(conversation),
+        dish_notes=(
+            labelled_dish_notes(store, [*recent, *conversation]) if store is not None else {}
+        ),
     )
 
 
@@ -81,11 +99,12 @@ def test_note_is_saved_with_the_write_id(session, seeded, memory_store):
 
     [note] = list_notes(memory_store, dish.id)
     assert turn.decisions == [
-        {"kind": "note", "state": "applied", "recipe_id": dish.id, "title": "红烧肉",
-         "text": "咸了，减盐", "note_key": note.key}
+        {"kind": "note", "state": "applied", "action": "add", "recipe_id": dish.id,
+         "title": "红烧肉", "text": "咸了，减盐", "complaint": False, "note_key": note.key}
     ]
     stored = memory_store.get(("recipe_notes", str(dish.id)), note.key)
     assert stored.value["write_id"] == turn.write_id
+    assert stored.value["complaint"] is False
 
 
 def test_note_equal_text_is_known(session, seeded, memory_store):
@@ -99,6 +118,171 @@ def test_note_equal_text_is_known(session, seeded, memory_store):
     assert turn.decisions[0]["state"] == "known"
     assert turn.decisions[0]["kind"] == "note"
     assert len(list_notes(memory_store, dish.id)) == 1
+
+
+def _note(text, action="add", target=None, complaint=False, dish="红烧肉", recipe_id=None):
+    return {"type": "note", "dish": dish, "recipe_id": recipe_id, "text": text,
+            "complaint": complaint, "action": action, "target": target}
+
+
+def _value(store, recipe_id, key):
+    return store.get(("recipe_notes", str(recipe_id)), key).value
+
+
+def _with_note(session, store, text="咸了，减盐", title="红烧肉"):
+    """A listed dish with one note, and the context that shows it as n1."""
+    dish = make_recipe(session, title, "meat dish")
+    note = add_note(store, dish.id, text, "chat", None, complaint=True)
+    context = _context(store, recent=[_dish(dish)])
+    assert context.dish_notes[dish.id] == [LabelledNote(label="n1", key=note.key, text=text)]
+    return dish, note, context
+
+
+def test_note_same_known_no_write(session, seeded, memory_store):
+    dish, note, context = _with_note(session, memory_store)
+
+    # The item says "not a complaint"; the decision shows the stored note's marker.
+    turn = _apply(session, memory_store, [
+        _note("有点咸", "same", "n1", complaint=False, recipe_id=dish.id)
+    ], context)
+
+    assert turn.decisions == [
+        {"kind": "note", "state": "known", "action": "same", "recipe_id": dish.id,
+         "title": "红烧肉", "text": "咸了，减盐", "complaint": True, "note_key": note.key}
+    ]
+    assert [n.key for n in list_notes(memory_store, dish.id)] == [note.key]
+    assert memory_turn_reply(turn.decisions, "zh") == "好的，之前已经记过了。"
+
+
+def test_note_same_on_an_unmarked_note_has_no_marker(session, seeded, memory_store):
+    dish = make_recipe(session, "红烧肉", "meat dish")
+    add_note(memory_store, dish.id, "多放葱", "page", None)
+    context = _context(memory_store, recent=[_dish(dish)])
+
+    turn = _apply(session, memory_store, [
+        _note("葱多一点", "same", "n1", complaint=True, recipe_id=dish.id)
+    ], context)
+
+    assert (turn.decisions[0]["action"], turn.decisions[0]["complaint"]) == ("same", None)
+
+
+def test_note_replaces_in_place(session, seeded, memory_store):
+    dish, note, context = _with_note(session, memory_store, "减盐")
+
+    turn = _apply(session, memory_store, [
+        _note("盐刚好", "replaces", "n1", recipe_id=dish.id)
+    ], context)
+
+    assert turn.decisions == [
+        {"kind": "note", "state": "applied", "action": "replaces", "recipe_id": dish.id,
+         "title": "红烧肉", "text": "盐刚好", "complaint": False, "note_key": note.key,
+         "replaced_text": "减盐", "replaced_complaint": True, "replaced_marked": True}
+    ]
+    [kept] = list_notes(memory_store, dish.id)
+    assert (kept.key, kept.text) == (note.key, "盐刚好")
+    assert _value(memory_store, dish.id, note.key)["complaint"] is False
+    # A replacing note wrote something: the plain reply, not "already had that".
+    assert memory_turn_reply(turn.decisions, "zh") == "好的，记下了。"
+
+
+def test_note_replaces_with_an_existing_text_is_known(session, seeded, memory_store):
+    dish, note, _ = _with_note(session, memory_store, "减盐")
+    add_note(memory_store, dish.id, "少放酱油", "page", None)
+    context = _context(memory_store, recent=[_dish(dish)])
+    label = next(n.label for n in context.dish_notes[dish.id] if n.key == note.key)
+
+    turn = _apply(session, memory_store, [
+        _note("少放酱油", "replaces", label, recipe_id=dish.id)
+    ], context)
+
+    assert (turn.decisions[0]["state"], turn.decisions[0]["action"]) == ("known", "add")
+    assert {n.text for n in list_notes(memory_store, dish.id)} == {"减盐", "少放酱油"}
+
+
+def test_note_target_other_dish_or_unknown_is_add(session, seeded, memory_store):
+    dish = make_recipe(session, "红烧肉", "meat dish")
+    other = make_recipe(session, "清炒白菜")
+    mine = add_note(memory_store, dish.id, "减盐", "chat", None)
+    theirs = add_note(memory_store, other.id, "少放油", "chat", None)
+    context = _context(memory_store, recent=[_dish(dish), _dish(other)])
+    other_label = context.dish_notes[other.id][0].label
+
+    turn = _apply(session, memory_store, [
+        _note("盐刚好", "replaces", other_label, recipe_id=dish.id),
+        _note("多放糖", "same", "n9", recipe_id=dish.id),
+    ], context)
+
+    assert [(d["state"], d["action"]) for d in turn.decisions] == [
+        ("applied", "add"), ("applied", "add")
+    ]
+    assert {n.text for n in list_notes(memory_store, dish.id)} == {"减盐", "盐刚好", "多放糖"}
+    assert _value(memory_store, other.id, theirs.key)["text"] == "少放油"
+    assert _value(memory_store, dish.id, mine.key)["text"] == "减盐"
+
+
+def test_note_target_changed_since_context_is_add(session, seeded, memory_store):
+    dish, note, context = _with_note(session, memory_store, "减盐")
+    gone = add_note(memory_store, dish.id, "少放油", "page", None)
+    context = _context(memory_store, recent=[_dish(dish)])
+    labels = {n.key: n.label for n in context.dish_notes[dish.id]}
+    # Between the context and the writes: one note edited on the page, one deleted.
+    update_note(memory_store, dish.id, note.key, "少放盐")
+    delete_note(memory_store, dish.id, gone.key)
+
+    turn = _apply(session, memory_store, [
+        _note("盐刚好", "replaces", labels[note.key], recipe_id=dish.id),
+        _note("油刚好", "same", labels[gone.key], recipe_id=dish.id),
+    ], context)
+
+    assert [(d["state"], d["action"]) for d in turn.decisions] == [
+        ("applied", "add"), ("applied", "add")
+    ]
+    assert {n.text for n in list_notes(memory_store, dish.id)} == {"少放盐", "盐刚好", "油刚好"}
+
+
+def test_two_items_same_label_first_wins(session, seeded, memory_store):
+    dish, note, context = _with_note(session, memory_store, "减盐")
+
+    turn = _apply(session, memory_store, [
+        _note("盐刚好", "replaces", "n1", recipe_id=dish.id),
+        _note("咸了", "same", "n1", recipe_id=dish.id),
+    ], context)
+
+    assert [(d["state"], d["action"]) for d in turn.decisions] == [
+        ("applied", "replaces"), ("applied", "add")
+    ]
+    assert {n.text for n in list_notes(memory_store, dish.id)} == {"盐刚好", "咸了"}
+
+
+def test_note_actions_is_pure():
+    listed = {
+        1: [LabelledNote(label="n1", key="k1", text="减盐")],
+        2: [LabelledNote(label="n2", key="k2", text="少放油")],
+    }
+
+    def item(action, target):
+        return NoteItem.model_validate(_note("x", action, target))
+
+    actions = note_actions(
+        [
+            (item("same", "n2"), 1),  # a label of another dish
+            (item("replaces", "n1"), None),  # no single dish
+            (item("replaces", " n1 "), 1),
+            (item("same", "n1"), 1),  # the label is taken
+            (item("add", "n2"), 2),  # an add keeps no target
+            (item("same", "n2"), 2),
+        ],
+        listed,
+    )
+
+    assert actions == [
+        NoteAction("add"),
+        NoteAction("add"),
+        NoteAction("replaces", listed[1][0]),
+        NoteAction("add"),
+        NoteAction("add"),
+        NoteAction("same", listed[2][0]),
+    ]
 
 
 # ---- preferences ----
@@ -402,14 +586,112 @@ def test_deictic_dish_with_several_recent_dishes_is_a_choice(session, seeded, me
          "complaint": False, "action": "add"}
     ], context)
 
+    # The choice keeps the marker; the user's pick is written as an add.
     assert turn.decisions == [
         {"kind": "note", "state": "choose", "dish": "这个菜", "text": "少放油",
-         "complaint": False, "action": "add", "target": None,
+         "complaint": False,
          "candidates": [
              {"recipe_id": one.id, "title": "清炒白菜", "saved_on": None, "on_card": False},
              {"recipe_id": two.id, "title": "红烧肉", "saved_on": None, "on_card": False}]}
     ]
     assert list_notes(memory_store, one.id) == [] and list_notes(memory_store, two.id) == []
+
+
+def test_listed_dish_by_ingredient_goes_to_matcher(session, seeded, memory_store):
+    listed = make_recipe(session, "番茄炒蛋")
+    library = make_recipe(session, "蒸鸡蛋羹")
+    asked: list[tuple[str, list[int]]] = []
+
+    def matcher(said, candidates):
+        asked.append((said, [dish.recipe_id for dish in candidates]))
+        return None  # failed: the user chooses
+
+    result = StructuredResult(
+        MemoryExtraction.model_validate({"items": [_note("少放糖", dish="鸡蛋")]}),
+        "openai:test-model", False,
+    )
+    turn = apply_extraction(
+        session, memory_store, "thread-1", 2, "鸡蛋有点甜", "zh", result,
+        _context(recent=[_dish(listed)]), matcher=matcher,
+    )
+
+    assert asked == [("鸡蛋", [listed.id, library.id])]
+    assert [c["recipe_id"] for c in turn.decisions[0]["candidates"]] == [listed.id, library.id]
+
+
+def _matched(session, store, context, name="鸡蛋", answer=None):
+    """Apply one note on `name` with a matcher that records its candidates and gives
+    `answer` (None: the call failed)."""
+    asked: list[list[int]] = []
+
+    def matcher(said, candidates):
+        asked.append([dish.recipe_id for dish in candidates])
+        return answer
+
+    result = StructuredResult(
+        MemoryExtraction.model_validate({"items": [_note("少放糖", dish=name)]}),
+        "openai:test-model", False,
+    )
+    turn = apply_extraction(
+        session, store, "thread-1", 2, name, "zh", result, context, matcher=matcher
+    )
+    return asked, turn.decisions[0]
+
+
+def test_listed_card_dish_is_offered_as_the_card_dish(session, seeded, memory_store):
+    card = make_recipe(session, "番茄炒蛋")
+    library = make_recipe(session, "蒸鸡蛋羹")
+    # On the card and in a recent plan too: the chooser shows it as the card's dish.
+    recent = RecentDish(recipe_id=card.id, title=card.title, saved_on=date(2026, 12, 3))
+
+    _, decision = _matched(
+        session, memory_store, _context(recent=[recent], conversation=[_dish(card)])
+    )
+
+    assert decision["candidates"] == [
+        {"recipe_id": card.id, "title": "番茄炒蛋", "saved_on": None, "on_card": True},
+        {"recipe_id": library.id, "title": "蒸鸡蛋羹", "saved_on": None, "on_card": False},
+    ]
+
+
+def test_matcher_candidates_capped_listed_first(session, seeded, memory_store):
+    listed = [make_recipe(session, title) for title in ("番茄炒蛋", "蛋炒饭", "蛋花汤")]
+    for title in ("蒸鸡蛋羹", "鸡蛋饼", "鸡蛋汤", "韭菜炒鸡蛋"):
+        make_recipe(session, title)
+
+    [asked], _ = _matched(
+        session, memory_store, _context(recent=[_dish(dish) for dish in listed])
+    )
+
+    assert len(asked) == MATCH_TOP_K
+    assert set(asked[:3]) == {dish.id for dish in listed}
+
+
+def test_two_listed_dishes_fit_the_name_user_chooses(session, seeded, memory_store):
+    one, two = make_recipe(session, "番茄炒蛋"), make_recipe(session, "蛋炒饭")
+    unsure = StructuredResult(DishMatch(recipe_id=None, sure=False), "openai:test-model", False)
+
+    asked, decision = _matched(
+        session, memory_store, _context(recent=[_dish(one), _dish(two)]), answer=unsure
+    )
+
+    assert [set(ids) for ids in asked] == [{one.id, two.id}]
+    assert decision["state"] == "choose"
+    assert {c["recipe_id"] for c in decision["candidates"]} == {one.id, two.id}
+    assert list_notes(memory_store, one.id) == [] and list_notes(memory_store, two.id) == []
+
+
+def test_exact_library_title_still_written_at_once(session, seeded, memory_store):
+    listed = make_recipe(session, "番茄炒蛋")
+    exact = make_recipe(session, "鸡蛋")
+
+    def matcher(said, candidates):
+        raise AssertionError("no matching call for an exact title")
+
+    found = resolve_dish("鸡蛋", None, _context(recent=[_dish(listed)]),
+                         library_titles(session), matcher)
+
+    assert (found.kind, found.recipe.recipe_id) == ("one", exact.id)
 
 
 def _nameless_note(session, store, context):

@@ -3,8 +3,9 @@
 import pytest
 from sqlalchemy import select
 
-from minemydinner.memory.conflict import PlanConflict, load_conflict_prompt
-from minemydinner.memory.extraction import MemoryExtraction, load_memory_prompt
+from minemydinner.memory.conflict import PlanConflict, load_conflict_prompt, plan_conflicts
+from minemydinner.memory.extraction import MemoryExtraction, RecentDish, load_memory_prompt
+from minemydinner.memory.store import add_note, list_notes
 from minemydinner.memory.turns import MEMORY_REPLY, NOT_FOUND_REPLY, memory_turn_reply
 from minemydinner.models import MemoryWrite
 from tests.agentfakes import ScriptedChatModel
@@ -72,7 +73,7 @@ def test_feedback_after_plan_does_not_replan(client, tmp_path, session, recipe):
     extraction = {"items": [NOTE], "only_memory": True}
     model, tid, events, new_calls = after_plan(client, tmp_path, session, recipe, extraction)
 
-    # A note is stored and asks nothing.
+    # A note that is not a complaint is stored and asks nothing.
     assert of(events, "message") == [{"role": "assistant", "text": "好的，记下了。"}]
     assert "plan" not in names(events)
     assert of(events, "memory")
@@ -441,6 +442,8 @@ CHOOSE = line("note", "choose", dish="酸菜鱼")
 OFFERED = line("allergy", "offered")
 WRITTEN_NOTE = line("note", "applied", recipe_id=1)
 RATING = line("rating", "applied", recipe_id=1, score=4)
+SAME_NOTE = line("note", "known", action="same", recipe_id=1)
+REPLACED_NOTE = line("note", "applied", action="replaces", recipe_id=1)
 KNOWN = line("rule", "known")
 SAME = line("preference", "applied", action="same")
 HINT = line("diet_word", "hint", food="素")
@@ -468,6 +471,11 @@ HINT = line("diet_word", "hint", food="素")
         ([SAME, line("note", "not_found")], NOT_FOUND_REPLY["zh"], NOT_FOUND_REPLY["en"]),
         ([RATING], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
         ([KNOWN, RATING], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
+        ([SAME_NOTE], "好的，之前已经记过了。", "Got it, I already had that."),
+        ([SAME_NOTE, SAME], "好的，之前已经记过了。", "Got it, I already had that."),
+        # A replacing note wrote something.
+        ([REPLACED_NOTE], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
+        ([SAME_NOTE, REPLACED_NOTE], MEMORY_REPLY["zh"], MEMORY_REPLY["en"]),
     ],
 )
 def test_memory_turn_reply_follows_the_line_states(decisions, zh, en):
@@ -489,10 +497,52 @@ def test_a_new_preference_is_not_already_known():
     assert memory_turn_reply([SAME, new], "zh") == MEMORY_REPLY["zh"]
 
 
-def test_note_on_card_dish_asks_nothing(client, tmp_path, session, recipe):
+def test_non_complaint_note_asks_nothing(client, tmp_path, session, recipe):
     extraction = {"items": [NOTE], "only_memory": True}
     _, _, events, _ = after_plan(client, tmp_path, session, recipe, extraction)
     assert of(events, "message") == [{"role": "assistant", "text": "好的，记下了。"}]
+
+
+def test_complaint_note_on_card_dish_asks_swap(client, tmp_path, session, recipe):
+    extraction = {"items": [{**NOTE, "complaint": True}], "only_memory": True}
+    _, _, events, _ = after_plan(client, tmp_path, session, recipe, extraction)
+    assert of(events, "message") == [
+        {"role": "assistant", "text": "好的，记下了。要把“清炒白菜”换掉吗？"}
+    ]
+
+
+def test_same_note_asks_nothing(client, tmp_path, session, recipe):
+    add_note(client_store(), recipe.id, "咸了，减盐", "page", None)
+    # The card's one dish is the only listed dish, so its note is n1.
+    same = {**NOTE, "recipe_id": recipe.id, "text": "有点咸", "complaint": True,
+            "action": "same", "target": "n1"}
+    extraction = {"items": [same], "only_memory": True}
+    _, _, events, _ = after_plan(client, tmp_path, session, recipe, extraction)
+    assert of(events, "message") == [{"role": "assistant", "text": "好的，之前已经记过了。"}]
+    assert [note.text for note in list_notes(client_store(), recipe.id)] == ["咸了，减盐"]
+
+
+def _complaint(recipe_id, **extra):
+    return {"kind": "note", "state": "applied", "action": "add", "recipe_id": recipe_id,
+            "title": "x", "text": "太咸了", "complaint": True, "note_key": "k", **extra}
+
+
+CARD = [RecentDish(recipe_id=1, title="清炒白菜", saved_on=None)]
+
+
+def test_complaint_on_recent_not_card_asks_nothing():
+    # Dish 2 is a recent dish, not on the card; no preference, so no model call (client None).
+    assert plan_conflicts(None, "memory_conflict", [_complaint(2)], CARD) == []
+
+
+def test_replacing_complaint_asks_and_a_known_or_unmarked_note_does_not():
+    asks = [{"recipe_id": 1, "title": "清炒白菜", "reason": "dish"}]
+    replaced = _complaint(1, action="replaces")
+    assert plan_conflicts(None, "memory_conflict", [replaced], CARD) == asks
+    known = _complaint(1, state="known", action="same")
+    assert plan_conflicts(None, "memory_conflict", [known], CARD) == []
+    unmarked = _complaint(1, complaint=None)
+    assert plan_conflicts(None, "memory_conflict", [unmarked], CARD) == []
 
 
 def test_low_rating_on_card_dish_still_asks(client, tmp_path, session, recipe):

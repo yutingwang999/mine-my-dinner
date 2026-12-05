@@ -88,20 +88,50 @@ def get_note(store: BaseStore, recipe_id: int, key: str) -> Note | None:
     return _note(recipe_id, key, item.value) if item is not None else None
 
 
+def note_complaint(store: BaseStore, recipe_id: int, key: str) -> bool | None:
+    """The note's complaint marker; None when it has none or the note is gone."""
+    item = store.get(_notes_namespace(recipe_id), key)
+    return item.value.get("complaint") if item is not None else None
+
+
 def add_note(
     store: BaseStore,
     recipe_id: int,
     text: str,
     source: Literal["chat", "page"],
     write_id: int | None,
+    complaint: bool | None = None,
 ) -> Note | None:
-    """Save a note; None when the recipe already has an equal one."""
+    """Save a note; None when the recipe already has an equal one. `complaint` (whether the
+    note says something was wrong with the dish) is stored only when given: notes from the
+    recipe page, and notes saved before the marker existed, have none."""
     if any(_same_text(note.text, text) for note in list_notes(store, recipe_id)):
         return None
     key = uuid.uuid4().hex
-    value = {"text": text.strip(), "created_at": _now(), "source": source, "write_id": write_id}
+    value: dict[str, Any] = {
+        "text": text.strip(), "created_at": _now(), "source": source, "write_id": write_id
+    }
+    if complaint is not None:
+        value["complaint"] = complaint
     store.put(_notes_namespace(recipe_id), key, value)
     return _note(recipe_id, key, value)
+
+
+def replace_note(
+    store: BaseStore, recipe_id: int, key: str, text: str, complaint: bool | None
+) -> dict[str, Any] | None:
+    """Change a note's text and complaint marker in place (None leaves it with no marker);
+    its key, creation time and source stay. The previous value, or None when the note is
+    gone."""
+    item = store.get(_notes_namespace(recipe_id), key)
+    if item is None:
+        return None
+    value = {name: field for name, field in item.value.items() if name != "complaint"}
+    value["text"] = text.strip()
+    if complaint is not None:
+        value["complaint"] = complaint
+    store.put(_notes_namespace(recipe_id), key, value)
+    return dict(item.value)
 
 
 def update_note(store: BaseStore, recipe_id: int, key: str, text: str) -> Note | None:

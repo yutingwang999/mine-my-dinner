@@ -296,7 +296,7 @@ def test_failed_match_asks_user(session, seeded, memory_store):
 
     assert turn.decisions == [
         {"kind": "note", "state": "choose", "dish": "土豆烧牛肉", "text": "多炖一会",
-         "complaint": False, "action": "add", "target": None,
+         "complaint": False,
          "candidates": [
             {"recipe_id": dish.id, "title": "土豆炖牛肉", "saved_on": None, "on_card": False}]}
     ]

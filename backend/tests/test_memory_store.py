@@ -11,6 +11,7 @@ from minemydinner.memory.store import (
     list_taste_preferences,
     note_counts,
     reactivate_taste_preference,
+    replace_note,
     replace_taste_preference,
     restate_taste_preference,
     update_taste_preference,
@@ -23,6 +24,35 @@ def test_add_note_skips_equal_text() -> None:
     assert first is not None
     assert add_note(store, 1, "  咸了，减盐 ", "chat", None) is None
     assert len(list_notes(store, 1)) == 1
+
+
+def _value(store, recipe_id, key):
+    return store.get(("recipe_notes", str(recipe_id)), key).value
+
+
+def test_add_note_stores_the_complaint_marker_only_when_given() -> None:
+    store = InMemoryStore()
+    marked = add_note(store, 1, "太咸了", "chat", None, complaint=True)
+    unmarked = add_note(store, 1, "多放葱", "page", None)
+    assert _value(store, 1, marked.key)["complaint"] is True
+    assert "complaint" not in _value(store, 1, unmarked.key)
+
+
+def test_replace_note_in_place_returns_the_previous_value() -> None:
+    store = InMemoryStore()
+    old = add_note(store, 1, "减盐", "chat", 3, complaint=True)
+    before = _value(store, 1, old.key)
+
+    previous = replace_note(store, 1, old.key, " 盐刚好 ", False)
+
+    assert previous == before
+    [note] = list_notes(store, 1)
+    assert (note.key, note.text, note.created_at) == (old.key, "盐刚好", old.created_at)
+    assert _value(store, 1, old.key)["complaint"] is False
+    # None removes the marker (an undo back to a note that had none).
+    replace_note(store, 1, old.key, "减盐", None)
+    assert "complaint" not in _value(store, 1, old.key)
+    assert replace_note(store, 1, "missing", "x", True) is None
 
 
 def test_notes_newest_first() -> None:

@@ -47,8 +47,8 @@ Counts per section (2026-12-05; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 23 | 3 | 1 | 5 |
 | Deferred from the T1.6 memory fixes | 13 | 0 | 0 | 3 |
-| Deferred from the T1.6 memory_v3 plan | 0 | 1 | 1 | 0 |
-| **Total** | **232** | **40** | **9** | **127** |
+| Deferred from the T1.6 memory_v3 plan | 2 | 3 | 2 | 0 |
+| **Total** | **234** | **42** | **10** | **127** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1304,3 +1304,8 @@ Minor findings deferred during the task reviews of the memory_v3 plan (design `d
 
 - `Watch` **A borderline non-complaint example in `memory_v3` (Task 1 review) (→ the development rounds of this plan).** The prompt marks "红烧肉下次少放点盐" as `complaint: false`, although "less salt next time" implies the dish was too salty. Watch whether the model marks similar notes inconsistently in the development rounds.
 - `Note` **The `app_today` test in `tests/test_memory_extraction.py` can fail across midnight (Task 1 review).** It compares `app_today` with a second `datetime.now` call; if Shanghai's midnight falls between the two calls the dates differ. Very unlikely; accepted.
+- `Watch` **Listed dishes reach the matcher on one shared character (Task 2 review) (→ the development rounds of this plan).** `LISTED_MIN_SCORE = 0.3` (`memory/apply.py`) lets a short Chinese name such as "鸡蛋" pull in a listed 鸡翅, so a note that used to be `not_found` without a call now goes to the matcher. Check in the evaluation that it adds no false match.
+- `Note` **A `replaces` with the target's own text writes nothing (Task 2 review).** It follows the equal-text rule and becomes `known`, so a change of only the complaint marker is not stored.
+- `Note` **A page edit keeps a note's complaint marker (Task 2 review) (→ T1.6 part two, when notes reach planning).** `update_note` (`memory/store.py`) changes the text and leaves `complaint` as it was; the design does not say what a hand edit does to the marker.
+- `Open` **Undo of a `replaces` can make a duplicate (Task 2 review) (→ only if it starts to matter).** If the old text was added again on the recipe page in the meantime, undoing the replace restores it beside the hand-added copy. Rare; the user can delete one.
+- `Open` **Note test helpers repeated (Task 2 review) (→ the next change to these test files).** `_value` / `_note_value` exist in `tests/test_memory_store.py`, `tests/test_memory_apply.py` and `tests/test_memory_api.py`.
