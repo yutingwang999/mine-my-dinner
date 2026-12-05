@@ -11,6 +11,7 @@ from langgraph.types import Command
 
 from minemydinner.agent.graph import PERSISTENT_KEYS
 from minemydinner.agent.main.state import MainDeps
+from minemydinner.agent.main.tools_change import CHANGE_TOOLS
 from minemydinner.agent.main.tools_read import READ_TOOLS
 from minemydinner.agent.request import ParsedRequest
 from minemydinner.agent.saving_flow import save_newest
@@ -145,5 +146,5 @@ def save_plan_tool(runtime: ToolRuntime[MainDeps]) -> Command:
 
 
 PLAN_TOOLS: list[BaseTool] = [make_plan_tool, save_plan_tool]
-# The main agent's model-facing tool surface (Task 4 adds the change tools).
-MAIN_TOOLS_VERSION = tools_version(READ_TOOLS + PLAN_TOOLS, [])
+# The main agent's model-facing tool surface.
+MAIN_TOOLS_VERSION = tools_version(READ_TOOLS + PLAN_TOOLS + CHANGE_TOOLS, [])

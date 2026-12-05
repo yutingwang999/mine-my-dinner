@@ -2,6 +2,7 @@
 context around every model and tool call, the context block, solo tools, and the end of the
 turn (the card on the final reply, the guarantee check and the fixed limit reply)."""
 
+import dataclasses
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -22,15 +23,17 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.change_text import carried_overrides
+from minemydinner.agent.edits import _conflicts
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
-from minemydinner.agent.main.context import context_block, self_diner_id
+from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
+from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools_plan import MAIN_TOOLS_VERSION
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
 from minemydinner.models import Recipe
-from minemydinner.planning.context import load_planning_context
+from minemydinner.planning.context import diner_codes, load_planning_context
 from minemydinner.planning.validate import PlanSpec, validate_plan
 from minemydinner.settings import app_today, get_settings
 
@@ -75,27 +78,45 @@ def _labels(deps: GraphDeps, state: dict) -> tuple[LabelTable, LabelContext]:
     return table, ctx
 
 
-def check_guarantees(session: Session, values: dict) -> list[str]:
-    """The guarantees the current plan breaks: "not_in_library" when a dish is not a library
-    recipe, "unconfirmed_rule" when a dish breaks a rule no override of the plan covers."""
-    plan = values.get("current_plan") or {}
-    ids = [recipe["id"] for recipe in plan.get("recipes") or []]
-    if not ids:
-        return []
-    found = set(session.scalars(select(Recipe.id).where(Recipe.id.in_(ids))))
-    problems = []
-    if any(recipe_id not in found for recipe_id in ids):
-        problems.append("not_in_library")
-    live = [recipe_id for recipe_id in ids if recipe_id in found]
+def _open_conflicts(session: Session, values: dict, ids: list[int]) -> set[tuple]:
+    """The keys of the plan's H2 conflicts no override of the plan covers (`Conflict.key()`),
+    for its dishes `ids` that are in the library."""
+    plan = values["current_plan"]
     ctx = load_planning_context(session, meal_constraints(values))
     result = validate_plan(
-        session,
-        ctx,
-        PlanSpec.model_validate(plan["spec"]),
-        live,
-        carried_overrides(plan, live),
+        session, ctx, PlanSpec.model_validate(plan["spec"]), ids, carried_overrides(plan, ids)
     )
-    if any(finding.code == "H2" for finding in result.violations):
+    return {c.key() for c in _conflicts(session, values, result.violations, _locale(values))}
+
+
+def _library_ids(session: Session, plan: dict | None) -> tuple[list[int], list[int]]:
+    """The plan's dish ids, and those of them in the library."""
+    ids = [recipe["id"] for recipe in (plan or {}).get("recipes") or []]
+    if not ids:
+        return [], []
+    found = set(session.scalars(select(Recipe.id).where(Recipe.id.in_(ids))))
+    return ids, [recipe_id for recipe_id in ids if recipe_id in found]
+
+
+def check_guarantees(session: Session, values: dict, before: dict | None = None) -> list[str]:
+    """The guarantees the current plan breaks: "not_in_library" when a dish is not a library
+    recipe, "unconfirmed_rule" when a dish breaks a rule no override of the plan covers.
+    With `before` (the thread's keys at the turn's start), a conflict already open in the
+    plan then (a rule added after the plan was made) is not the turn's doing and does not
+    count."""
+    ids, live = _library_ids(session, values.get("current_plan"))
+    if not ids:
+        return []
+    problems = []
+    if len(live) != len(ids):
+        problems.append("not_in_library")
+    found = _open_conflicts(session, values, live)
+    if found and before is not None and before.get("current_plan"):
+        earlier = {**values, **before}
+        _, earlier_live = _library_ids(session, earlier["current_plan"])
+        if earlier_live:
+            found -= _open_conflicts(session, earlier, earlier_live)
+    if found:
         problems.append("unconfirmed_rule")
     return problems
 
@@ -123,6 +144,11 @@ class TurnStartMiddleware(AgentMiddleware):
             tools_version=MAIN_TOOLS_VERSION,
             has_temporary_guests=bool(settled.get("guest_names")),
         )
+        constraints = eater_constraints(state)
+        if constraints is not None:
+            # Every diner of the meal gets a label now, in the meal's order, so the context
+            # block and every tool name each diner the same way all turn.
+            diner_codes(constraints, table)
         update: dict[str, Any] = {
             "turn_start": len(messages),
             "turn_card": None,
@@ -163,9 +189,21 @@ class LabelsMiddleware(AgentMiddleware):
         request: ToolCallRequest,
         handler: Callable[[ToolCallRequest], ToolMessage | Command],
     ) -> ToolMessage | Command:
-        _, ctx = _labels(self.deps, request.state)
+        table, ctx = _labels(self.deps, request.state)
         with labels_scope(ctx):
-            return handler(request)
+            result = handler(request)
+        labels = table.to_state()
+        if labels == request.state.get("diner_labels"):
+            return result
+        # A label given out in the call is kept, so later calls name the diner the same way.
+        if isinstance(result, ToolMessage):
+            return Command(update={"messages": [result], "diner_labels": labels})
+        if isinstance(result, Command) and isinstance(result.update, dict):
+            merged = merge_labels(result.update.get("diner_labels"), labels)
+            return dataclasses.replace(
+                result, update={**result.update, "diner_labels": merged}
+            )
+        return result
 
 
 class ContextMiddleware(AgentMiddleware):
@@ -265,7 +303,7 @@ class FinishTurnMiddleware(AgentMiddleware):
         problems: list[str] = []
         if state.get("current_plan") != before.get("current_plan"):
             with self.deps.session_factory() as session:
-                problems = check_guarantees(session, state)
+                problems = check_guarantees(session, state, before)
         if problems:
             update.update({key: before.get(key) for key in TURN_SNAPSHOT_KEYS})
             update["turn_card"] = None

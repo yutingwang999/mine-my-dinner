@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.diners import SettledDiners, constraints_from
 from minemydinner.agent.edits import locked_ids
-from minemydinner.agent.labels import LabelTable
+from minemydinner.agent.labels import LabelTable, current_table
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import get_request_style
 from minemydinner.models import Diner, Ingredient
@@ -27,8 +27,24 @@ def self_diner_id(session: Session) -> int | None:
 
 
 def label_table(session: Session, values: dict) -> LabelTable:
-    """The thread's label table, with the user as "Diner 1"."""
+    """The thread's label table, with the user as "Diner 1": the active label scope's table
+    inside a model or tool call (so every label given out there is kept), else one built
+    from the state."""
+    active = current_table()
+    if active is not None:
+        return active
     return LabelTable.from_state(values.get("diner_labels"), self_diner_id(session))
+
+
+def eater_constraints(values: dict) -> MealConstraints | None:
+    """Who eats, once the diners are settled: the meal's constraints, else those of the
+    settled diners. None before the diners are settled."""
+    settled = values.get("settled_diners")
+    if not settled:
+        return None
+    if values.get("constraints"):
+        return meal_constraints(values)
+    return constraints_from(SettledDiners.from_state(settled))
 
 
 def rule_text(
@@ -87,14 +103,9 @@ def _plan_lines(session: Session, values: dict, locale: str) -> list[str]:
 
 
 def _eater_lines(session: Session, values: dict, locale: str) -> list[str]:
-    settled = values.get("settled_diners")
-    if not settled:
+    constraints = eater_constraints(values)
+    if constraints is None:
         return ["not settled"]
-    constraints: MealConstraints = (
-        meal_constraints(values)
-        if values.get("constraints")
-        else constraints_from(SettledDiners.from_state(settled))
-    )
     ctx = load_planning_context(session, constraints)
     codes = diner_codes(constraints, label_table(session, values))
     rules: dict[str, list[str]] = {key: [] for key in codes}

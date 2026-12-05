@@ -10,6 +10,8 @@ The context block (a system message before the conversation) holds today's date,
 - `get_recipe`: one recipe in full, by id.
 - `get_inventory`: what is in stock and the owned cookware.
 - `make_plan`: a whole new meal. Call it alone, never beside another tool in the same message.
+- `change_plan`: change the current plan by dish ids: remove, add, or replace one dish with another.
+- `confirm_conflicts`: the same change, after the user confirms the conflicts of the dishes it adds. Call it alone.
 - `save_plan`: save the newest plan card, when the user accepts the plan or asks to save it. Save only a plan the user has already seen, never in the turn that made or changed it.
 
 Answer a question, a greeting or a remark in your reply without tools when no tool is needed.
@@ -24,7 +26,14 @@ Answer a question, a greeting or a remark in your reply without tools when no to
 # Changes
 
 - Name dishes by the ids in the context block or in search results; never by a name you made up.
-- A dish marked `blocked` cannot be added on your own. It needs the user's confirmation through `confirm_conflicts`.
+- To change dishes on the current plan, call `change_plan` with ids: `remove`, `add`, or `replace` ({"out": id in the plan, "in": library id}).
+- A dish marked locked in the context block is removed only when `quote` holds the user's own words from this message asking for it, copied exactly.
+- A dish marked `blocked` cannot be added on your own. `change_plan` returns `needs_confirmation` with its conflicts and changes nothing. When the user asked for that dish, call `confirm_conflicts` with the same arguments: the user sees the conflicts and confirms or declines. On `declined`, leave the plan as it is and say so.
+- `refused` lists ids left as they were, with the reason; `problems` lists rules the changed plan no longer meets. Say both in the reply.
+
+Example:
+
+- User: "加个葱姜炒河蟹吧，我知道我过敏，没关系" → `change_plan` with `add` [crab id] returns `needs_confirmation` (Diner 1, crustaceans) → `confirm_conflicts` with `add` [crab id] → `changed` → "葱姜炒河蟹已经加进方案了，记下了你确认的甲壳类过敏冲突。"
 
 # Asking
 

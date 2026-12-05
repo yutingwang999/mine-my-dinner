@@ -8,6 +8,7 @@ from langgraph.graph.state import CompiledStateGraph
 from minemydinner.agent.budget import TokenBudgetMiddleware
 from minemydinner.agent.graph import GraphDeps, build_plan_flow
 from minemydinner.agent.main.state import MainDeps, MainState
+from minemydinner.agent.main.tools_change import CHANGE_TOOLS
 from minemydinner.agent.main.tools_plan import PLAN_TOOLS
 from minemydinner.agent.main.tools_read import READ_TOOLS
 from minemydinner.agent.main.turn import (
@@ -48,7 +49,7 @@ def build_main_graph(deps: GraphDeps, checkpointer, task: str = "chat_agent") ->
     placeholder = build_chat_model(config.models[settings.primary], settings.timeout_seconds)
     return create_agent(
         model=placeholder,
-        tools=READ_TOOLS + PLAN_TOOLS,
+        tools=READ_TOOLS + PLAN_TOOLS + CHANGE_TOOLS,
         system_prompt=load_prompt("main"),
         middleware=[
             TurnStartMiddleware(deps),

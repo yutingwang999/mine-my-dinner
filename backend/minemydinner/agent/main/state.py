@@ -12,9 +12,28 @@ from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.state import ChatState, _latest
 
-# The thread's persistent keys, each with the type `ChatState` gives it.
+
+def merge_labels(old: dict | None, new: dict | None) -> dict | None:
+    """The label table only grows: tool calls run side by side may each write it back, and
+    every label any of them gave out is kept."""
+    if old is None or new is None:
+        return new
+    return {
+        "labels": {**(old.get("labels") or {}), **(new.get("labels") or {})},
+        "names": {**(old.get("names") or {}), **(new.get("names") or {})},
+    }
+
+
+# The thread's persistent keys, each with the type `ChatState` gives it; the label table
+# merges its writes.
 _PersistentKeys = TypedDict(
-    "_PersistentKeys", {key: ChatState.__annotations__[key] for key in PERSISTENT_KEYS}
+    "_PersistentKeys",
+    {
+        key: Annotated[dict | None, merge_labels]
+        if key == "diner_labels"
+        else ChatState.__annotations__[key]
+        for key in PERSISTENT_KEYS
+    },
 )
 
 
