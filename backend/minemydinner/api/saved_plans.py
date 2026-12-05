@@ -21,7 +21,7 @@ from minemydinner.agent.conversations import record_activity
 from minemydinner.agent.plan_card import client_card
 from minemydinner.agent.saving import list_view
 from minemydinner.agent.saving_flow import locked_row, save_newest, touch
-from minemydinner.api.chat import RuntimeDep, _snapshot
+from minemydinner.api.chat import RuntimeDep, _snapshot, card_writer
 from minemydinner.api.deps import ApiError
 from minemydinner.api.plan_edits import (
     CardVersion,
@@ -90,13 +90,16 @@ def save_plan(
     with thread_lock(thread_id):
         config, state, _ = _editable(runtime, thread_id, body.reply_id, body.card_version)
         values = state.values
+        # The state is written as the output of the node that shows the card (present_plan,
+        # or the end of an agent turn), so the thread's next step stays the end.
+        graph, as_node = card_writer(runtime, thread_id)
         with _thread_labels(session, values, body.locale):
             outcome = save_newest(session, thread_id, values, body.locale)
         if outcome.status != "saved":
             if outcome.update:
                 # The check rewrote the card (a new conflict, a dish that left the library):
                 # it is written back either way, as an edit would.
-                runtime.graph.update_state(config, outcome.update, as_node="present_plan")
+                graph.update_state(config, outcome.update, as_node=as_node)
             if outcome.status == "blocked":
                 raise ApiError(
                     409, "unresolved_conflicts", extra={"plan": client_card(outcome.card)}
@@ -112,7 +115,7 @@ def save_plan(
         # failed state write rolls them back. A failed commit after it puts the state's saved
         # fields back, so the two never disagree.
         try:
-            runtime.graph.update_state(config, outcome.update, as_node="present_plan")
+            graph.update_state(config, outcome.update, as_node=as_node)
         except Exception:
             session.rollback()
             raise
@@ -121,10 +124,8 @@ def save_plan(
             session.commit()
         except Exception:
             session.rollback()
-            runtime.graph.update_state(
-                config,
-                {"saved_plan_id": old_id, "saved_plans": old_plans},
-                as_node="present_plan",
+            graph.update_state(
+                config, {"saved_plan_id": old_id, "saved_plans": old_plans}, as_node=as_node
             )
             raise
     return {"plan_id": plan_id, "list": list_view(session, plan_id), "plan": rewritten}

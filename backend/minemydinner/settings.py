@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, tzinfo
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import SecretStr, field_validator
@@ -36,6 +37,9 @@ class Settings(BaseSettings):
     # The app's time zone, an IANA name such as "Asia/Shanghai": today's date and a saved
     # plan's date are read in it. Unset uses the local zone of the machine the backend runs on.
     app_time_zone: str | None = None
+    # The engine of new chat threads: the planning workflow or the main agent. A thread keeps
+    # the engine it was created with.
+    chat_engine: Literal["workflow", "agent"] = "workflow"
 
     @field_validator("app_time_zone")
     @classmethod
