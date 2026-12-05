@@ -2,12 +2,15 @@
 now break a rule leave; locked ones stay as open conflicts; stock, cookware and time problems
 are warnings only."""
 
+import json
+
 import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy import delete
 
 from minemydinner.agent.edits import Add, apply_edit, recheck
 from minemydinner.agent.follow_up import FollowUpReading
+from minemydinner.agent.main import turn
 from minemydinner.agent.main.conditions import condition_change
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.saving_flow import save_newest
@@ -16,7 +19,18 @@ from minemydinner.planning.context import load_planning_context
 from tests.agentfakes import final_proposal
 from tests.planningfakes import L, make_recipe, rule, self_diner, stock
 from tests.recipefakes import by_zh, seeded  # noqa: F401
-from tests.test_main_engine import env, make_plan_call, say, veg  # noqa: F401
+from tests.test_main_engine import (  # noqa: F401
+    call,
+    calls,
+    env,
+    final,
+    make_plan_call,
+    meat,
+    say,
+    tool_results,
+    turn_run,
+    veg,
+)
 
 
 @pytest.fixture
@@ -264,3 +278,134 @@ def test_card_with_a_count_gap_can_be_saved(env, session, beef, veg):
     }
     saved = save_newest(session, "main-1", state, "en")
     assert saved.status == "saved"
+
+
+def conditions_call(**args) -> AIMessage:
+    return calls(call("change_conditions", args))
+
+
+def tool_result(out: dict) -> dict:
+    return json.loads(tool_results(out, "change_conditions")[-1].content)
+
+
+def test_change_conditions_tool_removes_breaker(env, beef, veg):
+    first = plan_state(env, [beef, veg])
+    out = say(env, "no beef tonight", [conditions_call(avoid_add=["牛肉"]), AIMessage("Done.")])
+    payload = tool_result(out)
+    assert payload["status"] == "changed"
+    assert payload["removed"] == [
+        {
+            "recipe_id": beef.id,
+            "title": "青椒炒牛肉",
+            "reason": "meal_avoid",
+            "rule": "This meal: beef",
+        }
+    ]
+    assert payload["kept_conflicts"] == []
+    assert payload["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+    assert {"must_unmet", "warnings"} <= set(payload)
+    assert ids(out["current_plan"]) == [veg.id]
+    assert out["turn_card"] == out["current_plan"]
+    assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1
+    assert out["plan_versions"][-1] == out["current_plan"]
+    assert out["constraints"]["meal_avoid"] == ["牛肉"]
+    assert out["plan_request"]["meal_avoid"] == ["牛肉"]
+    assert out["request"] == out["plan_request"]
+    assert out["spec"] == out["current_plan"]["spec"]
+    assert out["reply_plans"][final(out).id] == out["current_plan"]
+
+
+def test_change_conditions_message_has_no_names(env, session, beef, veg):
+    first = plan_state(env, [beef, veg])
+    friend, people = friend_set(session, first)
+    env.graph.update_state(env.config, {"constraints": people})
+    out = say(
+        env, "Alex eats too", [conditions_call(time_limit_min=120), AIMessage("Done.")]
+    )
+    (message,) = tool_results(out, "change_conditions")
+    payload = json.loads(message.content)
+    (removed,) = payload["removed"]
+    assert removed["recipe_id"] == beef.id and removed["reason"] == "diner_rule"
+    assert removed["rule"].startswith("Diner 2")
+    assert "Alex" not in message.content
+    assert set(payload) == {
+        "status", "removed", "kept_conflicts", "count_gaps", "must_unmet", "warnings"
+    }
+
+
+def test_change_conditions_then_change_plan_refills(env, beef, veg, meat):
+    plan_state(env, [beef, veg])
+    replies = [
+        conditions_call(avoid_add=["牛肉"]),
+        calls(call("change_plan", {"add": [meat.id]})),
+        AIMessage("Swapped the beef for the stew."),
+    ]
+    out = say(env, "no beef tonight", replies)
+    assert final(out).content == "Swapped the beef for the stew."
+    assert ids(out["current_plan"]) == [veg.id, meat.id]
+    assert out["constraints"]["meal_avoid"] == ["牛肉"]
+    assert not [e for e in turn_run(env.session).events if e.get("kind") == "guarantee"]
+    assert turn.check_guarantees(env.session, dict(out), out["turn_before"]) == []
+
+
+def test_avoid_remove_takes_back_an_avoidance(env, veg):
+    plan_state(env, [veg], meal_avoid=["虾"])
+    out = say(env, "shrimp is fine again", [conditions_call(avoid_remove=["虾"]), AIMessage("Ok.")])
+    assert tool_result(out)["status"] == "changed"
+    assert out["constraints"]["meal_avoid"] == []
+    assert out["current_plan"]["meal_avoid"] == []
+    assert ids(out["current_plan"]) == [veg.id]
+
+
+def test_change_conditions_unchanged_and_unclear(env, beef, veg):
+    first = plan_state(env, [beef, veg])
+    out = say(env, "same again", [conditions_call(), AIMessage("Nothing to change.")])
+    assert tool_result(out) == {"status": "unchanged"}
+    out = say(
+        env,
+        "one dish, two meat",
+        [conditions_call(counts={"dishes": 1, "meat_dishes": 2}), AIMessage("Which?")],
+    )
+    assert tool_result(out) == {"status": "unclear", "problem": "split_conflicts_total"}
+    for key in ("current_plan", "plan_versions", "constraints", "spec", "plan_request"):
+        assert out[key] == first[key], key
+    assert out["turn_card"] is None
+
+
+def test_change_conditions_without_plan(env):
+    out = say(env, "no beef", [conditions_call(avoid_add=["牛肉"]), AIMessage("No plan yet.")])
+    assert tool_result(out) == {"status": "no_plan"}
+    for key in ("current_plan", "plan_versions", "constraints", "spec", "turn_card"):
+        assert not out.get(key), key
+
+
+def test_avoid_remove_by_the_name_the_model_sees(env, beef, veg):
+    plan_state(env, [veg])
+    out = say(env, "no beef", [conditions_call(avoid_add=["牛肉"]), AIMessage("Ok.")])
+    assert out["constraints"]["meal_avoid"] == ["牛肉"]
+    out = say(env, "beef is fine", [conditions_call(avoid_remove=["Beef"]), AIMessage("Ok.")])
+    payload = tool_result(out)
+    assert payload["status"] == "changed" and "not_avoided" not in payload
+    assert out["constraints"]["meal_avoid"] == []
+
+
+def test_avoid_remove_of_a_word_not_avoided(env, veg):
+    first = plan_state(env, [veg], meal_avoid=["虾"])
+    out = say(env, "pork is fine", [conditions_call(avoid_remove=["pork"]), AIMessage("Ok.")])
+    assert tool_result(out) == {"status": "unchanged", "not_avoided": ["pork"]}
+    assert out["constraints"] == first["constraints"]
+
+
+def test_two_plan_writers_in_one_message(env, beef, veg, meat):
+    first = plan_state(env, [beef, veg])
+    both = calls(
+        call("change_conditions", {"avoid_add": ["牛肉"]}, "one"),
+        call("change_plan", {"add": [meat.id]}, "two"),
+    )
+    out = say(env, "no beef, and add the stew", [both, AIMessage("Done.")])
+    assert final(out).content == "Done."
+    assert tool_result(out)["status"] == "changed"
+    (skipped,) = tool_results(out, "change_plan")
+    assert skipped.content == "Not run: call this after change_conditions has returned."
+    assert ids(out["current_plan"]) == [veg.id]
+    assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1

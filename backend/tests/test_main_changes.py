@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage
 
 from minemydinner.models import Diner
 from tests.agentfakes import final_proposal
-from tests.planningfakes import L, make_recipe, rule, self_diner
+from tests.planningfakes import L, make_recipe, rule, self_diner, stock
 from tests.recipefakes import by_zh, seeded  # noqa: F401
 from minemydinner.agent.diners import SettledDiners
 from minemydinner.agent.main import turn
@@ -397,3 +397,34 @@ def test_labels_are_the_same_in_context_and_tools(env, session, veg):
     assert conflict["diner"] == label
     block = env.model.sent[0][1].content
     assert f"- {label}: dietary restriction" in block
+
+
+def test_change_plan_card_has_request_and_actions(env, session, veg):
+    planned(env, veg)
+    # Not in stock: in fridge-only mode the stew leaves a stock warning.
+    stew = make_recipe(session, "红烧牛肉", "meat dish", [L("牛肉", "main")])
+    out = say(env, "add the beef stew", [change(add=[stew.id]), AIMessage("Added.")])
+    assert result(out, "change_plan")["status"] == "changed"
+    card = out["current_plan"]
+    assert card["spec"]["mode"] == "fridge_only"
+    assert card["request"] == out["plan_request"]
+    assert card["plan_kept"] is True
+    assert "switch_to_shopping" in card["next_actions"]
+    assert out["reply_plans"][final(out).id] == card
+
+
+def test_change_card_actions_leave_out_conflicts(env, session, veg, meat):
+    # A confirmed conflict: the crab is in stock, so only its rule could offer a button.
+    stock(session, "海米", level="plenty")
+    crab, out = _crab_confirmed(env, session, veg)
+    card = out["current_plan"]
+    assert card["plan_kept"] is True and card["spec"]["mode"] == "fridge_only"
+    # Only the extra dish's count rule (H4) offers a button; no shopping switch.
+    assert card["next_actions"] == ["import_recipes"]
+    # An open conflict of a dish kept from before (H2) offers no button either.
+    rule(session, self_diner(session).id, "dietary restriction", ingredient="小白菜")
+    out = say(env, "add the stew", [change(add=[meat.id]), AIMessage("Added.")])
+    assert result(out, "change_plan")["status"] == "changed"
+    assert out["current_plan"]["edit"]["conflicts"]
+    assert "switch_to_shopping" not in out["current_plan"]["next_actions"]
+    assert "fewer_dishes" not in out["current_plan"]["next_actions"]

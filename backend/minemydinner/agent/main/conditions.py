@@ -130,6 +130,14 @@ def _rule_words(session: Session, values: dict, findings: list[Finding], locale:
     return "; ".join(parts)
 
 
+def button_actions(spec: dict, violations: list[Finding]) -> list[str]:
+    """The next actions of a card the agent changed, from its validation: only what a button
+    can act on. A locked dish's open conflict (H2) would offer shopping or fewer dishes, which
+    cannot resolve it, and no button adds a dish to the library (H5)."""
+    codes = [v.code for v in violations if v.code not in _NO_BUTTON_CODES]
+    return next_actions(spec, [], list(dict.fromkeys(codes)))
+
+
 def _same_people(before: dict, after: dict) -> bool:
     def people(data: dict) -> tuple:
         rules = [r for r in data.get("guest_rules") or [] if r["diner_key"] != MEAL_KEY]
@@ -295,10 +303,7 @@ def condition_change(
     )
     card["notes"] = deleted_note(values["current_plan"], deleted)
     card = _reply_card(card, new_request, plan_kept=True)
-    # Only what a button can act on: a locked dish's open conflict (H2) would offer shopping
-    # or fewer dishes, which cannot resolve it.
-    codes = [v.code for v in result.violations if v.code not in _NO_BUTTON_CODES]
-    card["next_actions"] = next_actions(card["spec"], [], list(dict.fromkeys(codes)))
+    card["next_actions"] = button_actions(card["spec"], result.violations)
     return outcome(
         **fields,
         card=card,

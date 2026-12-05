@@ -17,7 +17,7 @@ from minemydinner.agent.graph import GraphDeps
 from minemydinner.agent.labels import replace_nicknames, restore_labels
 from minemydinner.agent.main import turn
 from minemydinner.agent.main.engine import MAIN_MODEL_CALL_LIMIT, build_main_graph, main_context
-from minemydinner.agent.main.tools_plan import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.turn import GUARANTEE_REPLY, LIMIT_REPLY
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import MAIN_PROMPT_VERSION, set_request_style

@@ -1,32 +1,19 @@
 """The main agent's plan tools: `make_plan` runs the plan flow for a whole new meal, and
 `save_plan` saves the newest card as the save button does."""
 
-import json
-from typing import Any
-
 from langchain.tools import ToolRuntime
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command
 
 from minemydinner.agent.graph import PERSISTENT_KEYS
 from minemydinner.agent.main.state import MainDeps
-from minemydinner.agent.main.tools_change import CHANGE_TOOLS
-from minemydinner.agent.main.tools_read import READ_TOOLS
+from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.request import ParsedRequest
 from minemydinner.agent.saving_flow import save_newest
-from minemydinner.planning.tools import tools_version
 
 
 SAVE_PLAN = "save_plan"
-
-
-def _tool_message(
-    runtime: ToolRuntime, payload: dict[str, Any], name: str | None = None
-) -> ToolMessage:
-    return ToolMessage(
-        json.dumps(payload, ensure_ascii=False), tool_call_id=runtime.tool_call_id, name=name
-    )
 
 
 def conversation(messages: list) -> list:
@@ -87,7 +74,7 @@ def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[Main
         return Command(
             update={
                 "asked_question": output.get("asked_question"),
-                "messages": [_tool_message(runtime, payload)],
+                "messages": [tool_message(runtime, payload)],
             }
         )
     card = output["current_plan"]
@@ -114,7 +101,7 @@ def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[Main
     # again.
     update["asked_question"] = False
     return Command(
-        update={**update, "turn_card": card, "messages": [_tool_message(runtime, payload)]}
+        update={**update, "turn_card": card, "messages": [tool_message(runtime, payload)]}
     )
 
 
@@ -134,7 +121,7 @@ def save_plan_tool(runtime: ToolRuntime[MainDeps]) -> Command:
         # The turn's new card reaches reply_plans only at the end of the turn: saving now
         # would save an older card. Only a plan the user has seen is saved.
         return Command(
-            update={"messages": [_tool_message(runtime, {"status": "not_shown_yet"})]}
+            update={"messages": [tool_message(runtime, {"status": "not_shown_yet"})]}
         )
     locale = state.get("locale") or "en"
     thread_id = runtime.config["configurable"]["thread_id"]
@@ -146,11 +133,9 @@ def save_plan_tool(runtime: ToolRuntime[MainDeps]) -> Command:
         update={
             **outcome.update,
             # Named, so the stream reports the save (`saved`, `card_updated`) from it.
-            "messages": [_tool_message(runtime, {"status": outcome.status}, SAVE_PLAN)],
+            "messages": [tool_message(runtime, {"status": outcome.status}, SAVE_PLAN)],
         }
     )
 
 
 PLAN_TOOLS: list[BaseTool] = [make_plan_tool, save_plan_tool]
-# The main agent's model-facing tool surface.
-MAIN_TOOLS_VERSION = tools_version(READ_TOOLS + PLAN_TOOLS + CHANGE_TOOLS, [])

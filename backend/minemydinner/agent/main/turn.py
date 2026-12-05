@@ -28,7 +28,7 @@ from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
 from minemydinner.agent.main.state import merge_labels
-from minemydinner.agent.main.tools_plan import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
@@ -49,6 +49,9 @@ GUARANTEE_REPLY = {
 }
 # Tools that raise interrupts: they run alone, so a resume never runs a sibling twice.
 SOLO_TOOLS = {"make_plan", "confirm_conflicts"}
+# Tools that write the plan (`current_plan`, `plan_versions`, `turn_card`, which have no
+# reducer): one model message runs at most one of them.
+PLAN_WRITING_TOOLS = {"make_plan", "change_plan", "confirm_conflicts", "change_conditions"}
 OMITTED_TOOL_RESULT = "[earlier tool result omitted]"
 # The thread's keys a failed guarantee check puts back. The reply cards stay (the turn's card
 # is never attached), and so does the label table, which only grows: numbers already sent to
@@ -265,7 +268,9 @@ class ContextMiddleware(AgentMiddleware):
 
 
 class SoloToolMiddleware(AgentMiddleware):
-    """A tool in `SOLO_TOOLS` runs alone: the other calls of its model message are not run."""
+    """A tool in `SOLO_TOOLS` runs alone: the other calls of its model message are not run.
+    Of the calls in `PLAN_WRITING_TOOLS` in one model message only the first runs, so two
+    tools never write the plan in the same step."""
 
     def wrap_tool_call(
         self,
@@ -286,6 +291,21 @@ class SoloToolMiddleware(AgentMiddleware):
             if solo is not None and solo["id"] != call["id"]:
                 return ToolMessage(
                     f"Not run: {solo['name']} must be called alone. Call this again after it.",
+                    tool_call_id=call["id"],
+                    name=call["name"],
+                )
+            # A solo tool wins: it runs, and every other call is refused above.
+            writer = next(
+                (c for c in message.tool_calls if c["name"] in PLAN_WRITING_TOOLS), None
+            )
+            if (
+                solo is None
+                and writer is not None
+                and call["name"] in PLAN_WRITING_TOOLS
+                and writer["id"] != call["id"]
+            ):
+                return ToolMessage(
+                    f"Not run: call this after {writer['name']} has returned.",
                     tool_call_id=call["id"],
                     name=call["name"],
                 )

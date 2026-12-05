@@ -3,7 +3,8 @@
 Code checks every change: added dishes must be library recipes, a locked dish leaves only
 with the user's own words, and a dish with a conflict enters only with the user's
 confirmation (design guarantee 1), recorded as the same `H2Override` a hand-added dish gets.
-A change that applies is a new model version of the plan (not `edited`)."""
+A change that applies is a new model version of the plan (not `edited`), with the request the
+plan was built from, `plan_kept` (a button on it revises this plan) and its next actions."""
 
 from dataclasses import dataclass, field
 
@@ -22,6 +23,8 @@ from minemydinner.agent.edits import (
     locked_ids,
     revised_card,
 )
+from minemydinner.agent.graph import _reply_card
+from minemydinner.agent.main.conditions import button_actions
 from minemydinner.models import Recipe
 from minemydinner.planning.context import PlanningContext
 from minemydinner.planning.validate import PlanSpec, validate_plan
@@ -162,6 +165,8 @@ def apply_agent_change(
     )
     # The edit log keeps what the change did and the overrides the user granted.
     card["edit"]["log"] = log
+    card = _reply_card(card, values.get("plan_request"), plan_kept=True)
+    card["next_actions"] = button_actions(card["spec"], result.violations)
     dish_titles = {r["id"]: r["title"] for r in card["recipes"]}
     problems = [
         unmet_for_user(v.model_dump(), dish_titles, locale)
