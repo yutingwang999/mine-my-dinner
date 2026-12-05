@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.change_text import carried_overrides
-from minemydinner.agent.edits import _conflicts
+from minemydinner.agent.edits import _conflicts, locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
@@ -84,14 +84,15 @@ def _labels(deps: GraphDeps, state: dict) -> tuple[LabelTable, LabelContext]:
 
 
 def _open_conflicts(session: Session, values: dict, ids: list[int]) -> set[tuple]:
-    """The keys of the plan's H2 conflicts no override of the plan covers (`Conflict.key()`),
-    for its dishes `ids` that are in the library."""
+    """The (recipe id, `Conflict.key()`) of the plan's H2 conflicts no override of the plan
+    covers, for its dishes `ids` that are in the library."""
     plan = values["current_plan"]
     ctx = load_planning_context(session, meal_constraints(values))
     result = validate_plan(
         session, ctx, PlanSpec.model_validate(plan["spec"]), ids, carried_overrides(plan, ids)
     )
-    return {c.key() for c in _conflicts(session, values, result.violations, _locale(values))}
+    found = _conflicts(session, values, result.violations, _locale(values))
+    return {(c.recipe_id, c.key()) for c in found}
 
 
 def _library_ids(session: Session, plan: dict | None) -> tuple[list[int], list[int]]:
@@ -106,9 +107,11 @@ def _library_ids(session: Session, plan: dict | None) -> tuple[list[int], list[i
 def check_guarantees(session: Session, values: dict, before: dict | None = None) -> list[str]:
     """The guarantees the current plan breaks: "not_in_library" when a dish is not a library
     recipe, "unconfirmed_rule" when a dish breaks a rule no override of the plan covers.
-    With `before` (the thread's keys at the turn's start), a conflict already open in the
-    plan then (a rule added after the plan was made) is not the turn's doing and does not
-    count."""
+    With `before` (the thread's keys at the turn's start) that has a plan, a conflict does not
+    count when (a) the same conflict of the same dish was open in the plan then (judged with
+    the keys of `before`), or (b) the dish was on that plan and is locked in this one (added
+    by hand or covered by an override): the turn kept it. Without a plan before, every dish
+    counts."""
     ids, live = _library_ids(session, values.get("current_plan"))
     if not ids:
         return []
@@ -118,9 +121,11 @@ def check_guarantees(session: Session, values: dict, before: dict | None = None)
     found = _open_conflicts(session, values, live)
     if found and before is not None and before.get("current_plan"):
         earlier = {**values, **before}
-        _, earlier_live = _library_ids(session, earlier["current_plan"])
+        earlier_ids, earlier_live = _library_ids(session, earlier["current_plan"])
         if earlier_live:
             found -= _open_conflicts(session, earlier, earlier_live)
+        kept = set(earlier_ids) & locked_ids(values["current_plan"])
+        found = {item for item in found if item[0] not in kept}
     if found:
         problems.append("unconfirmed_rule")
     return problems

@@ -285,6 +285,86 @@ def test_check_guarantees_counts_only_new_conflicts(env, session, veg, meat):
     assert turn.check_guarantees(session, values) == ["unconfirmed_rule"]
 
 
+def _snapshot(out: dict) -> dict:
+    return {key: out[key] for key in turn.TURN_SNAPSHOT_KEYS if key in out}
+
+
+def _with_friend(session, out: dict, kind: str, **fields) -> dict:
+    """The thread's values with a second diner, who has one rule, added to the meal."""
+    friend = Diner(display_name="阿明", is_self=False)
+    session.add(friend)
+    session.flush()
+    rule(session, friend.id, kind, **fields)
+    diner_ids = [*out["constraints"]["diner_ids"], friend.id]
+    return {**out, "constraints": {**out["constraints"], "diner_ids": diner_ids}}
+
+
+def _crab_confirmed(env, session, veg):
+    _, crab, _ = _crab_setup(env, session, veg)
+    out = accept(env, say(env, "add the crab anyway", [confirm(add=[crab.id]), AIMessage("Ok.")]))
+    assert crab.id in ids(out["current_plan"])
+    return crab, out
+
+
+def test_kept_dish_breaking_a_new_rule_passes(env, session, veg):
+    crab, out = _crab_confirmed(env, session, veg)
+    before = _snapshot(out)
+    # The turn adds a diner allergic to crustaceans: the kept crab is locked, so it stays.
+    after = _with_friend(session, out, "allergy", allergen="crustaceans")
+    assert turn.check_guarantees(session, after, before) == []
+    # Without the snapshot the same plan is judged whole.
+    assert turn.check_guarantees(session, after) == ["unconfirmed_rule"]
+
+
+def test_unlocked_kept_dish_with_new_conflict_fails(env, session, veg):
+    out = planned(env, veg)
+    after = _with_friend(session, out, "dietary restriction", ingredient="小白菜")
+    assert turn.check_guarantees(session, after, _snapshot(out)) == ["unconfirmed_rule"]
+
+
+def test_replaced_plan_dropping_an_override_fails(env, session, veg):
+    crab, out = _crab_confirmed(env, session, veg)
+    # A plan as make_plan writes it: the same dish again, no edit and no overrides.
+    fresh = {k: v for k, v in out["current_plan"].items() if k != "edit"}
+    fresh["locked"] = []
+    after = {**out, "current_plan": fresh}
+    assert turn.check_guarantees(session, after, _snapshot(out)) == ["unconfirmed_rule"]
+
+
+def test_readded_dish_without_override_fails(env, session, veg):
+    crab, out = _crab_confirmed(env, session, veg)
+    plan = out["current_plan"]
+    stripped = {**plan, "edit": {**plan["edit"], "overrides": []}, "locked": []}
+    after = {**out, "current_plan": stripped}
+    assert turn.check_guarantees(session, after, _snapshot(out)) == ["unconfirmed_rule"]
+
+
+def test_no_plan_before_counts_every_dish(env, session, veg):
+    _, crab, first = _crab_setup(env, session, veg)
+    before = {"current_plan": None}
+    after = _with_friend(session, first, "dietary restriction", ingredient="小白菜")
+    assert turn.check_guarantees(session, after, before) == ["unconfirmed_rule"]
+
+
+def test_added_dish_breaking_a_rule_fails(env, session, veg):
+    _, crab, first = _crab_setup(env, session, veg)
+    before = first["current_plan"]
+    entry = {"id": crab.id, "title": "葱姜炒河蟹", "dish_type": "meat dish"}
+    after = {**before, "recipes": [*before["recipes"], entry]}
+    values = {**first, "current_plan": after}
+    assert turn.check_guarantees(session, values, {"current_plan": before}) == [
+        "unconfirmed_rule"
+    ]
+
+
+def test_added_dish_with_override_passes(env, session, veg):
+    _, crab, first = _crab_setup(env, session, veg)
+    out = accept(env, say(env, "add the crab anyway", [confirm(add=[crab.id]), AIMessage("Ok.")]))
+    assert crab.id in ids(out["current_plan"])
+    before = first["current_plan"]
+    assert turn.check_guarantees(session, dict(out), {"current_plan": before}) == []
+
+
 def test_labels_are_the_same_in_context_and_tools(env, session, veg):
     me = self_diner(session)
     first_friend = Diner(display_name="阿明", is_self=False)
