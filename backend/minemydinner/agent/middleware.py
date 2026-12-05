@@ -82,10 +82,15 @@ def _json_or_text(content: Any) -> Any:
 
 class CallLayerMiddleware(AgentMiddleware):
     """Sends each planner model call through `LLMClient` and records calls and tool use
-    under the run's `run_id` (from the agent state)."""
+    under the run's id, read from the agent state key `run_key` ("run_id" by default)."""
 
     def __init__(
-        self, client: LLMClient, task: str, recorder: PlanningRecorder, step: str = "planner"
+        self,
+        client: LLMClient,
+        task: str,
+        recorder: PlanningRecorder,
+        step: str = "planner",
+        run_key: str = "run_id",
     ) -> None:
         super().__init__()
         self.client = client
@@ -93,6 +98,7 @@ class CallLayerMiddleware(AgentMiddleware):
         self.recorder = recorder
         # The `step` of each recorded model call: "planner", or "revise" for the revise step.
         self.step = step
+        self.run_key = run_key
 
     def wrap_model_call(
         self,
@@ -122,7 +128,7 @@ class CallLayerMiddleware(AgentMiddleware):
 
         outcome = self.client.run_task(self.task, attempt)
         response = outcome.value
-        run_id = request.state.get("run_id")
+        run_id = request.state.get(self.run_key)
         if run_id is not None:
             sent = ([system] if system is not None else []) + messages
             reply = next((m for m in reversed(response.result) if isinstance(m, AIMessage)), None)
@@ -149,7 +155,7 @@ class CallLayerMiddleware(AgentMiddleware):
     ) -> ToolMessage | Command:
         result = handler(request)
         state = request.state if isinstance(request.state, dict) else {}
-        run_id = state.get("run_id")
+        run_id = state.get(self.run_key)
         if run_id is None or not isinstance(result, ToolMessage):
             return result
         call = request.tool_call

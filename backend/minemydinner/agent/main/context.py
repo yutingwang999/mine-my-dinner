@@ -1,0 +1,126 @@
+"""The block of facts the main agent sees at the start of every turn: today's date, the reply
+locale, the request style, the current plan with its locked dishes, and who eats. Diners are
+named by their "Diner N" labels, never by name."""
+
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from minemydinner.agent.card_text import is_zh
+from minemydinner.agent.diners import SettledDiners, constraints_from
+from minemydinner.agent.edits import locked_ids
+from minemydinner.agent.labels import LabelTable
+from minemydinner.agent.plan_card import meal_constraints
+from minemydinner.agent.request import get_request_style
+from minemydinner.models import Diner, Ingredient
+from minemydinner.planning.context import (
+    MealConstraints,
+    RuleRef,
+    diner_codes,
+    load_planning_context,
+)
+
+
+def self_diner_id(session: Session) -> int | None:
+    return session.scalars(select(Diner.id).where(Diner.is_self.is_(True))).first()
+
+
+def label_table(session: Session, values: dict) -> LabelTable:
+    """The thread's label table, with the user as "Diner 1"."""
+    return LabelTable.from_state(values.get("diner_labels"), self_diner_id(session))
+
+
+def rule_text(
+    session: Session,
+    locale: str,
+    allergen: str | None = None,
+    ingredient_id: int | None = None,
+    text: str | None = None,
+) -> str:
+    """A rule's target as the plan card words it: the allergen, the ingredient's name, or the
+    rule's own text."""
+    if allergen is not None:
+        return allergen
+    if ingredient_id is not None:
+        row = session.execute(
+            select(Ingredient.name_zh, Ingredient.name_en).where(Ingredient.id == ingredient_id)
+        ).first()
+        if row is not None:
+            first, second = (row.name_zh, row.name_en) if is_zh(locale) else (
+                row.name_en, row.name_zh
+            )
+            return first or second or ""
+    return text or ""
+
+
+def _plan_lines(session: Session, values: dict, locale: str) -> list[str]:
+    plan = values.get("current_plan")
+    recipes = (plan or {}).get("recipes") or []
+    if not recipes:
+        return ["none"]
+    hand_added = set(plan.get("locked") or [])
+    locked = locked_ids(plan)
+    kept: dict[int, list[str]] = {}
+    for override in (plan.get("edit") or {}).get("overrides", []):
+        if override.get("unknown_allergens"):
+            rule = "unchecked allergens"
+        else:
+            rule = rule_text(
+                session,
+                locale,
+                override.get("allergen"),
+                override.get("ingredient_id"),
+                override.get("text"),
+            )
+        kept.setdefault(override["recipe_id"], []).append(rule)
+    lines = []
+    for recipe in recipes:
+        line = f"- {recipe['id']} {recipe['title']} ({recipe['dish_type']})"
+        if recipe["id"] in locked:
+            if recipe["id"] in hand_added:
+                line += " [locked: hand-added]"
+            for rule in dict.fromkeys(kept.get(recipe["id"], [])):
+                line += f" [locked: kept against {rule}]"
+        lines.append(line)
+    return lines
+
+
+def _eater_lines(session: Session, values: dict, locale: str) -> list[str]:
+    settled = values.get("settled_diners")
+    if not settled:
+        return ["not settled"]
+    constraints: MealConstraints = (
+        meal_constraints(values)
+        if values.get("constraints")
+        else constraints_from(SettledDiners.from_state(settled))
+    )
+    ctx = load_planning_context(session, constraints)
+    codes = diner_codes(constraints, label_table(session, values))
+    rules: dict[str, list[str]] = {key: [] for key in codes}
+    for item in ctx.rules:
+        rules.setdefault(item.diner_key, []).append(_rule_line(session, locale, item))
+    return [
+        f"- {codes.get(key, key)}: {'; '.join(items) if items else 'no rules'}"
+        for key, items in rules.items()
+    ]
+
+
+def _rule_line(session: Session, locale: str, item: RuleRef) -> str:
+    target = rule_text(session, locale, item.allergen, item.ingredient_id, item.text)
+    return f"{item.rule_type} {target}"
+
+
+def context_block(session: Session, values: dict, locale: str, today: date) -> str:
+    style = get_request_style(session) or "not set"
+    return "\n".join(
+        [
+            f"Today: {today.isoformat()} ({today.strftime('%A')})",
+            f"Reply locale: {locale}",
+            f"Request style: {style}",
+            "Current plan:",
+            *_plan_lines(session, values, locale),
+            "Who eats:",
+            *_eater_lines(session, values, locale),
+        ]
+    )

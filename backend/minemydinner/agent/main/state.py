@@ -1,0 +1,46 @@
+"""The main agent's state and dependencies."""
+
+from dataclasses import dataclass
+from typing import Annotated, Any
+
+from typing_extensions import TypedDict
+
+from langchain.agents import AgentState
+from langgraph.graph.state import CompiledStateGraph
+
+from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
+from minemydinner.agent.records import PlanningRecorder
+from minemydinner.agent.state import ChatState, _latest
+
+# The thread's persistent keys, each with the type `ChatState` gives it.
+_PersistentKeys = TypedDict(
+    "_PersistentKeys", {key: ChatState.__annotations__[key] for key in PERSISTENT_KEYS}
+)
+
+
+class MainState(_PersistentKeys, AgentState):
+    """The main agent's state: the `messages` of `AgentState`, the keys a thread keeps
+    across turns, and the turn's own fields."""
+
+    # The latest value wins, as in `ChatState`.
+    locale: Annotated[str, _latest]
+    # Which engine owns the thread.
+    engine: str
+    # The planning record of this turn, which the call layer and the budget write to.
+    turn_run_id: int | None
+    # The card the turn made; it is attached to the reply at the end of the turn.
+    turn_card: dict | None
+    # The message count when the turn began.
+    turn_start: int
+
+
+@dataclass
+class MainDeps:
+    """The main agent's runtime context (`context_schema=MainDeps`)."""
+
+    session_factory: Any
+    client: Any
+    recorder: PlanningRecorder
+    graph_deps: GraphDeps
+    # The plan flow (`build_plan_flow`), run by the planning tool.
+    plan_flow: CompiledStateGraph

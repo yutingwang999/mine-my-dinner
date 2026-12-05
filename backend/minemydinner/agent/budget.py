@@ -21,10 +21,14 @@ from minemydinner.llm.client import normalize_usage
 class TokenBudgetMiddleware(AgentMiddleware):
     """Ends the planner run once one model call's input reached `budget` tokens."""
 
-    def __init__(self, budget: int, recorder: PlanningRecorder | None = None) -> None:
+    def __init__(
+        self, budget: int, recorder: PlanningRecorder | None = None, run_key: str = "run_id"
+    ) -> None:
         super().__init__()
         self.budget = budget
         self.recorder = recorder
+        # The agent state key that holds the run's id.
+        self.run_key = run_key
 
     @hook_config(can_jump_to=["end"])
     def after_model(self, state: AgentState, runtime: Runtime | None) -> dict[str, Any] | None:
@@ -37,7 +41,7 @@ class TokenBudgetMiddleware(AgentMiddleware):
         usage = normalize_usage(last.usage_metadata)
         if usage is None or usage["input_tokens"] < self.budget:
             return None
-        run_id = state.get("run_id")
+        run_id = state.get(self.run_key)
         if self.recorder is not None and run_id is not None:
             self.recorder.add_event(
                 run_id, {"kind": "budget_stop", "input_tokens": usage["input_tokens"]}
