@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,8 +17,15 @@ from minemydinner.db import get_session
 from minemydinner.main import app
 from minemydinner.models import Base
 from minemydinner.seed import seed_all
-from minemydinner.settings import Settings
+from minemydinner.settings import Settings, get_settings
 from tests.recorded import mark_start
+
+# Tests read dates in one fixed zone, whatever the machine's zone (memory_v3 spec, goal 3).
+# Set before any test runs and with the cached settings cleared, so get_settings() and every
+# Settings() built in a test see it.
+TEST_TIME_ZONE = "Asia/Shanghai"
+os.environ["APP_TIME_ZONE"] = TEST_TIME_ZONE
+get_settings.cache_clear()
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

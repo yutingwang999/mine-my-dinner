@@ -47,7 +47,8 @@ Counts per section (2026-12-05; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 23 | 3 | 1 | 5 |
 | Deferred from the T1.6 memory fixes | 13 | 0 | 0 | 3 |
-| **Total** | **232** | **39** | **8** | **127** |
+| Deferred from the T1.6 memory_v3 plan | 0 | 1 | 1 | 0 |
+| **Total** | **232** | **40** | **9** | **127** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1296,3 +1297,10 @@ Minor findings deferred during the task reviews of the code-only plan after memo
   - Status (2026-12-05): done in the final review fix wave of this branch (final review fixes). Both functions were dead and are deleted; the `turns.py` module docstring and the `other` node docstring now describe `memory_turn_reply`.
 
 </details>
+
+## Deferred from the T1.6 memory_v3 plan
+
+Minor findings deferred during the task reviews of the memory_v3 plan (design `docs/superpowers/specs/2026-12-05-phase-1-t1-6-memory-v3-design.md`, plan `docs/superpowers/plans/2026-12-05-phase-1-t1-6-memory-v3.md`).
+
+- `Watch` **A borderline non-complaint example in `memory_v3` (Task 1 review) (→ the development rounds of this plan).** The prompt marks "红烧肉下次少放点盐" as `complaint: false`, although "less salt next time" implies the dish was too salty. Watch whether the model marks similar notes inconsistently in the development rounds.
+- `Note` **The `app_today` test in `tests/test_memory_extraction.py` can fail across midnight (Task 1 review).** It compares `app_today` with a second `datetime.now` call; if Shanghai's midnight falls between the two calls the dates differ. Very unlikely; accepted.

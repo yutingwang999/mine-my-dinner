@@ -20,12 +20,14 @@ from minemydinner.memory.store import (
     list_taste_preferences,
 )
 from minemydinner.models import DietaryRule, MealPlan, MealPlanItem, MemoryWrite, Rating
+from minemydinner.settings import Settings, local_date
 from tests.planningfakes import make_recipe, rule, self_diner
 from tests.recipefakes import by_zh, count, seeded  # noqa: F401
 
 
 def _context(store=None, recent=(), conversation=()) -> MemoryContext:
     return MemoryContext(
+        today=date(2026, 12, 5),
         locale="zh",
         preferences=list_taste_preferences(store) if store is not None else [],
         rules=[],
@@ -72,7 +74,8 @@ def test_rating_upserts_and_keeps_previous(session, seeded, memory_store):
 
 def test_note_is_saved_with_the_write_id(session, seeded, memory_store):
     dish = make_recipe(session, "红烧肉", "meat dish")
-    item = {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "咸了，减盐"}
+    item = {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "咸了，减盐",
+            "complaint": False, "action": "add"}
 
     turn = _apply(session, memory_store, [item])
 
@@ -88,7 +91,8 @@ def test_note_is_saved_with_the_write_id(session, seeded, memory_store):
 def test_note_equal_text_is_known(session, seeded, memory_store):
     dish = make_recipe(session, "红烧肉", "meat dish")
     add_note(memory_store, dish.id, "咸了，减盐", "page", None)
-    item = {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": " 咸了，减盐"}
+    item = {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": " 咸了，减盐",
+            "complaint": False, "action": "add"}
 
     turn = _apply(session, memory_store, [item])
 
@@ -394,11 +398,13 @@ def test_deictic_dish_with_several_recent_dishes_is_a_choice(session, seeded, me
     context = _context(recent=[_dish(one), _dish(two)])
 
     turn = _apply(session, memory_store, [
-        {"type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油"}
+        {"type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油",
+         "complaint": False, "action": "add"}
     ], context)
 
     assert turn.decisions == [
         {"kind": "note", "state": "choose", "dish": "这个菜", "text": "少放油",
+         "complaint": False, "action": "add", "target": None,
          "candidates": [
              {"recipe_id": one.id, "title": "清炒白菜", "saved_on": None, "on_card": False},
              {"recipe_id": two.id, "title": "红烧肉", "saved_on": None, "on_card": False}]}
@@ -408,7 +414,8 @@ def test_deictic_dish_with_several_recent_dishes_is_a_choice(session, seeded, me
 
 def _nameless_note(session, store, context):
     turn = _apply(session, store, [
-        {"type": "note", "dish": "", "recipe_id": None, "text": "少放油"}
+        {"type": "note", "dish": "", "recipe_id": None, "text": "少放油",
+         "complaint": False, "action": "add"}
     ], context)
     [decision] = turn.decisions
     return decision
@@ -465,9 +472,11 @@ def test_recent_dish_in_two_plans_listed_once(session, seeded, memory_store):
         plans.append(plan)
     session.flush()
     session.expire_all()
-    older, newer = (plan.confirmed_at.date().isoformat() for plan in plans)
+    zone = Settings(_env_file=None, app_time_zone="Asia/Shanghai")
+    older, newer = (local_date(plan.confirmed_at, zone).isoformat() for plan in plans)
 
-    decision = _nameless_note(session, memory_store, _context(recent=recent_dishes(session)))
+    recent = recent_dishes(session, zone)
+    decision = _nameless_note(session, memory_store, _context(recent=recent))
 
     assert [(item["recipe_id"], item["saved_on"]) for item in decision["candidates"]] == [
         (dish.id, newer), (other.id, older)
@@ -510,7 +519,8 @@ def test_a_failed_store_write_rolls_back_the_row_and_the_db_writes(session, seed
         _apply(session, _FailingStore(), [
             {"type": "rating", "dish": "红烧肉", "recipe_id": None, "score": 4},
             {"type": "rule", "food": "香菜", "kind": "restriction"},
-            {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "少放盐"},
+            {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "少放盐",
+             "complaint": False, "action": "add"},
         ])
 
     assert count(session, Rating) == ratings

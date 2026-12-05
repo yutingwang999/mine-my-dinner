@@ -78,6 +78,11 @@ def list_notes(store: BaseStore, recipe_id: int) -> list[Note]:
     return sorted(notes, key=lambda note: note.created_at, reverse=True)
 
 
+def newest_notes(store: BaseStore, recipe_id: int, limit: int) -> list[Note]:
+    """The recipe's `limit` newest notes, newest first."""
+    return list_notes(store, recipe_id)[:limit]
+
+
 def get_note(store: BaseStore, recipe_id: int, key: str) -> Note | None:
     item = store.get(_notes_namespace(recipe_id), key)
     return _note(recipe_id, key, item.value) if item is not None else None

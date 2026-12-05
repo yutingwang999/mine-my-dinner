@@ -13,7 +13,8 @@ from tests.recipefakes import seeded  # noqa: F401
 from tests.test_chat_api import install, names, new_thread, of, plan_model, post_message, sse
 
 NO_MEMORY = {"items": []}
-NOTE = {"type": "note", "dish": "清炒白菜", "recipe_id": None, "text": "咸了，减盐"}
+NOTE = {"type": "note", "dish": "清炒白菜", "recipe_id": None, "text": "咸了，减盐",
+        "complaint": False, "action": "add"}
 PREFERENCE = {"type": "preference", "text": "不太爱吃辣", "action": "add", "target": None}
 RULE = {"type": "rule", "food": "香菜", "kind": "restriction"}
 
@@ -244,7 +245,8 @@ def test_find_plan_conflicts_keeps_only_card_ids_once(tmp_path, session):
     assert find_plan_conflicts(client, "memory_conflict", ["不爱吃辣"], dishes) == [7]
 
 
-UNKNOWN_NOTE = {"type": "note", "dish": "酸菜鱼", "recipe_id": None, "text": "少放盐"}
+UNKNOWN_NOTE = {"type": "note", "dish": "酸菜鱼", "recipe_id": None, "text": "少放盐",
+                "complaint": False, "action": "add"}
 
 
 def test_unknown_dish_only_gets_the_not_found_reply(client, tmp_path, session, recipe):

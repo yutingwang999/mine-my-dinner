@@ -122,7 +122,7 @@ from minemydinner.memory.turns import CONFLICT_TASK, MATCH_TASK
 from minemydinner.models import LlmCall
 from minemydinner.planning.fingerprint import schema_version
 from minemydinner.seed import seed_all
-from minemydinner.settings import get_settings
+from minemydinner.settings import app_today, get_settings
 
 EVAL_TASK = "memory_eval"
 ITEM_TYPES = ("rating", "note", "preference", "rule")
@@ -389,6 +389,8 @@ def case_context(case: Case) -> MemoryContext:
     now = datetime.now(UTC)
     return MemoryContext(
         locale=case.locale,
+        # Today in the app's time zone until cases carry their own `today`.
+        today=app_today(get_settings()),
         preferences=[
             TastePreference(key=p.key, text=p.text, created_at=now, confirmed_at=now,
                             status="active", replaced_by=None)

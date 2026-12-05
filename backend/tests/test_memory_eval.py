@@ -65,7 +65,8 @@ def rating(dish, score, recipe_id=None):
 
 
 def note(dish, text, recipe_id=None):
-    return {"type": "note", "dish": dish, "recipe_id": recipe_id, "text": text}
+    return {"type": "note", "dish": dish, "recipe_id": recipe_id, "text": text,
+            "complaint": False, "action": "add"}
 
 
 # ---- scoring ----
@@ -714,7 +715,7 @@ def test_main_records_prompt_files_and_cases(monkeypatch, tmp_path, session, see
         return collected
 
     _, summary, _, _ = _main_with(monkeypatch, tmp_path, fake_evaluate)
-    assert set(summary["conditions"]["prompt_files"]) == {"memory_v2.md", "match_v1.md",
+    assert set(summary["conditions"]["prompt_files"]) == {"memory_v3.md", "match_v1.md",
                                                          "conflict_v1.md"}
     assert summary["cases"][0]["id"] == "a"
 

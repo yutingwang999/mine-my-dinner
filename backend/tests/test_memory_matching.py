@@ -1,5 +1,7 @@
 """Fuzzy dish matching (spec 6.4, added 2026-12-03): code retrieval, then a matching model."""
 
+from datetime import date
+
 import pytest
 from langchain_core.messages import SystemMessage
 
@@ -31,6 +33,7 @@ MODEL = "openai:match-model"
 
 def _context() -> MemoryContext:
     return MemoryContext(
+        today=date(2026, 12, 5),
         locale="zh", preferences=[], rules=[], recent=[], conversation_dishes=[]
     )
 
@@ -106,7 +109,8 @@ def test_single_containing_title_goes_to_matcher(session, seeded, memory_store):
 
     found = resolve_dish("鱼", None, _context(), library_titles(session), matcher=matcher)
     turn = _apply(session, memory_store, [
-        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了"}
+        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了",
+         "complaint": False, "action": "add"}
     ], matcher)
 
     assert matcher.asked == [("鱼", [dish.id]), ("鱼", [dish.id])]
@@ -120,7 +124,8 @@ def test_single_containing_title_sure_match_is_written_with_said(session, seeded
     dish = make_recipe(session, "鱼香肉丝", "meat dish")
 
     turn = _apply(session, memory_store, [
-        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了"}
+        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了",
+         "complaint": False, "action": "add"}
     ], _answer(dish.id, True))
 
     [decision] = turn.decisions
@@ -167,10 +172,12 @@ def test_chinese_name_inside_two_titles(session, seeded, memory_store):
     steamed = make_recipe(session, "清蒸鱼", "meat dish")
 
     unsure = _apply(session, memory_store, [
-        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了"}
+        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了",
+         "complaint": False, "action": "add"}
     ], _answer(spicy.id, False))
     without_matcher = _apply(session, memory_store, [
-        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了"}
+        {"type": "note", "dish": "鱼", "recipe_id": None, "text": "太咸了",
+         "complaint": False, "action": "add"}
     ], None)
 
     for turn in (unsure, without_matcher):
@@ -201,7 +208,8 @@ def test_sure_match_on_a_note_records_said(session, seeded, memory_store):
     dish = make_recipe(session, "土豆炖牛肉", "meat dish")
 
     turn = _apply(session, memory_store, [
-        {"type": "note", "dish": "土豆烧牛肉", "recipe_id": None, "text": "多炖一会"}
+        {"type": "note", "dish": "土豆烧牛肉", "recipe_id": None, "text": "多炖一会",
+         "complaint": False, "action": "add"}
     ], _answer(dish.id, True))
 
     decision = turn.decisions[0]
@@ -282,11 +290,13 @@ def test_failed_match_asks_user(session, seeded, memory_store):
     dish = make_recipe(session, "土豆炖牛肉", "meat dish")
 
     turn = _apply(session, memory_store, [
-        {"type": "note", "dish": "土豆烧牛肉", "recipe_id": None, "text": "多炖一会"}
+        {"type": "note", "dish": "土豆烧牛肉", "recipe_id": None, "text": "多炖一会",
+         "complaint": False, "action": "add"}
     ], lambda said, candidates: None)
 
     assert turn.decisions == [
         {"kind": "note", "state": "choose", "dish": "土豆烧牛肉", "text": "多炖一会",
+         "complaint": False, "action": "add", "target": None,
          "candidates": [
             {"recipe_id": dish.id, "title": "土豆炖牛肉", "saved_on": None, "on_card": False}]}
     ]

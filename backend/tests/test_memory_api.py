@@ -1,3 +1,5 @@
+from datetime import date
+
 from sqlalchemy import select
 
 from minemydinner.llm.client import StructuredResult
@@ -17,6 +19,7 @@ from tests.recipefakes import by_zh, seeded  # noqa: F401
 
 def _context(recent=()) -> MemoryContext:
     return MemoryContext(
+        today=date(2026, 12, 5),
         locale="zh", preferences=[], rules=[], recent=list(recent), conversation_dishes=[]
     )
 
@@ -122,7 +125,8 @@ def test_undo_missing_write_or_line_not_found(client, session, seeded, memory_st
 def test_undo_note_deletes_it(client, session, seeded, memory_store):
     dish = make_recipe(session, "红烧肉", "meat dish")
     turn = _apply(session, memory_store, [
-        {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "咸了，减盐"}
+        {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "咸了，减盐",
+         "complaint": False, "action": "add"}
     ])
 
     assert _line(client, turn.write_id, 0, "undo").status_code == 200
@@ -133,7 +137,8 @@ def test_undo_note_deletes_it(client, session, seeded, memory_store):
 def test_undo_after_page_edit_refused(client, session, seeded, memory_store):
     dish = make_recipe(session, "红烧肉", "meat dish")
     turn = _apply(session, memory_store, [
-        {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "咸了，减盐"}
+        {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "咸了，减盐",
+         "complaint": False, "action": "add"}
     ])
     key = turn.decisions[0]["note_key"]
     client.patch(f"/api/memory/recipes/{dish.id}/notes/{key}", json={"text": "咸了，少放酱油"})
@@ -150,7 +155,8 @@ def test_undo_known_note_refused(client, session, seeded, memory_store):
     dish = make_recipe(session, "红烧肉", "meat dish")
     add_note(memory_store, dish.id, "咸了，减盐", "page", None)
     turn = _apply(session, memory_store, [
-        {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "咸了，减盐"}
+        {"type": "note", "dish": "红烧肉", "recipe_id": None, "text": "咸了，减盐",
+         "complaint": False, "action": "add"}
     ])
 
     response = _line(client, turn.write_id, 0, "undo")
@@ -308,7 +314,8 @@ def test_undo_offered_allergy_refused(client, session, seeded, memory_store):
 
 def test_choose_writes_to_chosen_candidate(client, session, seeded, memory_store):
     turn, one, two = _choose_turn(session, memory_store, {
-        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油"
+        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油",
+        "complaint": False, "action": "add"
     })
 
     response = _line(client, turn.write_id, 0, "choose", {"recipe_id": two.id})
@@ -344,7 +351,8 @@ def test_choose_rating_then_undo(client, session, seeded, memory_store):
 
 def test_choose_none_dismisses(client, session, seeded, memory_store):
     turn, one, two = _choose_turn(session, memory_store, {
-        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油"
+        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油",
+        "complaint": False, "action": "add"
     })
 
     response = _line(client, turn.write_id, 0, "choose", {"recipe_id": None})
@@ -355,7 +363,8 @@ def test_choose_none_dismisses(client, session, seeded, memory_store):
 
 def test_choose_deleted_recipe_not_found(client, session, seeded, memory_store):
     turn, one, _ = _choose_turn(session, memory_store, {
-        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油"
+        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油",
+        "complaint": False, "action": "add"
     })
     assert client.delete(f"/api/recipes/{one.id}").status_code == 204
 
@@ -367,7 +376,8 @@ def test_choose_deleted_recipe_not_found(client, session, seeded, memory_store):
 
 def test_choose_non_candidate_422(client, session, seeded, memory_store):
     turn, _, _ = _choose_turn(session, memory_store, {
-        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油"
+        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油",
+        "complaint": False, "action": "add"
     })
     other = make_recipe(session, "清蒸鱼", "meat dish")
 
@@ -378,7 +388,8 @@ def test_choose_non_candidate_422(client, session, seeded, memory_store):
 
 def test_choose_twice_refused(client, session, seeded, memory_store):
     turn, one, _ = _choose_turn(session, memory_store, {
-        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油"
+        "type": "note", "dish": "这个菜", "recipe_id": None, "text": "少放油",
+        "complaint": False, "action": "add"
     })
     assert _line(client, turn.write_id, 0, "choose", {"recipe_id": one.id}).status_code == 200
 
