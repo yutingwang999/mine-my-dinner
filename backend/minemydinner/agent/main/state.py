@@ -32,6 +32,9 @@ class MainState(_PersistentKeys, AgentState):
     turn_card: dict | None
     # The message count when the turn began.
     turn_start: int
+    # The thread's keys when the turn began (`TURN_SNAPSHOT_KEYS`), restored when the turn's
+    # plan fails the guarantee check.
+    turn_before: dict | None
 
 
 @dataclass

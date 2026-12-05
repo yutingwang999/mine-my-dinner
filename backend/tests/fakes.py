@@ -50,6 +50,7 @@ def write_config(
         "extraction": {"primary": "gemini", "fallback": "openai", "requires": ["strict_json"]},
         "image_understanding": {"primary": "gemini", "fallback": "openai", "requires": ["images"]},
         "planning": {"primary": "deepseek", "fallback": "openai", "essential": True},
+        "chat_agent": {"primary": "deepseek", "fallback": "openai", "essential": True},
         "embeddings": {"primary": "gemini_embedding", "requires": ["embeddings"]},
         # openai: make_llm_client's fallback fake, which is its primary fake unless one is given.
         "memory": {"primary": "openai", "requires": ["strict_json"]},

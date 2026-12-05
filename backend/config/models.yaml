@@ -103,6 +103,21 @@ tasks:
     requires: [tool_calling]
     essential: false
     timeout_seconds: 60
+  # The main chat agent (the "agent" chat engine): it reads the conversation and calls tools.
+  # The planner it starts through make_plan keeps task planning.
+  chat_agent:
+    primary: deepseek
+    fallback: openai
+    requires: [tool_calling]
+    essential: true
+    timeout_seconds: 60
+  # The evaluation of the main agent. Same models as chat_agent, counted and capped.
+  chat_agent_eval:
+    primary: deepseek
+    fallback: openai
+    requires: [tool_calling]
+    essential: false
+    timeout_seconds: 60
   # The memory extraction on each chat message (T1.6). Not essential: a failure or the
   # monthly cap only skips remembering, never the turn.
   memory:

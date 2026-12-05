@@ -1,0 +1,285 @@
+"""The main agent's turn middleware: the turn's record and fields at its start, the label
+context around every model and tool call, the context block, solo tools, and the end of the
+turn (the card on the final reply, the guarantee check and the fixed limit reply)."""
+
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    ExtendedModelResponse,
+    ModelRequest,
+    ModelResponse,
+)
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.config import get_config
+from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.runtime import Runtime
+from langgraph.types import Command
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from minemydinner.agent.card_text import is_zh
+from minemydinner.agent.change_text import carried_overrides
+from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
+from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
+from minemydinner.agent.main.context import context_block, self_diner_id
+from minemydinner.agent.main.tools_plan import MAIN_TOOLS_VERSION
+from minemydinner.agent.plan_card import meal_constraints
+from minemydinner.agent.request import MAIN_PROMPT_VERSION
+from minemydinner.llm.client import map_strings
+from minemydinner.models import Recipe
+from minemydinner.planning.context import load_planning_context
+from minemydinner.planning.validate import PlanSpec, validate_plan
+from minemydinner.settings import app_today, get_settings
+
+# The reply when a limit ended the turn before the agent wrote one.
+LIMIT_REPLY = {
+    "zh": "这次没处理完，请换个说法再试一次。",
+    "en": "I couldn't finish that. Please try saying it another way.",
+}
+# The reply when the turn's plan failed the guarantee check and was put back.
+GUARANTEE_REPLY = {
+    "zh": "这次的改动没有通过检查，方案保持原样。",
+    "en": "That change did not pass the checks, so the plan stays as it was.",
+}
+# Tools that raise interrupts: they run alone, so a resume never runs a sibling twice.
+SOLO_TOOLS = {"make_plan", "confirm_conflicts"}
+OMITTED_TOOL_RESULT = "[earlier tool result omitted]"
+# The thread's keys a failed guarantee check puts back. The reply cards stay (the turn's card
+# is never attached), and so does the label table, which only grows: numbers already sent to
+# a model this turn keep their meaning.
+TURN_SNAPSHOT_KEYS = tuple(
+    key for key in PERSISTENT_KEYS if key not in ("reply_plans", "diner_labels")
+)
+# The text ModelCallLimitMiddleware ends a run with; the end of the turn replaces it.
+_LIBRARY_LIMIT_PREFIX = "Model call limits exceeded"
+# The result of a tool call a limit stopped before it ran.
+_NOT_RUN_ENDED = "Not run: the turn ended."
+
+
+def _text(locale: str, texts: dict[str, str]) -> str:
+    return texts["zh"] if is_zh(locale) else texts["en"]
+
+
+def _locale(state: dict) -> str:
+    return state.get("locale") or "en"
+
+
+def _labels(deps: GraphDeps, state: dict) -> tuple[LabelTable, LabelContext]:
+    """The thread's label table, with the user as "Diner 1", and its label context."""
+    with deps.session_factory() as session:
+        table = LabelTable.from_state(state.get("diner_labels"), self_diner_id(session))
+        ctx = load_label_context(session, table, _locale(state))
+    return table, ctx
+
+
+def check_guarantees(session: Session, values: dict) -> list[str]:
+    """The guarantees the current plan breaks: "not_in_library" when a dish is not a library
+    recipe, "unconfirmed_rule" when a dish breaks a rule no override of the plan covers."""
+    plan = values.get("current_plan") or {}
+    ids = [recipe["id"] for recipe in plan.get("recipes") or []]
+    if not ids:
+        return []
+    found = set(session.scalars(select(Recipe.id).where(Recipe.id.in_(ids))))
+    problems = []
+    if any(recipe_id not in found for recipe_id in ids):
+        problems.append("not_in_library")
+    live = [recipe_id for recipe_id in ids if recipe_id in found]
+    ctx = load_planning_context(session, meal_constraints(values))
+    result = validate_plan(
+        session,
+        ctx,
+        PlanSpec.model_validate(plan["spec"]),
+        live,
+        carried_overrides(plan, live),
+    )
+    if any(finding.code == "H2" for finding in result.violations):
+        problems.append("unconfirmed_rule")
+    return problems
+
+
+class TurnStartMiddleware(AgentMiddleware):
+    """Starts the turn's planning record and resets the turn's fields."""
+
+    def __init__(self, deps: GraphDeps) -> None:
+        super().__init__()
+        self.deps = deps
+
+    def before_agent(self, state: dict, runtime: Runtime) -> dict[str, Any]:
+        messages = state["messages"]
+        user = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+        table, ctx = _labels(self.deps, state)
+        with labels_scope(ctx):
+            # The record keeps the form sent to models: nicknames replaced.
+            text = self.deps.client.prepare_text(user.text) if user is not None else ""
+        settled = state.get("settled_diners") or {}
+        run_id = self.deps.recorder.start(
+            thread_id=get_config()["configurable"]["thread_id"],
+            request={"messages": [text], "locale": _locale(state)},
+            defaults_used=[],
+            prompt_version=MAIN_PROMPT_VERSION,
+            tools_version=MAIN_TOOLS_VERSION,
+            has_temporary_guests=bool(settled.get("guest_names")),
+        )
+        update: dict[str, Any] = {
+            "turn_start": len(messages),
+            "turn_card": None,
+            "turn_run_id": run_id,
+            "turn_before": {key: state.get(key) for key in TURN_SNAPSHOT_KEYS},
+        }
+        labels = table.to_state()
+        if labels != state.get("diner_labels"):
+            update["diner_labels"] = labels
+        return update
+
+
+class LabelsMiddleware(AgentMiddleware):
+    """Runs every model and tool call inside the thread's label context, so saved nicknames
+    are replaced in what models see. A table that grew is written back to the state."""
+
+    def __init__(self, deps: GraphDeps) -> None:
+        super().__init__()
+        self.deps = deps
+
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse | ExtendedModelResponse:
+        table, ctx = _labels(self.deps, request.state)
+        with labels_scope(ctx):
+            response = handler(request)
+        labels = table.to_state()
+        if labels == request.state.get("diner_labels"):
+            return response
+        if isinstance(response, AIMessage):
+            response = ModelResponse(result=[response])
+        return ExtendedModelResponse(
+            model_response=response, command=Command(update={"diner_labels": labels})
+        )
+
+    def wrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], ToolMessage | Command],
+    ) -> ToolMessage | Command:
+        _, ctx = _labels(self.deps, request.state)
+        with labels_scope(ctx):
+            return handler(request)
+
+
+class ContextMiddleware(AgentMiddleware):
+    """Sends the model the context block after the system prompt. The block is rebuilt for
+    every call and never stored; tool results of earlier turns are sent as a placeholder."""
+
+    def __init__(self, deps: GraphDeps) -> None:
+        super().__init__()
+        self.deps = deps
+
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse:
+        state = request.state
+        earlier = {m.id for m in state["messages"][: state.get("turn_start", 0)]}
+        messages = [
+            m.model_copy(update={"content": OMITTED_TOOL_RESULT})
+            if isinstance(m, ToolMessage) and m.id in earlier
+            else m
+            for m in request.messages
+        ]
+        with self.deps.session_factory() as session:
+            block = context_block(session, state, _locale(state), app_today(get_settings()))
+        return handler(request.override(messages=[SystemMessage(block), *messages]))
+
+
+class SoloToolMiddleware(AgentMiddleware):
+    """A tool in `SOLO_TOOLS` runs alone: the other calls of its model message are not run."""
+
+    def wrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], ToolMessage | Command],
+    ) -> ToolMessage | Command:
+        call = request.tool_call
+        message = next(
+            (
+                m
+                for m in reversed(request.state["messages"])
+                if isinstance(m, AIMessage) and any(c["id"] == call["id"] for c in m.tool_calls)
+            ),
+            None,
+        )
+        if message is not None and len(message.tool_calls) > 1:
+            solo = next((c for c in message.tool_calls if c["name"] in SOLO_TOOLS), None)
+            if solo is not None and solo["id"] != call["id"]:
+                return ToolMessage(
+                    f"Not run: {solo['name']} must be called alone. Call this again after it.",
+                    tool_call_id=call["id"],
+                    name=call["name"],
+                )
+        return handler(request)
+
+
+def _library_limit(message: Any) -> bool:
+    return (
+        isinstance(message, AIMessage)
+        and isinstance(message.content, str)
+        and message.content.startswith(_LIBRARY_LIMIT_PREFIX)
+    )
+
+
+class FinishTurnMiddleware(AgentMiddleware):
+    """The end of the turn. A turn a limit ended gets the fixed limit reply; a plan that fails
+    the guarantee check is put back and the reply says so; the turn's card is attached to
+    the final reply; the turn's record is finished."""
+
+    def __init__(self, deps: GraphDeps) -> None:
+        super().__init__()
+        self.deps = deps
+
+    def after_agent(self, state: dict, runtime: Runtime) -> dict[str, Any]:
+        locale = _locale(state)
+        run_id = state["turn_run_id"]
+        recorder = self.deps.recorder
+        last = state["messages"][-1]
+        added: list = []
+        limited = not isinstance(last, AIMessage) or bool(last.tool_calls) or _library_limit(last)
+        if limited:
+            if isinstance(last, AIMessage) and last.tool_calls:
+                # A limit stopped the turn before these calls ran: each gets a result, so the
+                # history stays valid for the next turn's model calls.
+                added += [
+                    ToolMessage(_NOT_RUN_ENDED, tool_call_id=c["id"], name=c["name"])
+                    for c in last.tool_calls
+                ]
+            # The library's limit message is replaced in place (same id).
+            reply_id = last.id if _library_limit(last) else str(uuid.uuid4())
+            reply = AIMessage(_text(locale, LIMIT_REPLY), id=reply_id)
+            recorder.add_event(run_id, {"kind": "limit"})
+        else:
+            # The state's messages always have ids (add_messages gives each one).
+            reply = last
+        update: dict[str, Any] = {}
+        card = state.get("turn_card")
+        before = state.get("turn_before") or {}
+        problems: list[str] = []
+        if state.get("current_plan") != before.get("current_plan"):
+            with self.deps.session_factory() as session:
+                problems = check_guarantees(session, state)
+        if problems:
+            update.update({key: before.get(key) for key in TURN_SNAPSHOT_KEYS})
+            update["turn_card"] = None
+            card = None
+            recorder.add_event(run_id, {"kind": "guarantee", "problems": problems})
+            reply = reply.model_copy(update={"content": _text(locale, GUARANTEE_REPLY)})
+        if card is not None:
+            update["reply_plans"] = {**(state.get("reply_plans") or {}), reply.id: card}
+        passed = not limited and not problems
+        _, ctx = _labels(self.deps, state)
+        with labels_scope(ctx):
+            # The record keeps the replaced form; the state keeps the restored one.
+            final_plan = map_strings(card, self.deps.client.prepare_text) if card else None
+        recorder.finish(
+            run_id, retries=0, first_passed=passed, final_passed=passed, final_plan=final_plan
+        )
+        return {**update, "messages": [*added, reply]}
