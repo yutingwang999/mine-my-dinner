@@ -2,6 +2,7 @@
 
 from langchain_core.tools import BaseTool
 
+from minemydinner.agent.main.tools_button import BUTTON_TOOLS
 from minemydinner.agent.main.tools_change import CHANGE_TOOLS
 from minemydinner.agent.main.tools_conditions import CONDITION_TOOLS
 from minemydinner.agent.main.tools_diners import DINER_TOOLS
@@ -10,7 +11,7 @@ from minemydinner.agent.main.tools_read import READ_TOOLS
 from minemydinner.planning.tools import tools_version
 
 ALL_TOOLS: list[BaseTool] = (
-    READ_TOOLS + PLAN_TOOLS + CHANGE_TOOLS + CONDITION_TOOLS + DINER_TOOLS
+    READ_TOOLS + PLAN_TOOLS + CHANGE_TOOLS + CONDITION_TOOLS + DINER_TOOLS + BUTTON_TOOLS
 )
 # The main agent's model-facing tool surface.
 MAIN_TOOLS_VERSION = tools_version(ALL_TOOLS, [])

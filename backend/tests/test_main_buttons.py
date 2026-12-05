@@ -1,0 +1,195 @@
+"""On agent threads the card's next-action buttons and "plan again" run in code: the turn's
+first step is `apply_button`, with no model call before it. A button on a card that kept its
+plan revises that plan (`condition_change`); any other button, and "plan again", plans anew
+through make_plan's path."""
+
+import json
+
+import pytest
+from langchain_core.messages import AIMessage, ToolMessage
+
+from minemydinner.agent.request import (
+    ACTION_MESSAGES,
+    REPLAN_MESSAGE,
+    ParsedRequest,
+    request_problem,
+)
+from minemydinner.models import Inventory
+from tests.agentfakes import final_proposal
+from tests.planningfakes import L, make_recipe
+from tests.recipefakes import by_zh, seeded  # noqa: F401
+from tests.test_main_conditions import beef, conditions_call, ids, plan_state  # noqa: F401
+from tests.test_main_engine import (  # noqa: F401
+    env,
+    final,
+    make_plan_call,
+    meat,
+    say,
+    tool_results,
+    veg,
+)
+
+
+def main_calls(env) -> list[list]:
+    """The main agent's model calls (its system prompt leads); planner calls are left out."""
+    return [
+        batch
+        for batch in env.model.sent
+        if batch and batch[0].type == "system" and batch[0].content.startswith("# Role")
+    ]
+
+
+def button_result(out: dict) -> dict:
+    return json.loads(tool_results(out, "apply_button")[-1].content)
+
+
+@pytest.fixture
+def spinach(session, seeded):  # noqa: F811
+    """A dish whose ingredient is not in stock: a fridge-only plan of it fails."""
+    spinach = make_recipe(session, "清炒菠菜", "vegetable dish", [L("菠菜")])
+    found = session.query(Inventory).filter_by(ingredient_id=by_zh(session, "菠菜").id).first()
+    assert found is None
+    return spinach
+
+
+def test_shopping_button_replans_in_code(env, spinach):
+    args = {"brief": "One dish from the fridge.", "request": {"dishes": 1, "soups": 0}}
+    first = say(env, "做一道菜", [make_plan_call(args), AIMessage("冰箱里不够。")], locale="zh")
+    card = first["current_plan"]
+    assert card["recipes"] == [] and card["spec"]["mode"] == "fridge_only"
+    assert "switch_to_shopping" in card["next_actions"]
+    env.model.sent.clear()
+    out = say(
+        env,
+        ACTION_MESSAGES["zh"]["switch_to_shopping"],
+        [final_proposal([spinach.id]), AIMessage("可以买菜了，做清炒菠菜。")],
+        locale="zh",
+    )
+    # The only main-model call comes after the tool, for the reply.
+    (sent,) = main_calls(env)
+    assert any(isinstance(m, ToolMessage) and m.name == "apply_button" for m in sent)
+    asked = [m for m in out["messages"] if isinstance(m, AIMessage) and m.tool_calls][-1]
+    assert [c["name"] for c in asked.tool_calls] == ["apply_button"]
+    assert asked.tool_calls[0]["id"] == f"button-{out['turn_run_id']}"
+    payload = button_result(out)
+    assert payload["button"] == "switch_to_shopping"
+    assert payload["status"] == "planned"
+    assert [d["id"] for d in payload["dishes"]] == [spinach.id]
+    assert out["request"]["mode"] == "shopping"
+    assert out["current_plan"]["spec"]["mode"] == "shopping"
+    assert ids(out["current_plan"]) == [spinach.id]
+    assert final(out).content == "可以买菜了，做清炒菠菜。"
+    assert out["reply_plans"][final(out).id] == out["current_plan"]
+
+
+def test_button_on_kept_change_card_revises(env, beef, veg):
+    first = plan_state(env, [beef, veg], meat_dishes=1, vegetable_dishes=1)
+    changed = say(env, "no beef tonight", [conditions_call(avoid_add=["牛肉"]), AIMessage("Ok.")])
+    card = changed["current_plan"]
+    assert card["plan_kept"] is True
+    assert "relax_split" in card["next_actions"]
+    env.model.sent.clear()
+    out = say(env, ACTION_MESSAGES["en"]["relax_split"], [AIMessage("Any mix it is.")])
+    # No make_plan run: no planner call, and only the reply's main call.
+    assert len(env.model.sent) == 1 and len(main_calls(env)) == 1
+    assert len(tool_results(out, "make_plan")) == len(tool_results(changed, "make_plan"))
+    payload = button_result(out)
+    assert payload["button"] == "relax_split"
+    assert payload["status"] == "changed"
+    assert set(payload) == {
+        "status", "removed", "kept_conflicts", "count_gaps", "must_unmet", "warnings", "button"
+    }
+    # The unlocked dish that still fits stays.
+    assert ids(out["current_plan"]) == [veg.id]
+    assert out["current_plan"]["spec"]["meat_dishes"] is None
+    # The change turn stated no count: "any mix" works from the plan shown (`any_mix_request`).
+    assert out["request"]["meat_dishes"] is None and out["request"]["dishes"] == 1
+    assert payload["count_gaps"] == {}
+    assert out["plan_request"] == out["request"]
+    assert len(out["plan_versions"]) == len(changed["plan_versions"]) + 1
+    assert out["constraints"]["meal_avoid"] == ["牛肉"]
+    assert out["reply_plans"][final(out).id] == out["current_plan"]
+    assert first["current_plan"] != out["current_plan"]
+
+
+def test_replan_reuses_request(env, veg):
+    first = plan_state(env, [veg])
+    env.model.sent.clear()
+    out = say(env, REPLAN_MESSAGE["en"], [final_proposal([veg.id]), AIMessage("Again.")])
+    # One planner call and the reply's main call; nothing is parsed.
+    assert len(env.model.sent) == 2 and len(main_calls(env)) == 1
+    payload = button_result(out)
+    assert payload["button"] == "replan"
+    assert payload["status"] == "planned"
+    assert out["request"] == first["request"]
+    assert ids(out["current_plan"]) == [veg.id]
+    assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1
+
+
+def test_button_without_request_card(env):
+    text = ACTION_MESSAGES["en"]["fewer_dishes"]
+    # A fixed text on a thread with no request is the model's, as in the workflow.
+    out = say(env, text, [AIMessage("What should I plan?")])
+    assert len(main_calls(env)) == 1
+    assert not tool_results(out, "apply_button")
+    env.graph.update_state(env.config, {"request": {"dishes": 2}})
+    env.model.sent.clear()
+    out = say(env, text, [AIMessage("There is no plan to change yet.")])
+    assert button_result(out) == {"status": "no_card"}
+    (sent,) = main_calls(env)
+    assert any(isinstance(m, ToolMessage) and m.name == "apply_button" for m in sent)
+    assert final(out).content == "There is no plan to change yet."
+    assert out.get("current_plan") is None and not out.get("plan_versions")
+    assert out["request"] == {"dishes": 2}
+    assert not out.get("reply_plans")
+
+
+def test_replan_after_change_with_sides_below_total(env, beef, veg, meat):
+    plan_state(env, [beef, veg], meat_dishes=1, vegetable_dishes=1)
+    counts = {"dishes": 3, "meat_dishes": 1, "vegetable_dishes": 1}
+    changed = say(env, "three dishes", [conditions_call(counts=counts), AIMessage("Ok.")])
+    stored = ParsedRequest.model_validate(changed["request"])
+    # The stored request's exact sides are below its total: a new request would be asked.
+    assert request_problem(stored, exact_sides_below_total=True) is not None
+    assert request_problem(stored, exact_sides_below_total=False) is None
+    wanted = [beef.id, veg.id, meat.id]
+    out = say(env, REPLAN_MESSAGE["en"], [final_proposal(wanted), AIMessage("Again.")])
+    payload = button_result(out)
+    assert payload["status"] == "planned" and payload["button"] == "replan"
+    assert sorted(ids(out["current_plan"])) == sorted(wanted)
+    assert out["request"] == changed["request"]
+
+
+def test_button_skips_diner_card_for_stated_rules(env, veg):
+    plan_state(env, [veg])
+    values = env.graph.get_state(env.config).values
+    reply_id, card = next(iter(values["reply_plans"].items()))
+    stated = {**card["request"], "self_rules": {"allergens": ["peanut"]}}
+    reply_plans = {reply_id: {**card, "request": stated}}
+    env.graph.update_state(env.config, {"reply_plans": reply_plans, "request": stated})
+    out = say(
+        env,
+        ACTION_MESSAGES["en"]["switch_to_shopping"],
+        [final_proposal([veg.id]), AIMessage("You may shop now.")],
+    )
+    # As the workflow's button turn: the card's people stand, no diner card.
+    assert "__interrupt__" not in out
+    assert button_result(out)["status"] == "planned"
+    assert out["request"]["mode"] == "shopping"
+    # The same request typed as a new meal does show the diner card.
+    args = {"brief": "Dinner, I am allergic to peanuts.", "request": stated}
+    out = say(env, "dinner, I am allergic to peanuts", [make_plan_call(args)])
+    (asked,) = out["__interrupt__"]
+    assert asked.value["kind"] == "diners"
+
+
+def test_button_on_kept_card_without_dishes(env, beef):
+    plan_state(env, [beef])
+    changed = say(env, "no beef tonight", [conditions_call(avoid_add=["牛肉"]), AIMessage("Ok.")])
+    assert changed["current_plan"]["recipes"] == [] and changed["current_plan"]["plan_kept"]
+    env.model.sent.clear()
+    out = say(env, ACTION_MESSAGES["en"]["fewer_dishes"], [AIMessage("Nothing to change.")])
+    assert button_result(out) == {"status": "no_plan", "button": "fewer_dishes"}
+    assert len(env.model.sent) == 1
+    assert out["current_plan"] == changed["current_plan"]
+    assert out["plan_versions"] == changed["plan_versions"]

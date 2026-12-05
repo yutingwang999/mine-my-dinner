@@ -10,7 +10,7 @@ from sqlalchemy import delete
 
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.records import PlanningRecorder
-from minemydinner.agent.request import MAIN_PROMPT_VERSION, set_request_style
+from minemydinner.agent.request import ACTION_MESSAGES, MAIN_PROMPT_VERSION, set_request_style
 from minemydinner.api.chat import ChatRuntime, get_chat_runtime, thread_engine
 from minemydinner.api.deps import get_store
 from minemydinner.main import app
@@ -253,6 +253,22 @@ def test_hand_edit_on_agent_thread(client, model, agent_thread, veg, meat):  # n
     ]
     assert f"- {meat.id} " in block
     assert f"- {veg.id} " not in block
+
+
+def test_agent_thread_button_message(client, model, runtime, agent_thread, veg):  # noqa: F811
+    plan_turn(client, model, agent_thread, [veg])
+    model.sent.clear()
+    model.replies = [final_proposal([veg.id]), AIMessage("You may shop now.")]
+    events = sse(post_message(client, agent_thread, ACTION_MESSAGES["en"]["switch_to_shopping"]))
+    assert "error" not in names(events)
+    assert of(events, "message") == [{"role": "assistant", "text": "You may shop now."}]
+    (plan,) = of(events, "plan")
+    assert plan["spec"]["mode"] == "shopping"
+    assert dish_ids(plan) == [veg.id]
+    values = runtime.main_graph.get_state({"configurable": {"thread_id": agent_thread}}).values
+    assert values["request"]["mode"] == "shopping"
+    # The planner's call and the reply's: no main-model call before the button ran.
+    assert len(model.sent) == 2
 
 
 @pytest.fixture

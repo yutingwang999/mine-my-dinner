@@ -1,6 +1,7 @@
 """The main agent's turn middleware: the turn's record and fields at its start, the label
-context around every model and tool call, the context block, solo tools, and the end of the
-turn (the card on the final reply, the guarantee check and the fixed limit reply)."""
+context around every model and tool call, the context block, buttons run in code, solo tools,
+and the end of the turn (the card on the final reply, the guarantee check and the fixed limit
+reply)."""
 
 import dataclasses
 import uuid
@@ -29,6 +30,7 @@ from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, lo
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools_button import APPLY_BUTTON, pressed
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
@@ -48,7 +50,7 @@ GUARANTEE_REPLY = {
     "en": "That change did not pass the checks, so the plan stays as it was.",
 }
 # Tools that raise interrupts: they run alone, so a resume never runs a sibling twice.
-SOLO_TOOLS = {"make_plan", "confirm_conflicts", "change_diners"}
+SOLO_TOOLS = {"make_plan", "confirm_conflicts", "change_diners", APPLY_BUTTON}
 # Tools that write the plan (`current_plan`, `plan_versions`, `turn_card`, which have no
 # reducer): one model message runs at most one of them.
 PLAN_WRITING_TOOLS = {
@@ -57,6 +59,7 @@ PLAN_WRITING_TOOLS = {
     "confirm_conflicts",
     "change_conditions",
     "change_diners",
+    APPLY_BUTTON,
 }
 OMITTED_TOOL_RESULT = "[earlier tool result omitted]"
 # The thread's keys a failed guarantee check puts back. The reply cards stay (the turn's card
@@ -271,6 +274,27 @@ class ContextMiddleware(AgentMiddleware):
         with self.deps.session_factory() as session:
             block = context_block(session, state, _locale(state), app_today(get_settings()))
         return handler(request.override(messages=[SystemMessage(block), *messages]))
+
+
+class ButtonMiddleware(AgentMiddleware):
+    """A plan card's button or "plan again" runs in code (`pressed`): while the turn has no
+    tool result yet, the model call is replaced by a call of `apply_button`, and no model is
+    called. The model is called after the tool, for the reply."""
+
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse:
+        state = request.state
+        turn = state["messages"][state.get("turn_start", 0) :]
+        if pressed(state) is None or any(isinstance(m, ToolMessage) for m in turn):
+            return handler(request)
+        call = {
+            "name": APPLY_BUTTON,
+            "args": {},
+            "id": f"button-{state.get('turn_run_id')}",
+            "type": "tool_call",
+        }
+        return ModelResponse(result=[AIMessage("", tool_calls=[call])])
 
 
 class SoloToolMiddleware(AgentMiddleware):
