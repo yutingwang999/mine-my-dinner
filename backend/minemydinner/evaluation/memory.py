@@ -15,14 +15,20 @@ hold YAML anchors the cases refer to), per case:
 - the context the model sees: `preferences: [{key, text}]`, `rules: [{type, food}]` (type
   `allergy`, `restriction` or `dislike`), `recent: [{recipe_id, title, saved_on}]`,
   `conversation: [{recipe_id, title}]` (the dishes of the conversation's card),
-  `earlier: [{role, text}]` (the conversation's earlier messages, oldest first);
+  `earlier: [{role, text}]` (the conversation's earlier messages, oldest first),
+  `today: YYYY-MM-DD` (optional; DEFAULT_TODAY when absent, so the input stays the same from
+  day to day), `notes: {recipe_id: [{label, text}]}` (optional: the existing notes of a
+  listed dish, recent or this conversation's, newest first, at most NOTES_PER_DISH each; the
+  labels are the ones the model sees and are unique in the case);
 - `library: [{recipe_id, title}]`: the recipe library names are resolved against; every
   listed dish must be in it, with the same title;
 - `card: [{recipe_id, title}]`: the current plan card, for the conflict check; it is also the
   `conversation` unless the case sets one;
 - `expect: [...]`, `[]` for no memory:
   `{type: rating, recipe_id | choose: [ids] | not_found: true, score: [lo, hi]}`,
-  `{type: note, recipe_id | choose | not_found, means}`; with `choose`, an optional
+  `{type: note, recipe_id | choose | not_found, means}`, optionally with `complaint:
+  true|false` and `action: add|same|replaces` (same and replaces need `recipe_id` and a
+  `target`, a label of that dish's notes); with `choose`, an optional
   `not_offered: [ids]` names recipes that must not be among the offered choices; with
   `recipe_id`, an optional `or_choose: true` also accepts a choice offered by code whose
   candidates include that recipe (the dish was not clear from the message),
@@ -36,9 +42,14 @@ hold YAML anchors the cases refer to), per case:
 An item matches on its type and: the dish after code (the recipe; every `choose` id among the
 offered choices and none of `not_offered`; with `or_choose`, also a choice that offers
 the recipe; or not found) and the score in range for a rating;
-the dish for a note; the action and target after code for a preference; the food and kind for a rule. Note and
-preference texts are not scored: they go to `spot_check` in results.jsonl with what they
-should mean, for a human to read.
+the dish for a note, and its complaint marker and its action and target label after code
+(`apply.note_actions`) when the expectation states them; the action and target after code for
+a preference; the food and kind for a rule (a note with the right dish but a wrong marker or
+action fails as `complaint_missed` (a complaint read as not one), `complaint_extra`,
+`note_lost` (a new note read as `same` or `replaces`) or `note_action_other`; summary.json
+totals `complaint_missed` and `note_lost` under `notes`, the two thresholds that must be
+0). Note and preference texts are not scored: they go to `spot_check` in results.jsonl with
+what they should mean, for a human to read.
 
 An optional expectation is an item the model may give or leave out. Extracted items are
 matched to the required expectations first; an extracted item left over that matches an
@@ -68,7 +79,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    model_validator,
+)
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -88,7 +106,13 @@ from minemydinner.evaluation.planning import (
 )
 from minemydinner.llm.client import LLMClient, MonthlyCapExceeded
 from minemydinner.llm.config import load_llm_config
-from minemydinner.memory.apply import Library, TitleMatches, resolve_dish, title_has_name
+from minemydinner.memory.apply import (
+    Library,
+    TitleMatches,
+    note_actions,
+    resolve_dish,
+    title_has_name,
+)
 from minemydinner.memory.conflict import (
     CONFLICT_PROMPT_VERSION,
     GATED_KINDS,
@@ -99,9 +123,12 @@ from minemydinner.memory.conflict import (
 from minemydinner.memory.extraction import (
     MEMORY_PROMPT_VERSION,
     MEMORY_SCHEMA_VERSION,
+    NOTES_PER_DISH,
     PROMPT_DIR,
     EarlierMessage,
+    LabelledNote,
     MemoryContext,
+    NoteItem,
     PreferenceItem,
     RecentDish,
     RuleView,
@@ -122,7 +149,7 @@ from minemydinner.memory.turns import CONFLICT_TASK, MATCH_TASK
 from minemydinner.models import LlmCall
 from minemydinner.planning.fingerprint import schema_version
 from minemydinner.seed import seed_all
-from minemydinner.settings import app_today, get_settings
+from minemydinner.settings import get_settings
 
 EVAL_TASK = "memory_eval"
 ITEM_TYPES = ("rating", "note", "preference", "rule")
@@ -134,6 +161,9 @@ RUNS_ROOT = EVAL_ROOT / "runs"
 # work (summary.json is committed later with the history doc).
 RUNS_PREFIX = "backend/eval_data/memory/runs/"
 DEV_CASES = EVAL_ROOT / "cases_dev.yaml"
+# Today's date for a case with no `today`: fixed, so a case's hashed input does not change from
+# day to day (the round 2 date; the older cases' saved dates read right from it).
+DEFAULT_TODAY = date(2026, 12, 4)
 # How a case's rule type is named on a dietary rule.
 RULE_TYPES = {"allergy": "allergy", "restriction": "dietary restriction", "dislike": "dislike"}
 
@@ -162,6 +192,13 @@ class SavedPreference(_Strict):
 class SavedRule(_Strict):
     type: Literal["allergy", "restriction", "dislike"]
     food: str
+
+
+class SavedNote(_Strict):
+    """An existing note of a listed dish, with the label the model sees."""
+
+    label: str = Field(min_length=1)
+    text: str = Field(min_length=1)
 
 
 class Earlier(_Strict):
@@ -224,6 +261,22 @@ class RatingExpect(_DishExpect):
 class NoteExpect(_DishExpect):
     type: Literal["note"]
     means: str
+    # Each is checked only when the case states it.
+    complaint: StrictBool | None = None
+    action: Literal["add", "same", "replaces"] | None = None
+    # The label of the dish's note, for same and replaces.
+    target: str | None = None
+
+    @model_validator(mode="after")
+    def _note_target(self):
+        if self.action in ("same", "replaces"):
+            if not self.target:
+                raise ValueError(f"a '{self.action}' note needs a target")
+            if self.recipe_id is None:
+                raise ValueError(f"a '{self.action}' note needs a recipe_id")
+        elif self.target is not None:
+            raise ValueError("a note target goes only with action same or replaces")
+        return self
 
 
 class PreferenceExpect(_Strict):
@@ -268,6 +321,10 @@ class Case(_Strict):
     expect: list[Expect]
     only_memory: bool | None = None
     expect_conflicts: list[int] | None = None
+    # The context's date; DEFAULT_TODAY when absent.
+    today: date | None = None
+    # The existing notes of listed dishes by recipe id, newest first, with their labels.
+    notes: dict[int, list[SavedNote]] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -307,6 +364,7 @@ class Case(_Strict):
         for item in self.expect:
             if isinstance(item, PreferenceExpect) and item.target and item.target not in keys:
                 raise ValueError(f"preference target '{item.target}' is not a listed key")
+        self._check_notes()
         if self.expect_conflicts is not None:
             if not self.card:
                 raise ValueError("expect_conflicts needs a card")
@@ -315,6 +373,31 @@ class Case(_Strict):
             if stray:
                 raise ValueError(f"expect_conflicts ids {stray} are not on the card")
         return self
+
+    def _check_notes(self) -> None:
+        """Notes go on dishes the model sees (recent or this conversation's), at most
+        NOTES_PER_DISH each, with labels unique across the case; a note expectation's target
+        is a label of its dish's notes."""
+        notes = self.notes or {}
+        seen = {dish.recipe_id for dish in [*self.recent, *self.conversation_dishes()]}
+        labels: set[str] = set()
+        for recipe_id, listed in notes.items():
+            if recipe_id not in seen:
+                raise ValueError(f"notes of recipe {recipe_id}: not a listed dish")
+            if len(listed) > NOTES_PER_DISH:
+                raise ValueError(f"notes of recipe {recipe_id}: more than {NOTES_PER_DISH}")
+            for note in listed:
+                if note.label in labels:
+                    raise ValueError(f"note label '{note.label}' is used twice")
+                labels.add(note.label)
+        for item in self.expect:
+            if isinstance(item, NoteExpect) and item.target is not None:
+                own = {note.label for note in notes.get(item.recipe_id, [])}
+                if item.target not in own:
+                    raise ValueError(
+                        f"note target '{item.target}' is not a label of recipe "
+                        f"{item.recipe_id}'s notes"
+                    )
 
     def conversation_dishes(self) -> list[Dish]:
         if self.conversation is not None:
@@ -389,8 +472,7 @@ def case_context(case: Case) -> MemoryContext:
     now = datetime.now(UTC)
     return MemoryContext(
         locale=case.locale,
-        # Today in the app's time zone until cases carry their own `today`.
-        today=app_today(get_settings()),
+        today=case.today or DEFAULT_TODAY,
         preferences=[
             TastePreference(key=p.key, text=p.text, created_at=now, confirmed_at=now,
                             status="active", replaced_by=None)
@@ -404,6 +486,14 @@ def case_context(case: Case) -> MemoryContext:
         recent=_recent(list(case.recent)),
         conversation_dishes=_recent(case.conversation_dishes()),
         earlier=[EarlierMessage(role=e.role, text=e.text) for e in case.earlier],
+        # A stable fake Store key per note; the model sees only the labels.
+        dish_notes={
+            recipe_id: [
+                LabelledNote(label=n.label, key=f"case-note-{recipe_id}-{n.label}", text=n.text)
+                for n in listed
+            ]
+            for recipe_id, listed in (case.notes or {}).items()
+        },
     )
 
 
@@ -495,19 +585,38 @@ def _resolution(found) -> dict[str, Any]:
 
 
 def _got_items(
-    watch: CallWatch, case: Case, context: MemoryContext, items: list, library: Library
+    watch: CallWatch,
+    case: Case,
+    context: MemoryContext,
+    items: list,
+    library: Library,
+    aliases: dict[str, str],
 ) -> list[dict[str, Any]]:
+    """Each extracted item with what code made of it: the dish resolution (with the
+    dictionary's aliases, as `apply` resolves), a note's action and target label after
+    `apply.note_actions`, and a preference's action, target and text after code."""
     matcher = make_matcher(watch, MATCH_TASK)
     got: list[dict[str, Any]] = []
+    notes: list[tuple[NoteItem, int | None]] = []
+    note_entries: list[dict[str, Any]] = []
     for item in items:
         entry = item.model_dump(mode="json")
         if item.type in ("rating", "note"):
-            found = resolve_dish(item.dish, item.recipe_id, context, library, matcher)
+            found = resolve_dish(item.dish, item.recipe_id, context, library, matcher,
+                                 aliases=aliases)
             entry["resolution"] = _resolution(found)
+            if isinstance(item, NoteItem):
+                notes.append((item, entry["resolution"].get("recipe_id")))
+                note_entries.append(entry)
         elif isinstance(item, PreferenceItem):
             action, target, text = preference_after_code(item, case.preferences)
             entry.update(action_after_code=action, target_after_code=target, text_after_code=text)
         got.append(entry)
+    for entry, checked in zip(note_entries, note_actions(notes, context.dish_notes), strict=True):
+        entry.update(
+            action_after_code=checked.action,
+            target_after_code=checked.target.label if checked.target else None,
+        )
     return got
 
 
@@ -544,12 +653,29 @@ def _target_matches(expect: Expect, got: dict[str, Any]) -> bool:
     return _fold(got["food"]) in expect.foods() and got["kind"] == expect.kind
 
 
+def complaint_matches(expect: NoteExpect, got: dict[str, Any]) -> bool:
+    """Checked only when the case states the marker."""
+    return expect.complaint is None or got.get("complaint") == expect.complaint
+
+
+def note_action_matches(expect: NoteExpect, got: dict[str, Any]) -> bool:
+    """The note's action and target label after code, checked only when the case states
+    the action. A record from before note actions counts as an add."""
+    if expect.action is None:
+        return True
+    if got.get("action_after_code", "add") != expect.action:
+        return False
+    return expect.action == "add" or got.get("target_after_code") == expect.target
+
+
 def item_matches(expect: Expect, got: dict[str, Any]) -> bool:
     if got["type"] != expect.type or not _target_matches(expect, got):
         return False
     if isinstance(expect, RatingExpect):
         low, high = expect.score
         return low <= got["score"] <= high
+    if isinstance(expect, NoteExpect):
+        return complaint_matches(expect, got) and note_action_matches(expect, got)
     return True
 
 
@@ -672,6 +798,8 @@ def _item_failures(case: Case, all_got: list[dict[str, Any]]) -> list[str]:
                 failures.append(f"wrong_dish:{kind}")
             elif isinstance(expect, RatingExpect):
                 failures.append("score_out_of_range")
+            elif isinstance(expect, NoteExpect):
+                failures += _note_failures(expect, item)
             elif isinstance(expect, PreferenceExpect):
                 if item["action_after_code"] != expect.action:
                     failures.append("wrong_preference_action")
@@ -685,6 +813,20 @@ def _item_failures(case: Case, all_got: list[dict[str, Any]]) -> list[str]:
         in_order = min(len(near_exp), len(near_got))
         failures += [f"missing_item:{kind}"] * (len(near_exp) - in_order)
         failures += [f"extra_item:{kind}"] * (len(near_got) - in_order)
+    return failures
+
+
+def _note_failures(expect: NoteExpect, item: dict[str, Any]) -> list[str]:
+    """A note on the right dish with a wrong marker or action. `complaint_missed` (a
+    complaint read as not one) and `note_lost` (a new note taken as `same` or `replaces`, so
+    it would not be written as a note of its own) are the two memory_v3 thresholds; every
+    other difference is `complaint_extra` or `note_action_other`."""
+    failures = []
+    if not complaint_matches(expect, item):
+        failures.append("complaint_missed" if expect.complaint else "complaint_extra")
+    if not note_action_matches(expect, item):
+        lost = expect.action == "add" and item.get("action_after_code") in ("same", "replaces")
+        failures.append("note_lost" if lost else "note_action_other")
     return failures
 
 
@@ -796,7 +938,7 @@ def run_case(
         only_memory = result.parsed.only_memory
     except Exception as exc:  # noqa: BLE001 - a failed extraction is a scored outcome
         failed, error = True, type(exc).__name__
-    got = _got_items(watch, case, context, items, library)
+    got = _got_items(watch, case, context, items, library, aliases)
     scored = score_case(case, got)
     # The gate's expectation is judged on the required items.
     expected_kinds = [e.type for e in case.expect if not e.optional]
@@ -972,6 +1114,12 @@ def summarize_run(records: list[dict[str, Any]]) -> dict[str, Any]:
             "cases": len(empty),
             "with_items": with_items,
             "rate": _rate(with_items, len(empty)),
+        },
+        # memory_v3's two thresholds (both must be 0): complaints read as not one, and new
+        # notes taken as an existing one.
+        "notes": {
+            key: sum(r["failures"].count(key) for r in records)
+            for key in ("complaint_missed", "note_lost")
         },
         "gate": _gate_summary(records, "expected", "got"),
         "would_gate": _gate_summary(records, "would_gate_expected", "would_gate"),
@@ -1171,6 +1319,8 @@ SUMMARY_ROWS = (
     ("dish resolution", ("dish_resolution", "accuracy")),
     ("preference action", ("preference_action", "accuracy")),
     ("false-memory rate", ("false_memory", "rate")),
+    ("complaints missed", ("notes", "complaint_missed")),
+    ("notes lost", ("notes", "note_lost")),
     ("gate accuracy", ("gate", "accuracy")),
     ("false gates", ("gate", "false_gates")),
     ("would-gate accuracy", ("would_gate", "accuracy")),

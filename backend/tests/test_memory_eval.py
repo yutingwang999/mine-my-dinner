@@ -399,7 +399,7 @@ def test_dev_set_loads_and_covers_the_spec():
     from minemydinner.evaluation.memory import DEV_CASES
 
     _, loaded = load_cases(DEV_CASES)
-    assert 40 <= len(loaded) <= 66
+    assert 40 <= len(loaded) <= 90
     types = {item.type for c in loaded for item in c.expect}
     assert types == {"rating", "note", "preference", "rule"}
     assert sum(not c.expect for c in loaded) >= 8
@@ -407,6 +407,11 @@ def test_dev_set_loads_and_covers_the_spec():
     assert any(c.only_memory is False and c.expect for c in loaded)
     assert any(c.expect_conflicts for c in loaded)
     assert any(c.earlier for c in loaded)
+    # memory_v3's cases: dated contexts, notes on listed dishes, and every note expectation.
+    assert any(c.today for c in loaded) and any(c.notes for c in loaded)
+    notes = [item for c in loaded for item in c.expect if item.type == "note"]
+    assert {n.complaint for n in notes} >= {True, False}
+    assert {n.action for n in notes} >= {"add", "same", "replaces"}
 
 
 def test_refuses_non_test_database(monkeypatch, tmp_path):
@@ -1122,3 +1127,199 @@ def test_rescore_needs_a_readable_summary(tmp_path, session, seeded):
         with pytest.raises(InputError, match="summary.json"):
             rescore(cases_path, folder)
     assert main(["--rescore", str(folder), "--cases", str(cases_path)]) == 2
+
+
+# ---- memory_v3: today, notes per listed dish, complaint and note action ----
+
+FISH = [{"recipe_id": 2, "title": "清蒸鲈鱼", "saved_on": "2026-12-03"}]
+FISH_NOTES = {2: [{"label": "n1", "text": "咸了，减盐"}, {"label": "n2", "text": "蒸八分钟"}]}
+
+
+def v3_note(dish, text, recipe_id=None, complaint=False, action="add", target=None):
+    return {"type": "note", "dish": dish, "recipe_id": recipe_id, "text": text,
+            "complaint": complaint, "action": action, "target": target}
+
+
+def test_new_case_keys_parse_and_build_the_context():
+    from datetime import date
+
+    from minemydinner.evaluation.memory import DEFAULT_TODAY, case_context
+    from minemydinner.memory.extraction import context_block
+
+    dated, plain = cases(
+        case(id="dated", today="2026-12-05", recent=FISH, notes=FISH_NOTES,
+             expect=[{"type": "note", "recipe_id": 2, "means": "x", "complaint": True,
+                      "action": "replaces", "target": "n1"}]),
+        case(id="plain", recent=FISH),
+    )
+    assert dated.today == date(2026, 12, 5)
+    expect = dated.expect[0]
+    assert (expect.complaint, expect.action, expect.target) == (True, "replaces", "n1")
+    context = case_context(dated)
+    assert context.today == date(2026, 12, 5)
+    assert [(n.label, n.text) for n in context.dish_notes[2]] == [
+        ("n1", "咸了，减盐"), ("n2", "蒸八分钟")]
+    assert len({n.key for n in context.dish_notes[2]}) == 2
+    block = context_block(context)
+    assert "Today: 2026-12-05 (Saturday)" in block
+    assert "  - n1: 咸了，减盐" in block
+    # A case with no `today` gets the fixed default, so its hashed input is stable.
+    assert case_context(plain).today == DEFAULT_TODAY
+    assert case_context(plain).dish_notes == {}
+    assert plain.expect == [] and plain.notes is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        # Notes only on listed dishes.
+        {"notes": {2: [{"label": "n1", "text": "x"}]}},
+        # Labels are unique across the case.
+        {"recent": FISH + [{"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-12-01"}],
+         "notes": {2: [{"label": "n1", "text": "x"}], 1: [{"label": "n1", "text": "y"}]}},
+        # At most NOTES_PER_DISH notes per dish.
+        {"recent": FISH, "notes": {2: [{"label": f"n{i}", "text": "x"} for i in range(6)]}},
+        # same / replaces need a target that is a label of that dish's notes.
+        {"recent": FISH, "notes": FISH_NOTES,
+         "expect": [{"type": "note", "recipe_id": 2, "means": "x", "action": "same"}]},
+        {"recent": FISH, "notes": FISH_NOTES,
+         "expect": [{"type": "note", "recipe_id": 2, "means": "x", "action": "same",
+                     "target": "n9"}]},
+        {"recent": FISH, "notes": FISH_NOTES,
+         "expect": [{"type": "note", "recipe_id": 2, "means": "x", "action": "add",
+                     "target": "n1"}]},
+        {"card": CARD, "recent": FISH, "notes": FISH_NOTES,
+         "expect": [{"type": "note", "recipe_id": 3, "means": "x", "action": "same",
+                     "target": "n1"}]},
+        {"recent": FISH, "notes": FISH_NOTES,
+         "expect": [{"type": "note", "not_found": True, "means": "x", "action": "same",
+                     "target": "n1"}]},
+        {"expect": [{"type": "note", "recipe_id": 2, "means": "x", "complaint": "yes"}]},
+        {"today": "yesterday"},
+    ],
+)
+def test_loader_rejects_bad_note_keys(bad):
+    with pytest.raises(InputError, match="case x"):
+        parse_cases({"cases": [case(id="x", **bad)]}, "test")
+
+
+def test_complaint_and_note_action_failures_and_totals(tmp_path, session, seeded):
+    base = {"recent": FISH, "notes": FISH_NOTES}
+
+    def expect(**keys):
+        return [{"type": "note", "recipe_id": 2, "means": "x", **keys}]
+
+    items = [
+        case(id="missed", **base, expect=expect(complaint=True)),
+        case(id="extra", **base, expect=expect(complaint=False)),
+        case(id="lost_same", **base, expect=expect(action="add")),
+        case(id="lost_replaces", **base, expect=expect(action="add")),
+        case(id="target", **base, expect=expect(action="same", target="n1")),
+        case(id="added", **base, expect=expect(action="replaces", target="n1")),
+        case(id="both", **base,
+             expect=expect(complaint=False, action="replaces", target="n1")),
+        case(id="ok", **base, expect=expect(complaint=True, action="same", target="n1")),
+        # No complaint or action expectation: neither is checked.
+        case(id="unstated", **base, expect=expect()),
+    ]
+    got = [
+        extraction([v3_note("清蒸鲈鱼", "x", 2, complaint=False)]),
+        extraction([v3_note("清蒸鲈鱼", "x", 2, complaint=True)]),
+        extraction([v3_note("清蒸鲈鱼", "x", 2, action="same", target="n1")]),
+        extraction([v3_note("清蒸鲈鱼", "x", 2, action="replaces", target="n2")]),
+        extraction([v3_note("清蒸鲈鱼", "x", 2, action="same", target="n2")]),
+        extraction([v3_note("清蒸鲈鱼", "x", 2)]),
+        extraction([v3_note("清蒸鲈鱼", "x", 2, complaint=True)]),
+        extraction([v3_note("清蒸鲈鱼", "x", 2, complaint=True, action="same", target="n1")]),
+        extraction([v3_note("清蒸鲈鱼", "x", 2, complaint=True, action="replaces",
+                            target="n2")]),
+    ]
+    records, _ = run(tmp_path, session, cases(*items), {"MemoryExtraction": got})
+
+    assert {r["case"]: r["failures"] for r in records} == {
+        "missed": ["complaint_missed"],
+        "extra": ["complaint_extra"],
+        "lost_same": ["note_lost"],
+        "lost_replaces": ["note_lost"],
+        "target": ["note_action_other"],
+        "added": ["note_action_other"],
+        "both": ["complaint_extra", "note_action_other"],
+        "ok": [],
+        "unstated": [],
+    }
+    # The dish was right every time: dish resolution does not count the marker or action.
+    assert all(r["dish_judged"] == (1, 1) for r in records)
+    # The two memory_v3 thresholds, read straight off the summary.
+    assert summarize_run(records)["notes"] == {"complaint_missed": 1, "note_lost": 2}
+
+
+def test_note_action_after_code_mirrors_apply(tmp_path, session, seeded):
+    from minemydinner.memory import apply
+
+    assert memory_eval.note_actions is apply.note_actions
+    two = FISH + [{"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-12-01"}]
+    notes = {**FISH_NOTES, 1: [{"label": "n3", "text": "少放糖"}]}
+    one = case(id="labels", recent=two, notes=notes)
+    got = [extraction([
+        # Unknown label: an add.
+        v3_note("清蒸鲈鱼", "a", 2, action="same", target="n9"),
+        # Another dish's label: an add.
+        v3_note("清蒸鲈鱼", "b", 2, action="replaces", target="n3"),
+        # Two items on one label: the first wins, the second is an add.
+        v3_note("清蒸鲈鱼", "c", 2, action="replaces", target="n1"),
+        v3_note("清蒸鲈鱼", "d", 2, action="same", target="n1"),
+        v3_note("糖醋排骨", "e", 1, action="same", target="n3"),
+        # No single dish: an add.
+        v3_note("鲈鱼排骨", "f", None, action="same", target="n2"),
+    ])]
+    records, _ = run(tmp_path, session, cases(one), {"MemoryExtraction": got})
+
+    after = [(g.get("action_after_code"), g.get("target_after_code"))
+             for g in records[0]["got"]]
+    assert after == [("add", None), ("add", None), ("replaces", "n1"), ("add", None),
+                     ("same", "n3"), ("add", None)]
+
+
+def test_runner_resolves_with_the_dictionary_aliases(monkeypatch, tmp_path, session, seeded):
+    seen = []
+    real = memory_eval.resolve_dish
+
+    def spy(*args, **kwargs):
+        seen.append(args[5] if len(args) > 5 else kwargs.get("aliases"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(memory_eval, "resolve_dish", spy)
+    one = case(id="a", recent=FISH, expect=[{"type": "rating", "recipe_id": 2, "score": [4, 5]}])
+    run(tmp_path, session, cases(one), {"MemoryExtraction": [extraction([rating("鲈鱼", 4, 2)])]})
+    assert seen == [dictionary_aliases(session)]
+
+
+def test_old_cases_score_unchanged():
+    """Review Focus 5: round 2's stored records, scored by today's code against the
+    development set (whose old cases are untouched), pass and fail exactly as they did."""
+    from pathlib import Path
+
+    from minemydinner.evaluation.memory import DEV_CASES, RUNS_ROOT, case_failures, score_case
+
+    path = Path(RUNS_ROOT) / "20261204T125525Z-dev" / "results.jsonl"
+    if not path.exists():
+        pytest.skip("round 2's results.jsonl is git-ignored and not on this machine")
+    _, loaded = load_cases(DEV_CASES)
+    by_id = {c.id: c for c in loaded}
+    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+               if line.strip()]
+    assert len(records) == 198
+    for record in records:
+        one = by_id[record["case"]]
+        gate = {**record["gate"], "expected": one.only_memory}
+        conflicts = record["conflicts"]
+        if conflicts is not None:
+            conflicts = {**conflicts, "expected": sorted(one.expect_conflicts or [])}
+        failures = case_failures(one, record["got"], record["extraction_failed"], gate,
+                                 conflicts)
+        assert (record["case"], failures) == (record["case"], record["failures"])
+        scored = json.loads(json.dumps(score_case(one, record["got"]), ensure_ascii=False))
+        for key in ("per_type", "items_matched", "optional_matched", "dish_judged",
+                    "action_judged"):
+            assert scored[key] == record[key], (record["case"], key)
+    assert sum(r["passed"] for r in records) == 194

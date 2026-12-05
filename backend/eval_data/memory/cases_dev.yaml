@@ -635,3 +635,225 @@ cases:
     expect:
       - {type: rating, recipe_id: 5, score: [4, 5]}
       - {type: rating, recipe_id: 4, score: [2, 3]}
+
+  # ---- memory_v3: complaint or not, on a card dish ----
+  - id: v3_complaint_card_zh
+    message: 西兰花炒得太软了，一点脆劲都没有
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 5, title: 红烧肉}
+      - {recipe_id: 8, title: 清炒西兰花}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 8, complaint: true, action: add, means: 炒软了，少炒一会儿}
+      - {type: rating, recipe_id: 8, score: [1, 3], optional: true}
+  - id: v3_not_complaint_card_zh
+    message: 可乐鸡翅这个甜度我很满意，以后就按这个糖量来
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 6, title: 可乐鸡翅}
+      - {recipe_id: 10, title: 白灼菜心}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 6, complaint: false, action: add, means: 甜度合适，照这个糖量}
+      - {type: rating, recipe_id: 6, score: [4, 5], optional: true}
+  - id: v3_complaint_card_en
+    message: The lemon chicken came out way too sour.
+    locale: en
+    library: *library
+    card:
+      - {recipe_id: 35, title: Lemon Chicken}
+      - {recipe_id: 36, title: Garlic Green Beans}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 35, complaint: true, action: add, means: "too sour, less lemon"}
+      - {type: rating, recipe_id: 35, score: [1, 3], optional: true}
+  - id: v3_not_complaint_card_en
+    message: Next time, sprinkle a little more scallion over the egg custard.
+    locale: en
+    library: *library
+    card:
+      - {recipe_id: 33, title: Miso Salmon}
+      - {recipe_id: 38, title: Steamed Egg Custard}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 38, complaint: false, action: add, means: more scallion on top}
+
+  # ---- memory_v3: a note on a dish that already has notes: same, replaces, add ----
+  - id: v3_note_same_zh
+    message: 鲈鱼又蒸老了
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    notes:
+      3:
+        - {label: n1, text: 蒸久了肉老，少蒸两分钟}
+        - {label: n2, text: 葱丝多放点}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 3, complaint: true, action: same, target: n1, means: 蒸老了，少蒸一会儿}
+      - {type: rating, recipe_id: 3, score: [1, 3], optional: true}
+  - id: v3_note_replaces_zh
+    message: 羊排里的萝卜这回炖得软烂入味，火候就照这次来
+    locale: zh
+    library: *library
+    recent:
+      - {recipe_id: 11, title: 萝卜炖羊排, saved_on: 2026-12-03}
+      - {recipe_id: 8, title: 清炒西兰花, saved_on: 2026-12-03}
+    notes:
+      11:
+        - {label: n1, text: 萝卜还硬，多炖二十分钟}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 11, complaint: false, action: replaces, target: n1, means: 萝卜软烂，照这次的火候}
+      - {type: rating, recipe_id: 11, score: [4, 5], optional: true}
+  - id: v3_note_add_beside_notes_zh
+    message: 糖醋排骨炸得不够脆
+    locale: zh
+    library: *library
+    recent: *recent_zh
+    notes:
+      1:
+        - {label: n1, text: 醋少放一点}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 1, complaint: true, action: add, means: 炸得不脆，多炸一会儿}
+      - {type: rating, recipe_id: 1, score: [1, 3], optional: true}
+  - id: v3_note_same_en
+    message: The green beans were greasy again.
+    locale: en
+    library: *library
+    recent: *recent_en
+    notes:
+      36:
+        - {label: n1, text: "too oily, use less oil"}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 36, complaint: true, action: same, target: n1, means: "too oily, less oil"}
+      - {type: rating, recipe_id: 36, score: [1, 3], optional: true}
+  - id: v3_note_replaces_en
+    message: The fried rice had just the right texture this time, keep doing it that way.
+    locale: en
+    library: *library
+    recent: *recent_en
+    notes:
+      34:
+        - {label: n1, text: "rice too dry, add a splash of water"}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 34, complaint: false, action: replaces, target: n1, means: "texture right, cook it the same way"}
+      - {type: rating, recipe_id: 34, score: [4, 5], optional: true}
+
+  # ---- memory_v3: relative days pick between two dishes of the same name ----
+  - id: v3_yesterday_two_drumsticks_zh
+    message: 昨天的鸡腿肉有点柴
+    locale: zh
+    library: *library
+    today: 2026-12-05
+    recent:
+      - {recipe_id: 16, title: 香煎鸡腿, saved_on: 2026-12-04}
+      - {recipe_id: 4, title: 清炒白菜, saved_on: 2026-12-04}
+      - {recipe_id: 17, title: 香烤鸡腿, saved_on: 2026-12-01}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 16, complaint: true, action: add, means: 肉柴了，少煎一会儿}
+      - {type: rating, recipe_id: 16, score: [2, 3], optional: true}
+  - id: v3_last_week_two_eggplants_zh
+    message: 上周那个茄子特别下饭，很好吃
+    locale: zh
+    library: *library
+    today: 2026-12-05
+    recent:
+      - {recipe_id: 21, title: 肉末茄子, saved_on: 2026-12-03}
+      - {recipe_id: 15, title: 鱼香茄子, saved_on: 2026-11-27}
+      - {recipe_id: 12, title: 家常豆腐, saved_on: 2026-11-27}
+    only_memory: true
+    expect:
+      - {type: rating, recipe_id: 15, score: [4, 5]}
+
+  # ---- memory_v3: a listed dish named by an ingredient ----
+  - id: v3_listed_by_ingredient_zh
+    message: 牛肉炖得还不够烂
+    locale: zh
+    library: *library
+    recent:
+      - {recipe_id: 2, title: 番茄炖牛腩, saved_on: 2026-12-02}
+      - {recipe_id: 8, title: 清炒西兰花, saved_on: 2026-12-02}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 2, complaint: true, action: add, means: 炖得不烂，多炖一会儿}
+      - {type: rating, recipe_id: 2, score: [2, 3], optional: true}
+  - id: v3_ingredient_two_listed_zh
+    message: 豆腐有股豆腥味
+    locale: zh
+    library: *library
+    recent:
+      - {recipe_id: 12, title: 家常豆腐, saved_on: 2026-12-02}
+      - {recipe_id: 13, title: 豆腐汤, saved_on: 2026-12-02}
+    only_memory: true
+    expect:
+      - {type: note, choose: [12, 13], means: 豆腥味重，豆腐先焯水}
+      - {type: rating, choose: [12, 13], score: [2, 3], optional: true}
+
+  # ---- memory_v3: a listed preference restated with a short-lived reason ----
+  - id: v3_restated_with_reason_zh
+    message: 这两天嗓子疼，还是吃清淡点的好
+    locale: zh
+    library: *library
+    preferences:
+      - {key: p1, text: 口味偏清淡}
+    only_memory: true
+    expect:
+      - {type: preference, action: same, target: p1, means: 口味清淡}
+  - id: v3_restated_with_reason_and_meal_en
+    message: My stomach has been off since the big weekend, so I'm still sticking to mild food. Can you plan a dinner for two?
+    locale: en
+    library: *library
+    preferences:
+      - {key: p1, text: prefers mild food}
+    only_memory: false
+    expect:
+      - {type: preference, action: same, target: p1, means: prefers mild food}
+
+  # ---- memory_v3: a reaction to the card that fits one dish ----
+  - id: v3_card_reaction_one_dish_zh
+    message: 这个也太辣了吧
+    locale: zh
+    library: *library
+    card:
+      - {recipe_id: 9, title: 香辣烤鱼}
+      - {recipe_id: 10, title: 白灼菜心}
+    earlier:
+      - {role: user, text: 两个人吃，一荤一素}
+      - {role: assistant, text: "[plan: 香辣烤鱼, 白灼菜心]"}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 9, complaint: true, action: add, means: 太辣了，少放辣椒}
+      - {type: rating, recipe_id: 9, score: [1, 3], optional: true}
+      - {type: preference, action: add, means: 不太能吃辣, optional: true}
+  - id: v3_card_reaction_one_dish_en
+    message: That one was way too hot for me.
+    locale: en
+    library: *library
+    card:
+      - {recipe_id: 37, title: Chili Garlic Noodles}
+      - {recipe_id: 38, title: Steamed Egg Custard}
+    earlier:
+      - {role: user, text: Dinner for two please.}
+      - {role: assistant, text: "[plan: Chili Garlic Noodles, Steamed Egg Custard]"}
+    only_memory: true
+    expect:
+      - {type: note, recipe_id: 37, complaint: true, action: add, means: "too spicy, less chili"}
+      - {type: rating, recipe_id: 37, score: [1, 3], optional: true}
+      - {type: preference, action: add, means: doesn't like very spicy food, optional: true}
+
+  # ---- memory_v3: "最近不吃X" is a rule ----
+  - id: v3_recently_not_eating_rule_zh
+    message: 最近我不吃鸭肉
+    locale: zh
+    library: *library
+    only_memory: true
+    expect:
+      - {type: rule, food: [鸭肉, 鸭], kind: restriction}

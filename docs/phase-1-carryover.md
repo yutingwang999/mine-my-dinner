@@ -47,8 +47,8 @@ Counts per section (2026-12-05; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 23 | 3 | 1 | 5 |
 | Deferred from the T1.6 memory fixes | 13 | 0 | 0 | 3 |
-| Deferred from the T1.6 memory_v3 plan | 3 | 3 | 2 | 0 |
-| **Total** | **235** | **42** | **10** | **127** |
+| Deferred from the T1.6 memory_v3 plan | 4 | 5 | 2 | 0 |
+| **Total** | **236** | **44** | **10** | **127** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1310,3 +1310,6 @@ Minor findings deferred during the task reviews of the memory_v3 plan (design `d
 - `Open` **Undo of a `replaces` can make a duplicate (Task 2 review) (→ only if it starts to matter).** If the old text was added again on the recipe page in the meantime, undoing the replace restores it beside the hand-added copy. Rare; the user can delete one.
 - `Open` **Note test helpers repeated (Task 2 review) (→ the next change to these test files).** `_value` / `_note_value` exist in `tests/test_memory_store.py`, `tests/test_memory_apply.py` and `tests/test_memory_api.py`.
 - `Open` **Two near-identical note-undo tests in `ChatPage.test.tsx` (Task 3 review) (→ the next change to that file).** The `replaces` undo count-refresh test copies the plain note-undo test above it; a shared helper would remove the repeat.
+- `Note` **A wrong dish hides a wrong note action in the memory evaluation (Task 4 review).** The runner checks `complaint` and `action` only when the note's dish is right; otherwise only `wrong_dish:note` is reported. A `same` on a new note on a wrongly resolved dish therefore does not count toward `note_lost`, although the case still fails.
+- `Open` **`test_old_cases_score_unchanged` is skipped in CI (Task 4 review) (→ the next change to the memory evaluation).** It re-scores round 2's git-ignored `runs/20261204T125525Z-dev/results.jsonl`, so it runs only where that file exists. A small committed fixture of a few stored records would make it a real CI guard.
+- `Note` **One development case is close in meaning to a prompt example (Task 4 review).** `v3_not_complaint_card_en` ("sprinkle a little more scallion") is near `memory_v3`'s "下次可以多放点葱" suggestion; it differs in language, dish and sentence, so it was kept.
