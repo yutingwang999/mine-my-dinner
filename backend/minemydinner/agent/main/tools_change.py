@@ -20,14 +20,12 @@ from minemydinner.agent.main.changes import (
     ReplacePair,
     apply_agent_change,
 )
-from minemydinner.agent.main.context import label_table, rule_text
+from minemydinner.agent.main.context import conflict_code, rule_text
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.models import Recipe
-from minemydinner.planning.context import MEAL_CODE, MEAL_KEY, load_planning_context
+from minemydinner.planning.context import load_planning_context
 
-# How an unknown-allergen conflict (diner key "*", every diner) is named to the model.
-EVERY_DINER_CODE = "all diners"
 # The key of the resume value that confirms conflicts: {"confirm": [Conflict dumps]}, the
 # conflicts the user saw and confirmed.
 CONFIRM = "confirm"
@@ -59,12 +57,9 @@ def turn_words(state: dict) -> str:
 
 def _model_conflict(session: Session, state: dict, conflict: Conflict) -> dict:
     """A conflict as the model sees it: the diner's label, never a name."""
-    if conflict.diner_key == MEAL_KEY:
-        diner = MEAL_CODE
-    elif conflict.kind == "unknown_allergens":
-        diner = EVERY_DINER_CODE
-    else:
-        diner = label_table(session, state).label_for(conflict.diner_key)
+    diner = conflict_code(
+        session, state, conflict.diner_key, unknown=conflict.kind == "unknown_allergens"
+    )
     locale = state.get("locale") or "en"
     return {
         "recipe_id": conflict.recipe_id,

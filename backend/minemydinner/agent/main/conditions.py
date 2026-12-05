@@ -1,0 +1,315 @@
+"""A change of conditions on the current plan, in code (plan 2a): counts, mode, time limit,
+must and prefer use, this meal's avoidances, and who eats. Shared by the main agent's
+`change_conditions`, `change_diners` and `apply_button`.
+
+The steps follow the workflow's `build_change` (agent/graph.py) without its frame and picker:
+the new request, the problem check, the spec with its fix-ups, the meal-avoid categories, the
+constraints, then the plan's dishes validated against them. Unlocked dishes that now break a
+diner rule, this meal's avoidance or have unknown allergens leave the plan; locked dishes (added
+by hand or kept against a rule) stay as open conflicts. Stock, cookware and time problems are
+warnings only. The agent fills any gap. Nothing here writes state."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy.orm import Session
+
+from minemydinner.agent.card_text import next_actions, unmet_for_user
+from minemydinner.agent.change_rules import revision_spec
+from minemydinner.agent.change_step import conditions_changed
+from minemydinner.agent.change_text import (
+    carried_overrides,
+    deleted_note,
+    kept_locked,
+    must_unmet_names,
+    open_conflict_ids,
+    revision_defaults,
+)
+from minemydinner.agent.edits import locked_ids, revised_card
+from minemydinner.agent.follow_up import FollowUpReading, request_after, stated_avoid_categories
+from minemydinner.agent.frame import RULE_BREAKS, breaking_from
+from minemydinner.agent.graph import _reply_card, live_plan
+from minemydinner.agent.main.context import EVERY_DINER_CODE, conflict_code, rule_text
+from minemydinner.agent.plan_card import meal_constraints, with_meal_avoid
+from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest, request_problem
+from minemydinner.planning.composition import count_categories, side_ranges
+from minemydinner.planning.context import MEAL_KEY, load_planning_context
+from minemydinner.planning.validate import Finding, PlanSpec, validate_plan
+
+# The findings shown as warnings: stock (fridge-only), cookware and the time limit.
+WARNING_CODES = ("H1", "H3", "H6")
+# The findings no button can resolve on a kept plan: a conflict of a locked dish (H2) and a
+# dish not in the library (H5). They never reach the card's next actions.
+_NO_BUTTON_CODES = ("H2", "H5")
+# The people fields of the constraints: a change in any of them is a change of who eats.
+_PEOPLE_FIELDS = ("diner_ids", "headcount", "unconfirmed_diners")
+_COUNT_KEYS = (*COUNT_FIELDS, "meat_bound", "vegetable_bound")
+
+
+class RemovedDish(BaseModel):
+    """A plan dish that breaks a rule: removed, or kept because it is locked."""
+
+    recipe_id: int
+    title: str
+    reason: Literal["diner_rule", "meal_avoid"]
+    # Who and what, by label only: "Diner 2: peanuts", "This meal: 牛肉".
+    rule: str
+
+
+class ConditionChange(BaseModel):
+    request: dict
+    spec: dict
+    constraints: dict
+    defaults_used: list
+    # The new card; None when nothing changed or the request is contradictory.
+    card: dict | None = None
+    removed: list[RemovedDish] = Field(default_factory=list)
+    kept_conflicts: list[RemovedDish] = Field(default_factory=list)
+    # Stock, cookware and time problems of the dishes left, in `unmet_for_user` words.
+    warnings: list[str] = Field(default_factory=list)
+    # Category -> how many dishes the plan lacks against the new spec.
+    count_gaps: dict[str, int] = Field(default_factory=dict)
+    must_unmet: list[str] = Field(default_factory=list)
+    # The `request_problem` code of a contradictory request.
+    problem: str | None = None
+
+
+def _cleared_conditions(spec: PlanSpec, base: dict, request: dict) -> PlanSpec:
+    """The conditions the request takes back, which `revision_spec` never clears (a null or
+    an empty list states nothing): a time limit the base had and the request drops, and
+    must-use names it empties. As `build_change`'s clear_time_limit and no_longer_must_use
+    fix-ups for a reading, and `spec_changes` for the drop_time_limit and relax_named
+    buttons.
+
+    It applies to every button request, compared with the plan's request, not only to those
+    two buttons: it differs from `spec_changes` only when the card's request is not the plan's
+    (a kept card whose request already dropped the limit or the names), and then the spec
+    follows the card's request."""
+    updates: dict = {}
+    if base.get("time_limit_min") is not None and request.get("time_limit_min") is None:
+        updates["time_limit_min"] = None
+    for name in ("must_use", "all_use"):
+        if (base.get(name) or []) != (request.get(name) or []):
+            updates[name] = list(request.get(name) or [])
+    return spec.model_copy(update=updates) if updates else spec
+
+
+def _count_gaps(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:
+    """How many dishes of each category the plan lacks: each exact count, and the low end of
+    each meat or vegetable range. A surplus is no gap."""
+    present = count_categories(dish_types)
+    gaps = {}
+    for name in ("dishes", "soups", "staples", "desserts", "snacks"):
+        missing = (getattr(spec, name) or 0) - present[name]
+        if missing > 0:
+            gaps[name] = missing
+    for side, (low, _) in side_ranges(spec).items():
+        if low - present[side] > 0:
+            gaps[side] = low - present[side]
+    return gaps
+
+
+def _rule_words(session: Session, values: dict, findings: list[Finding], locale: str) -> str:
+    """The rules a dish breaks, by label (`conflict_code`): "Diner 1: peanuts; This meal:
+    beef". The labels are kept only inside a tool call's active label scope, so the callers
+    are tools."""
+    parts: list[str] = []
+    for finding in findings:
+        detail = finding.detail
+        if "unknown" in detail:
+            text = f"{EVERY_DINER_CODE}: unknown allergens ({', '.join(detail['unknown'])})"
+        else:
+            who = conflict_code(session, values, detail.get("diner_key"))
+            target = rule_text(
+                session, locale, detail.get("allergen"), detail.get("ingredient_id"),
+                detail.get("text"),
+            )
+            text = f"{who}: {target}"
+        if text not in parts:
+            parts.append(text)
+    return "; ".join(parts)
+
+
+def _same_people(before: dict, after: dict) -> bool:
+    def people(data: dict) -> tuple:
+        rules = [r for r in data.get("guest_rules") or [] if r["diner_key"] != MEAL_KEY]
+        return (*(data.get(name) for name in _PEOPLE_FIELDS), rules)
+
+    return people(before) == people(after)
+
+
+def condition_change(
+    session: Session,
+    values: dict,
+    *,
+    reading: FollowUpReading | None = None,
+    request: dict | None = None,
+    people_set: dict | None = None,
+    locale: str,
+) -> ConditionChange:
+    """Change the conditions of `values["current_plan"]`. A `reading` is applied to
+    `values["plan_request"]` (`request_after`; its `meal_avoid` is the whole new list, so the
+    caller passes every avoidance that stays); a `request` (a button's) is used as is. Exactly
+    one is given. `people_set` replaces `values["constraints"]` as the people the constraints
+    are built on (a diner change). Removed and kept dishes name their rules by "Diner N"
+    label from the active label scope, so call it inside a tool.
+
+    On a contradictory request the outcome has no card and keeps the plan's spec, but its
+    constraints are built from `people_set` when given (as `build_change`'s unclear exit: a
+    confirmed diner set stands), with the plan's meal avoidance.
+
+    The card is a new model version (indexed as the next entry of `plan_versions`) with the
+    dishes left, the new spec, request and meal avoidance, `plan_kept` (a button on it revises
+    this plan) and next actions from its validation. The caller writes the state."""
+    if (reading is None) == (request is None):
+        raise ValueError("Give exactly one of reading and request")
+    base = values.get("plan_request") or {}
+    plan, deleted = live_plan(session, values["current_plan"])
+    people = people_set if people_set is not None else values["constraints"]
+    if reading is not None:
+        present = count_categories(r["dish_type"] for r in plan["recipes"])["dishes"]
+        new_request = request_after(base, reading, present)
+    else:
+        new_request = dict(request)
+
+    def outcome(**fields) -> ConditionChange:
+        kept = values["constraints"]
+        if people_set is not None and "constraints" not in fields:
+            kept = with_meal_avoid(
+                session,
+                people_set,
+                list(plan.get("meal_avoid") or []),
+                plan.get("meal_avoid_categories"),
+            )
+        return ConditionChange(
+            **{
+                "request": new_request,
+                "spec": plan["spec"],
+                "constraints": kept,
+                "defaults_used": list(plan.get("defaults_used") or []),
+                **fields,
+            }
+        )
+
+    problem = request_problem(
+        ParsedRequest.model_validate(new_request), exact_sides_below_total=False
+    )
+    if problem:
+        return outcome(problem=problem)
+    # A reading's counts are this message's own, so a stated count binds even when it equals
+    # the plan's request; a button's request compares whole (as `build_change`).
+    previous = base if reading is None else {
+        k: v for k, v in base.items() if k not in COUNT_FIELDS
+    }
+    try:
+        spec = revision_spec(plan, previous, new_request)
+    except ValidationError:
+        return outcome(problem="invalid_counts")
+    spec = _cleared_conditions(spec, base, new_request)
+
+    if reading is None:
+        # An empty list never clears the plan's avoidance on a button's request.
+        meal_avoid = list(new_request.get("meal_avoid") or plan.get("meal_avoid") or [])
+        avoid_categories = {
+            **(plan.get("meal_avoid_categories") or {}),
+            **(new_request.get("meal_avoid_categories") or {}),
+        }
+    else:
+        meal_avoid = list(new_request.get("meal_avoid") or [])
+        avoid_categories = {
+            **(plan.get("meal_avoid_categories") or {}),
+            **stated_avoid_categories(reading),
+        }
+        # Carried with the request, so a button on the card still knows this turn's.
+        new_request["meal_avoid_categories"] = {
+            word: category
+            for word, category in avoid_categories.items()
+            if word in {name.strip() for name in meal_avoid}
+        }
+    constraints = with_meal_avoid(session, people, meal_avoid, avoid_categories)
+    defaults_used = revision_defaults(plan.get("defaults_used") or [], plan["spec"], spec)
+
+    ids = [r["id"] for r in plan["recipes"]]
+    ctx = load_planning_context(
+        session,
+        meal_constraints(
+            {"constraints": constraints, "saved_plan_id": values.get("saved_plan_id")}
+        ),
+    )
+    found = validate_plan(session, ctx, spec, ids, carried_overrides(plan, ids))
+    breaking = breaking_from(found)
+    # As `build_change`: a dish with a conflict the user never confirmed is not locked.
+    locked = locked_ids(plan) - open_conflict_ids(plan)
+    titles = {r["id"]: r["title"] for r in plan["recipes"]}
+    types = {r["id"]: r["dish_type"] for r in plan["recipes"]}
+    h2: dict[int, list[Finding]] = {}
+    for finding in found.violations:
+        if finding.code == "H2" and finding.recipe_id is not None:
+            h2.setdefault(finding.recipe_id, []).append(finding)
+
+    def breaker(recipe_id: int) -> RemovedDish:
+        return RemovedDish(
+            recipe_id=recipe_id,
+            title=titles.get(recipe_id, ""),
+            reason=breaking[recipe_id],
+            rule=_rule_words(session, values, h2.get(recipe_id, []), locale),
+        )
+
+    rule_breakers = [i for i in ids if breaking.get(i) in RULE_BREAKS]
+    removed = [breaker(i) for i in rule_breakers if i not in locked]
+    kept_conflicts = [breaker(i) for i in rule_breakers if i in locked]
+    gone = {d.recipe_id for d in removed}
+    left = [i for i in ids if i not in gone]
+
+    # The counts a change that states none would have: the plan's own (`revision_spec`).
+    baseline = revision_spec(plan, None, {})
+    unchanged = (
+        not deleted
+        and not removed
+        and all(getattr(spec, k) == getattr(baseline, k) for k in _COUNT_KEYS)
+        and not conditions_changed(plan, spec.model_dump(), constraints["meal_avoid"])
+        and constraints["meal_avoid_categories"] == (plan.get("meal_avoid_categories") or {})
+        and _same_people(values["constraints"], constraints)
+    )
+    fields = {
+        "spec": spec.model_dump(),
+        "constraints": constraints,
+        "defaults_used": defaults_used,
+    }
+    if unchanged:
+        return outcome(**fields)
+
+    overrides = carried_overrides(plan, left)
+    result = validate_plan(session, ctx, spec, left, overrides) if gone else found
+    card_values = {**values, **fields}
+    card = revised_card(
+        session,
+        ctx,
+        card_values,
+        recipe_ids=left,
+        result=result,
+        overrides=overrides,
+        locked=kept_locked(plan, left),
+        index=len(values.get("plan_versions") or []),
+        locale=locale,
+    )
+    card["notes"] = deleted_note(values["current_plan"], deleted)
+    card = _reply_card(card, new_request, plan_kept=True)
+    # Only what a button can act on: a locked dish's open conflict (H2) would offer shopping
+    # or fewer dishes, which cannot resolve it.
+    codes = [v.code for v in result.violations if v.code not in _NO_BUTTON_CODES]
+    card["next_actions"] = next_actions(card["spec"], [], list(dict.fromkeys(codes)))
+    return outcome(
+        **fields,
+        card=card,
+        removed=removed,
+        kept_conflicts=kept_conflicts,
+        warnings=[
+            unmet_for_user(v.model_dump(), titles, locale)
+            for v in result.violations
+            if v.code in WARNING_CODES
+        ],
+        count_gaps=_count_gaps(spec, [types[i] for i in left]),
+        must_unmet=sorted(must_unmet_names(result.violations)),
+    )
+
