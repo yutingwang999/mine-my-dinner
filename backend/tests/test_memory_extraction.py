@@ -218,9 +218,11 @@ def test_used_memory_prompts_are_frozen():
     # Each was used by records, so a change is a new version, never an edit: memory_v1 and
     # memory_v2 by memory_writes and llm_calls rows on the check database and in browser
     # checks; match_v1 and conflict_v1 by llm_calls rows of memory_match and memory_conflict.
+    # memory_v3 by memory evaluation round 3 (runs/20261205T045754Z-dev).
     frozen = {
         "memory_v1": "1298669d565323427ba98e7ecc11eece224e4240325bbb209753167183191e1d",
         "memory_v2": "cd7fc690ac034eb6771081cd35e62efb731a6c71748b77809b8a056e30450fbb",
+        "memory_v3": "9f89aad9aab3322f8595ce907f55a2e1b6ebaf55d260096f0ab435862bd06fe4",
         "match_v1": "72d64ec092108653e96c7a6f376bab0df56ff32e6ce78e6486b6f8b6de1e11ed",
         "conflict_v1": "e31b91fcecfa1bcf5de185ee622263fa03585c1dd174106fbfb439e5cd7b651e",
     }

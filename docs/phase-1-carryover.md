@@ -47,8 +47,8 @@ Counts per section (2026-12-05; every row recounted from the status tags):
 | Deferred from Phase 1 T1.9b (UI polish) | 15 | 3 | 0 | 0 |
 | Deferred from Phase 1 T1.6 (memory, part one) | 23 | 3 | 1 | 5 |
 | Deferred from the T1.6 memory fixes | 13 | 0 | 0 | 3 |
-| Deferred from the T1.6 memory_v3 plan | 4 | 5 | 2 | 0 |
-| **Total** | **236** | **44** | **10** | **127** |
+| Deferred from the T1.6 memory_v3 plan | 5 | 5 | 2 | 0 |
+| **Total** | **237** | **44** | **10** | **127** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1313,3 +1313,4 @@ Minor findings deferred during the task reviews of the memory_v3 plan (design `d
 - `Note` **A wrong dish hides a wrong note action in the memory evaluation (Task 4 review).** The runner checks `complaint` and `action` only when the note's dish is right; otherwise only `wrong_dish:note` is reported. A `same` on a new note on a wrongly resolved dish therefore does not count toward `note_lost`, although the case still fails.
 - `Open` **`test_old_cases_score_unchanged` is skipped in CI (Task 4 review) (→ the next change to the memory evaluation).** It re-scores round 2's git-ignored `runs/20261204T125525Z-dev/results.jsonl`, so it runs only where that file exists. A small committed fixture of a few stored records would make it a real CI guard.
 - `Note` **One development case is close in meaning to a prompt example (Task 4 review).** `v3_not_complaint_card_en` ("sprinkle a little more scallion") is near `memory_v3`'s "下次可以多放点葱" suggestion; it differs in language, dish and sentence, so it was kept.
+- `Open` **A dish name with an English article finds no title (memory evaluation round 3, 2026-12-05) (→ the next change to `resolve_dish` or the next memory prompt).** In one run of `alias_egg_by_name_en` the model gave the dish as "The egg"; the whole-word title match and the listed-dish scoring found nothing for the phrase, so the note found no dish and nothing was written (the user is told no dish was found). Either the prompt asks for the bare dish name, or resolution drops a leading article (a fixed word list, not a reading of the user's words).
