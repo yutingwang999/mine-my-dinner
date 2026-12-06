@@ -1,8 +1,9 @@
 """The main agent's diner tool: `change_diners` changes who eats on the current plan. The diner
 card confirms the people (its interrupt pauses the turn); code then applies the new people to
-the plan (`condition_change`): unlocked dishes that break their rules leave, and the counts the
-new headcount moves show as gaps. The agent fills them, or makes the meal again when most of
-the plan had to change."""
+the plan (`condition_change`): unlocked dishes that break their rules leave, and the meal
+target moves with the headcount only while it came from the defaults (dish counts design,
+decision 5); counts the user states with the people build it as `make_plan` would. Gaps and surplus show against the
+target. The agent fills them, or makes the meal again when most of the plan had to change."""
 
 from typing import Any
 
@@ -10,19 +11,32 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command
 
-from minemydinner.agent.change_rules import COUNT_GROUP, carry_unstated, owed_counts
+from minemydinner.agent.change_rules import COUNT_GROUP, carry_unstated
 from minemydinner.agent.change_text import open_conflict_ids
-from minemydinner.agent.diner_change import moved_counts, must_change, people_constraints, remakes
+from minemydinner.agent.default_table import DefaultTable, load_default_table
+from minemydinner.agent.diner_change import must_change, people_constraints, remakes
 from minemydinner.agent.edits import locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, live_plan
 from minemydinner.agent.labels import current_table
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
+from minemydinner.agent.main.counts import (
+    HeadcountChange,
+    MealTarget,
+    apply_count_change,
+    current_target,
+    target_from_spec,
+)
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
 from minemydinner.agent.main.tools_plan import conversation
-from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest
-from minemydinner.planning.composition import SPLIT_CATEGORIES, count_categories
+from minemydinner.agent.request import (
+    COUNT_FIELDS,
+    ParsedRequest,
+    apply_defaults,
+    request_problem,
+)
+from minemydinner.planning.composition import count_categories
 
 
 def _adopt_labels(labels: dict | None) -> None:
@@ -37,49 +51,58 @@ def _adopt_labels(labels: dict | None) -> None:
         table.names.setdefault(key, name)
 
 
-def changed_request(base: dict, people: dict, headcount: int, moved: dict[str, int]) -> dict:
+def changed_request(base: dict, people: dict, headcount: int) -> dict:
     """The plan's request with the new headcount. The counts the people facts state replace
-    the whole count group; otherwise the counts the headcount moved do. Either binds as
-    counts stated now; with neither, the plan keeps its own counts."""
+    the whole count group (checked for a contradiction by `condition_change`); the target's
+    counts then replace them (`planned_request`)."""
     request = {**base, "headcount": headcount}
-    if any(people.get(name) is not None for name in COUNT_FIELDS):
-        counts = {name: people.get(name) for name in COUNT_GROUP}
-    else:
-        counts = dict(moved)
-    request["counts_stated_now"] = bool(counts)
-    if counts:
-        for name in COUNT_GROUP:
-            request[name] = [] if name == "range_fields" else None
-        request.update(counts)
+    if _states_counts(people):
+        request.update({name: people.get(name) for name in COUNT_GROUP})
     return request
 
 
-def with_meal_counts(request: dict, spec: dict) -> dict:
-    """The request with the full counts of the meal: the counts of the change's spec (the
-    plan's own counts and the ones it owes, with the headcount's moved counts on top), the
-    sides as the spec binds them. `changed_request` writes only the moved counts, which bind
-    the change; a request kept with only them would plan, on "plan again", only what moved
-    (two to three people: one soup and no dish)."""
-    counts = {name: spec.get(name) for name in (*COUNT_FIELDS, "meat_bound", "vegetable_bound")}
-    sides = [counts[name] for name in SPLIT_CATEGORIES]
-    exact = all(counts[b] in (None, "exact") for b in ("meat_bound", "vegetable_bound"))
-    if None not in sides and exact and sum(sides) < counts["dishes"]:
-        # Two exact sides below the total are read as minimums (`ranges_for`); written so,
-        # a new plan from this request asks no contradiction question.
-        counts.update(meat_bound="at_least", vegetable_bound="at_least")
-    return {**request, **counts, "range_fields": []}
+def _states_counts(people: dict) -> bool:
+    return any(people.get(name) is not None for name in COUNT_FIELDS)
 
 
-def _remake_advised(plan: dict, change: ConditionChange, moved: dict[str, int]) -> bool:
+def _new_target(
+    target: MealTarget,
+    old: int,
+    request: dict,
+    people: dict,
+    present: dict,
+    table: DefaultTable,
+) -> tuple[MealTarget, bool]:
+    """The target after a diner change, and whether the defaults moved its counts. With no
+    count in the people facts, the headcount moves the target while it came from the defaults
+    (decision 5). Counts stated with the people build the target as `make_plan` does for the
+    same words: `apply_defaults` on the changed `request` with the user's table (a total from
+    the headcount for a side named alone, the bounds, unstated categories 0), then
+    `target_from_spec`. A contradictory request keeps the moved target: `condition_change`
+    reports it (`request_problem`, as `make_plan`'s gate)."""
+    new = int(request["headcount"])
+    moved = apply_count_change(target, HeadcountChange(old=old, new=new), present, table)
+    if not _states_counts(people):
+        return moved, (moved.dishes, moved.soups) != (target.dishes, target.soups)
+    parsed = ParsedRequest.model_validate(request)
+    if request_problem(parsed, exact_sides_below_total=False, table=table):
+        return moved, False
+    spec, _, _, _ = apply_defaults(parsed, headcount=new, table=table)
+    return target_from_spec(spec.model_dump(), from_defaults=False), False
+
+
+def _remake_advised(plan: dict, change: ConditionChange) -> bool:
     """More than half of the plan had to change (`remakes`): its rule breakers, removed or
-    kept, and the dishes the moved counts drop. As the workflow's people turn, only when some
-    dish is unlocked: with every dish locked a remake would change nothing. `plan` is the live
-    plan (`live_plan`), as `condition_change` judges it."""
+    kept, and the dishes and soups the new target drops (the plan's counts above it). As the
+    workflow's people turn, only when some dish is unlocked: with every dish locked a remake
+    would change nothing. `plan` is the live plan (`live_plan`), as `condition_change` judges
+    it."""
     recipes = plan["recipes"]
     ids = [r["id"] for r in recipes]
     breaking = {d.recipe_id: d.reason for d in [*change.removed, *change.kept_conflicts]}
     present = count_categories(r["dish_type"] for r in recipes)
-    must = must_change(breaking, present, moved, {r["id"]: r["dish_type"] for r in recipes})
+    kept = {"dishes": change.target.dishes, "soups": change.target.soups}
+    must = must_change(breaking, present, kept, {r["id"]: r["dish_type"] for r in recipes})
     locked = locked_ids(plan) - open_conflict_ids(plan)
     return remakes(len(ids), must) and any(i not in locked for i in ids)
 
@@ -93,11 +116,13 @@ def _remake_advised(plan: dict, change: ConditionChange, moved: dict[str, int]) 
         "others_mentioned, guests, friend_rules, self_rules); counts only when the user "
         "states them. The user confirms the people on a card first. Returns skipped (the "
         "user skipped the card; nothing changed); changed with removed and kept_conflicts "
-        "(dishes that break the new people's rules, each with the rule), count_gaps "
-        "(category: how many dishes the plan now lacks, the new headcount included; fill "
-        "them with change_plan), must_unmet, warnings, headcount (before and after) and "
-        "remake_advised (most of the plan had to change: consider make_plan for a new meal, "
-        "or ask the user); unchanged; unclear with the problem; or no_plan."
+        "(dishes that break the new people's rules, each with the rule), target, present, "
+        "count_gaps (category: how many dishes the plan now lacks; fill them with "
+        "change_plan), count_surplus, must_unmet, warnings, headcount (before and after), "
+        "defaults_moved (only when the default counts for the new headcount moved the "
+        "target: tell the user) and remake_advised (most of the plan had to change: "
+        "consider make_plan for a new meal, or ask the user); unchanged; unclear with the "
+        "problem; or no_plan."
     ),
 )
 def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
@@ -136,16 +161,18 @@ def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) ->
         # workflow's people turn count them.
         live, _ = live_plan(session, plan)
         present = count_categories(r["dish_type"] for r in live["recipes"])
-        # The headcount moves the counts the plan asks for: the dishes present and the ones
-        # it still owes from an earlier change (`owed_counts`), so a move never drops them.
-        owed = owed_counts(live)
-        wanted = {name: n + owed.get(name, 0) for name, n in present.items()}
-        states_counts = any(stated.get(name) is not None for name in COUNT_FIELDS)
-        moved = {} if states_counts else moved_counts(old, new, wanted)
-        request = changed_request(base, stated, new, moved)
+        request = changed_request(base, stated, new)
+        target, defaults_moved = _new_target(
+            current_target(state), old, request, stated, present, load_default_table(session)
+        )
         _adopt_labels(output.get("diner_labels"))
         change = condition_change(
-            session, dict(state), request=request, people_set=people_set, locale=locale
+            session,
+            dict(state),
+            request=request,
+            target=target,
+            people_set=people_set,
+            locale=locale,
         )
     payload = {**condition_payload(change), "headcount": {"before": old, "after": new}}
     update: dict[str, Any] = {**asked, "settled_diners": settled}
@@ -154,17 +181,14 @@ def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) ->
         # and the plan's request never split from `settled_diners`.
         update.update(constraints=change.constraints, plan_request={**base, "headcount": new})
     else:
-        payload["remake_advised"] = _remake_advised(live, change, moved)
+        if defaults_moved:
+            # The defaults moved the target: the agent says so (decision 5).
+            payload["defaults_moved"] = True
+        payload["remake_advised"] = _remake_advised(live, change)
         update.update(condition_update(state, change))
-        # `counts_stated_now` says what this call's people facts stated; it is not kept with
-        # the plan's request (the card keeps its request as built).
+        # The card's request holds the target's counts (`planned_request`), so "plan again"
+        # plans the target. `counts_stated_now` is not kept with the plan's request.
         kept = {k: v for k, v in change.request.items() if k != "counts_stated_now"}
-        if moved:
-            # The moved counts alone are not the meal: the plan's request keeps them all.
-            # The card's own request (`change.card["request"]`) deliberately keeps only the
-            # moved counts that bound the change; its buttons read the card's spec for a
-            # missing total. Change both together, or neither.
-            kept = with_meal_counts(kept, change.spec)
         update.update(request=kept, plan_request=kept)
     return Command(update={**update, "messages": [tool_message(runtime, payload)]})
 

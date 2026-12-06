@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { ConfirmDelete } from "@/components/ConfirmDelete";
+import { DefaultCountsEditor } from "@/components/DefaultCountsEditor";
 import { Notice } from "@/components/Notice";
 import { PagedList } from "@/components/PagedList";
 import { AddRule, useRuleText } from "@/components/RuleFields";
@@ -187,6 +188,7 @@ export function PeopleManager() {
           }
         </PagedList>
       </section>
+      <DefaultCountsEditor />
       <section className="card">
         <h2>{t("addFriend")}</h2>
         <p className="hint">{t("friendHint")}</p>

@@ -15,6 +15,13 @@ The edited card is the plan card (`build_dishes_card`) plus:
   plan no longer matches.
 - `notes`: quiet notes, such as `{"field": "deleted_recipes", "titles": [...]}` for dishes
   dropped because they left the library.
+
+On an agent thread (`values["engine"] == "agent"`) every card carries `meal_target`, and a hand
+edit moves it as the user decided (dish counts design, decision 11): Add is a `HandAdd`, Remove
+a `HandRemove`, against the card's counts before the edit. Restore, and Keep on a model card
+whose conflict went away, take the target of the version they bring back. The card's spec
+counts are its target's, and the state update writes the target, the spec and, when the target
+changed, the plan's request. Workflow threads have no target and keep their behaviour.
 """
 
 from datetime import datetime, timezone
@@ -25,7 +32,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh, unmet_for_user
-from minemydinner.agent.change_rules import COUNT_OWED, owed_after
+from minemydinner.agent.default_table import load_default_table
+from minemydinner.agent.main.counts import (
+    CountProblem,
+    HandAdd,
+    HandRemove,
+    MealTarget,
+    apply_count_change,
+    planned_request,
+    spec_with_target,
+)
 from minemydinner.agent.plan_card import build_dishes_card, card_base
 from minemydinner.agent.saving import card_version
 from minemydinner.models import Diner, Ingredient, Recipe
@@ -175,6 +191,40 @@ def locked_ids(plan: dict) -> set[int]:
     ids = set(plan["locked"])
     ids.update(o["recipe_id"] for o in (plan.get("edit") or {}).get("overrides", []))
     return ids
+
+
+def _is_agent(values: dict) -> bool:
+    return values.get("engine") == "agent"
+
+
+def _target_state(values: dict, target_dump: dict) -> dict:
+    """The state keys that follow an agent thread's meal target `target_dump`: the target, the
+    spec with its counts, and, when it differs from the thread's target, the plan's request
+    planning it (as a count change writes them)."""
+    target = MealTarget.model_validate(target_dump)
+    keys = {"meal_target": target_dump, "spec": spec_with_target(values["spec"], target)}
+    if target_dump != values.get("meal_target"):
+        keys["plan_request"] = planned_request(dict(values.get("plan_request") or {}), target)
+    return keys
+
+
+def _hand_target(
+    session: Session, current: dict, op: HandAdd | HandRemove | None
+) -> dict:
+    """The card's meal target after a hand edit `op` (None for Keep), against the card's counts
+    before the edit. A count change refused (`CountProblem`) keeps the target: a hand edit is
+    the user's own and is never refused for counts; the card shows the gap or surplus."""
+    target_dump = current["meal_target"]
+    if op is None:
+        return target_dump
+    present = count_categories(r["dish_type"] for r in current["recipes"])
+    try:
+        moved = apply_count_change(
+            MealTarget.model_validate(target_dump), op, present, load_default_table(session)
+        )
+    except CountProblem:
+        return target_dump
+    return moved.model_dump(mode="json")
 
 
 def _now() -> str:
@@ -465,7 +515,9 @@ def _restored_card(
     """The model version's dishes checked again against today's data, with the overrides and
     locks the version carries (a revised version has some; the model's own plan has none):
     the card the model's plan would get today. A new H2 conflict is marked, not listed as
-    unmet."""
+    unmet. On an agent thread the card's spec counts are the version's meal target's."""
+    if _is_agent(values):
+        values = {**values, **_target_state(values, model["meal_target"])}
     titles = {r["id"]: r["title"] for r in model["recipes"]}
     carried = [H2Override(**o) for o in (model.get("edit") or {}).get("overrides", [])]
     ids, overrides, notes, result = _check(session, ctx, values, list(titles), carried, titles)
@@ -500,17 +552,11 @@ def _restored_card(
         notes=notes,
     )
     # The request the version was built from (and `plan_kept`), so a next-action button on the
-    # restored card changes that request in code (plan 3b-1b spec 5.5).
-    for key in ("request", "plan_kept"):
+    # restored card changes that request in code (plan 3b-1b spec 5.5); on an agent thread,
+    # the version's meal target too.
+    for key in ("request", "plan_kept", "meal_target"):
         if key in model:
             card[key] = model[key]
-    # The counts the version still owes (agent engine, `COUNT_OWED`), against the dishes it
-    # keeps today; a workflow version has none.
-    owed = owed_after(
-        model.get(COUNT_OWED), card["spec"], [r["dish_type"] for r in card["recipes"]]
-    )
-    if owed:
-        card[COUNT_OWED] = owed
     return card
 
 
@@ -550,11 +596,16 @@ def revised_card(
 
 
 def _update(values: dict, reply_id: str, versions: list[dict], card: dict) -> dict:
-    return {
+    """The state update of a new card; on an agent thread, with the keys that follow the
+    card's meal target (`_target_state` against the thread's state before the edit)."""
+    update = {
         "current_plan": card,
         "plan_versions": versions,
         "reply_plans": {**(values.get("reply_plans") or {}), reply_id: card},
     }
+    if _is_agent(values) and "meal_target" in card:
+        update.update(_target_state(values, card["meal_target"]))
+    return update
 
 
 def recheck(
@@ -590,6 +641,9 @@ def recheck(
             model_index=card["model_version"],
             locale=locale,
         )
+        if _is_agent(values):
+            # Every agent card carries its meal target; a recheck moves no count.
+            rebuilt["meal_target"] = card["meal_target"]
         versions[-1] = rebuilt
     else:
         index = card.get("model_version")
@@ -607,9 +661,12 @@ def apply_edit(
     locale: str,
 ) -> tuple[EditOutcome, dict]:
     """Apply one edit to the newest reply's plan. Returns the outcome and the state update
-    (`current_plan`, `plan_versions`, `reply_plans`); the update is empty when the edit
-    needs confirmation. The first edit after a model version appends a manual version to
-    `plan_versions`; later edits replace that entry. Raises EditError."""
+    (`current_plan`, `plan_versions`, `reply_plans`, and on an agent thread `meal_target`,
+    `spec` and maybe `plan_request`); the update is empty when the edit needs confirmation.
+    The first edit after a model version appends a manual version to `plan_versions`; later
+    edits replace that entry. Raises EditError."""
+    # The thread's state before the edit, which the update is written against.
+    state = values
     reply_id = newest_reply_id(values)
     current = values["reply_plans"][reply_id]
     versions = list(values.get("plan_versions") or [])
@@ -639,10 +696,13 @@ def apply_edit(
     recipe_ids = [r["id"] for r in current["recipes"]]
     titles = {r["id"]: r["title"] for r in current["recipes"]}
     target = action.recipe_id
+    op: HandAdd | HandRemove | None = None
 
     if isinstance(action, Remove):
         if target not in recipe_ids:
             raise EditError("not_in_plan")
+        dish_type = next(r["dish_type"] for r in current["recipes"] if r["id"] == target)
+        op = HandRemove(dish_type=dish_type)
         recipe_ids.remove(target)
         # Removing a dish removes its overrides: adding it back asks again.
         overrides = [o for o in overrides if o.recipe_id != target]
@@ -650,12 +710,20 @@ def apply_edit(
     elif isinstance(action, Add):
         if target in recipe_ids:
             raise EditError("already_in_plan")
-        if session.get(Recipe, target) is None:
+        recipe = session.get(Recipe, target)
+        if recipe is None:
             raise EditError("not_found")
+        op = HandAdd(dish_type=recipe.dish_type)
         recipe_ids.append(target)
         locked.append(target)
     elif target not in recipe_ids:
         raise EditError("not_in_plan")
+
+    target_dump = None
+    if _is_agent(values):
+        # The edit is checked, and the card built, against the counts of the target it leaves.
+        target_dump = _hand_target(session, current, op)
+        values = {**values, **_target_state(values, target_dump)}
 
     ids, overrides, notes, result = _check(session, ctx, values, recipe_ids, overrides, titles)
     conflicts = _conflicts(session, values, result.violations, locale)
@@ -668,8 +736,8 @@ def apply_edit(
             if not editing:
                 # A restored model card stays the model's card, checked against today's data.
                 model = versions[model_index]
-                card = _restored_card(session, ctx, values, model, model_index, locale)
-                return EditOutcome(plan=card), _update(values, reply_id, versions, card)
+                card = _restored_card(session, ctx, state, model, model_index, locale)
+                return EditOutcome(plan=card), _update(state, reply_id, versions, card)
             entry = None
         confirmed = {c.key() for c in action.confirm}
         if any(c.key() not in confirmed for c in asked):
@@ -698,16 +766,11 @@ def apply_edit(
         model_index=model_index,
         locale=locale,
     )
-    # An agent-engine card owes the dishes an earlier change of conditions could not fill
-    # (`COUNT_OWED`); a hand edit keeps what still stands and never adds to it. Workflow
-    # cards have none.
-    owed = owed_after(
-        current.get(COUNT_OWED), card["spec"], [r["dish_type"] for r in card["recipes"]]
-    )
-    if owed:
-        card[COUNT_OWED] = owed
+    # An agent-engine card carries its meal target; a workflow card has none.
+    if target_dump is not None:
+        card["meal_target"] = target_dump
     if editing:
         versions[-1] = card
     else:
         versions.append(card)
-    return EditOutcome(plan=card), _update(values, reply_id, versions, card)
+    return EditOutcome(plan=card), _update(state, reply_id, versions, card)

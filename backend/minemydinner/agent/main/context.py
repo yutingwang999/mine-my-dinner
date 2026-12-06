@@ -1,6 +1,6 @@
 """The block of facts the main agent sees at the start of every turn: today's date, the reply
-locale, the request style, the current plan with its locked dishes, and who eats. Diners are
-named by their "Diner N" labels, never by name."""
+locale, the request style, the current plan with its locked dishes and its counts against the
+meal target, and who eats. Diners are named by their "Diner N" labels, never by name."""
 
 from datetime import date
 
@@ -11,9 +11,11 @@ from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.diners import SettledDiners, constraints_from
 from minemydinner.agent.edits import locked_ids
 from minemydinner.agent.labels import LabelTable, current_table
+from minemydinner.agent.main.counts import count_view, current_target
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import get_request_style
 from minemydinner.models import Diner, Ingredient
+from minemydinner.planning.composition import SPLIT_CATEGORIES
 from minemydinner.planning.context import (
     MEAL_CODE,
     MEAL_KEY,
@@ -122,6 +124,38 @@ def _plan_lines(session: Session, values: dict, locale: str) -> list[str]:
     return lines
 
 
+def _counts_text(counts: dict) -> str:
+    """Counts as "name n, name n"; a stated side shows its bound: "meat_dishes 2 (exact)"."""
+    parts = []
+    for name, n in counts.items():
+        if name.endswith("_bound"):
+            continue
+        bound = counts.get(name.replace("_dishes", "_bound")) if name in SPLIT_CATEGORIES else None
+        parts.append(f"{name} {n} ({bound})" if bound else f"{name} {n}")
+    return ", ".join(parts) or "none"
+
+
+def _count_lines(values: dict) -> list[str]:
+    """The meal's target next to the plan (dish counts design, "What the agent sees"): the
+    target, whether it came from the default table, the plan's present counts, and its gaps
+    and surplus against the target. No line without a plan with dishes."""
+    plan = values.get("current_plan")
+    recipes = (plan or {}).get("recipes") or []
+    if not recipes:
+        return []
+    target = current_target(values)
+    view = count_view(target, plan["spec"], [r["dish_type"] for r in recipes])
+    line = f"Counts: target {_counts_text(view['target'])}"
+    if view["target_from_defaults"]:
+        line += " (from the default table)"
+    line += f"; present {_counts_text(view['present'])}"
+    if view["count_gaps"]:
+        line += f"; gaps {_counts_text(view['count_gaps'])}"
+    if view["count_surplus"]:
+        line += f"; surplus {_counts_text(view['count_surplus'])}"
+    return [line]
+
+
 def _eater_lines(session: Session, values: dict, locale: str) -> list[str]:
     constraints = eater_constraints(values)
     if constraints is None:
@@ -151,6 +185,7 @@ def context_block(session: Session, values: dict, locale: str, today: date) -> s
             f"Request style: {style}",
             "Current plan:",
             *_plan_lines(session, values, locale),
+            *_count_lines(values),
             "Who eats:",
             *_eater_lines(session, values, locale),
         ]

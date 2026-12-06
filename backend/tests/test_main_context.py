@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 
 from minemydinner.agent.main.context import context_block
+from minemydinner.agent.main.counts import MealTarget
 from minemydinner.models import Diner
 from tests.planningfakes import L, make_recipe, rule, self_diner
 from tests.recipefakes import seeded  # noqa: F401
@@ -27,6 +28,18 @@ def _constraints(diner_ids) -> dict:
         "unconfirmed_diners": 0,
         "headcount": len(diner_ids),
     }
+
+
+def _spec(**counts) -> dict:
+    return {"mode": "shopping", "soups": 0, **counts}
+
+
+def _target(**counts) -> dict:
+    return MealTarget(**counts).model_dump(mode="json")
+
+
+def _dish(recipe) -> dict:
+    return {"id": recipe.id, "title": recipe.title, "dish_type": recipe.dish_type}
 
 
 @pytest.fixture
@@ -56,9 +69,11 @@ def test_context_block_lists_plan_and_locks(env):
         "locked": [added.id],
         "edit": {"overrides": [{"recipe_id": kept.id, "diner_key": f"diner:{env.me.id}",
                                 "allergen": "crustaceans"}]},
+        "spec": _spec(dishes=2, soups=1),
     }
     values = {
         "current_plan": plan,
+        "meal_target": _target(dishes=2, soups=1, from_defaults=True),
         "settled_diners": _settled([env.me.id]),
         "constraints": _constraints([env.me.id]),
     }
@@ -72,6 +87,53 @@ def test_context_block_lists_plan_and_locks(env):
     assert f"- {kept.id} 海米冬瓜 (soup) [locked: kept against crustaceans]" in lines
     assert f"- {free.id} 番茄炒蛋 (vegetable dish)" in lines
     assert lines[-2:] == ["Who eats:", "- Diner 1: allergy crustaceans"]
+
+
+def test_context_block_shows_the_counts(env):
+    # Target 3 = 2 meat + 1 vegetable; the plan has one of each: one meat dish short.
+    meat = make_recipe(env.session, "红烧肉", dish_type="meat dish", lines=[L("五花肉")])
+    veg = make_recipe(env.session, "清炒小白菜", lines=[L("小白菜")])
+    target = MealTarget(
+        dishes=3, meat_dishes=2, meat_bound="exact", vegetable_dishes=1,
+        vegetable_bound="exact", from_defaults=False,
+    ).model_dump(mode="json")
+    values = {
+        "current_plan": {
+            "recipes": [_dish(meat), _dish(veg)], "locked": [], "spec": _spec(dishes=2)
+        },
+        "meal_target": target,
+    }
+    lines = context_block(env.session, values, "zh", date(2026, 12, 5)).splitlines()
+    counts = (
+        "Counts: target dishes 3, meat_dishes 2 (exact), vegetable_dishes 1 (exact); "
+        "present dishes 2, meat_dishes 1, vegetable_dishes 1; gaps dishes 1, meat_dishes 1"
+    )
+    # The counts line follows the plan's dishes, before who eats.
+    assert lines[4:8] == [
+        f"- {meat.id} 红烧肉 (meat dish)",
+        f"- {veg.id} 清炒小白菜 (vegetable dish)",
+        counts,
+        "Who eats:",
+    ]
+
+
+def test_context_block_marks_defaults(env):
+    # The default target (2 dishes and a soup) against three vegetable dishes and a soup.
+    dishes = [make_recipe(env.session, f"素菜{n}", lines=[L("小白菜")]) for n in range(3)]
+    soup = make_recipe(env.session, "冬瓜汤", dish_type="soup", lines=[L("冬瓜")])
+    values = {
+        "current_plan": {
+            "recipes": [_dish(r) for r in (*dishes, soup)],
+            "locked": [],
+            "spec": _spec(dishes=2, soups=1),
+        },
+        "meal_target": _target(dishes=2, soups=1, from_defaults=True),
+    }
+    block = context_block(env.session, values, "en", date(2026, 12, 5))
+    assert (
+        "Counts: target dishes 2, soups 1 (from the default table); present dishes 3, soups 1, "
+        "vegetable_dishes 3; surplus dishes 1, vegetable_dishes 1"
+    ) in block.splitlines()
 
 
 def test_context_block_without_plan_or_diners(env):

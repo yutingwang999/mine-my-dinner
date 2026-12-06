@@ -426,6 +426,22 @@ export async function putRequestStyle(value: RequestStyle): Promise<RequestStyle
   return ((await response.json()) as { value: RequestStyle | null }).value;
 }
 
+export type CountsRow = { dishes: number; soups: number };
+export type DefaultCounts = { rows: CountsRow[]; builtin: CountsRow[] };
+
+export async function getDefaultCounts(): Promise<DefaultCounts> {
+  return (await (await call("/api/preferences/default-counts", { method: "GET" })).json()) as DefaultCounts;
+}
+
+export async function putDefaultCounts(rows: CountsRow[]): Promise<DefaultCounts> {
+  const response = await call("/api/preferences/default-counts", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rows }),
+  });
+  return (await response.json()) as DefaultCounts;
+}
+
 export const KNOWN_ACTIONS: readonly NextAction[] = [
   "switch_to_shopping",
   "fewer_dishes",

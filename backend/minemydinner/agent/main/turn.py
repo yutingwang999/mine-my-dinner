@@ -58,6 +58,7 @@ PLAN_WRITING_TOOLS = {
     "change_plan",
     "confirm_conflicts",
     "change_conditions",
+    "change_counts",
     "change_diners",
     APPLY_BUTTON,
 }

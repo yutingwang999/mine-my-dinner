@@ -31,10 +31,14 @@ from minemydinner.planning.context import load_planning_context
 CONFIRM = "confirm"
 
 _ARGS_TEXT = (
-    "remove: ids of dishes to drop. add: ids of library dishes to add. replace: "
+    "remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). "
+    'user_removes: ids the user asked to drop ("去掉 X", "X 不要了"); each is removed and '
+    "the meal asks for one dish fewer. add: ids of library dishes to add. replace: "
     '[{"out": id in the plan, "in": library id}], each new dish in the old one\'s place. '
     "quote: the user's own words from this message that ask to drop a locked dish; a "
-    "locked dish is removed only with them."
+    "locked dish is removed only with them. You cannot add past the target or change a "
+    "stated meat/vegetable split (refused past_target or breaks_split): ask the user, then "
+    "use change_counts."
 )
 
 
@@ -102,11 +106,12 @@ def _result(
             "status": "needs_confirmation",
             "conflicts": shown,
             "refused": outcome.refused,
+            **outcome.view,
         }
         return Command(update={"messages": [tool_message(runtime, payload)]})
     card = outcome.plan
     if card is None:
-        payload = {"status": "unchanged", "refused": outcome.refused}
+        payload = {"status": "unchanged", "refused": outcome.refused, **outcome.view}
         return Command(update={"messages": [tool_message(runtime, payload)]})
     payload = {
         "status": "changed",
@@ -116,16 +121,20 @@ def _result(
         ],
         "refused": outcome.refused,
         "problems": outcome.problems,
+        **outcome.view,
     }
     versions = [*(runtime.state.get("plan_versions") or []), card]
-    return Command(
-        update={
-            "current_plan": card,
-            "plan_versions": versions,
-            "turn_card": card,
-            "messages": [tool_message(runtime, payload)],
-        }
-    )
+    update = {
+        "current_plan": card,
+        "plan_versions": versions,
+        "turn_card": card,
+        "meal_target": card["meal_target"],
+        "messages": [tool_message(runtime, payload)],
+    }
+    if outcome.target_changed:
+        # The spec and request the plan is built from follow the new target.
+        update.update(spec=card["spec"], plan_request=card["request"])
+    return Command(update=update)
 
 
 def _no_plan(runtime: ToolRuntime[MainDeps]) -> Command | None:
@@ -161,11 +170,18 @@ def change_plan_tool(
     add: list[int] | None = None,
     replace: list[ReplacePair] | None = None,
     quote: str = "",
+    user_removes: list[int] | None = None,
 ) -> Command:
     stopped = _no_plan(runtime)
     if stopped is not None:
         return stopped
-    change = AgentChange(remove=remove or [], add=add or [], replace=replace or [], quote=quote)
+    change = AgentChange(
+        remove=remove or [],
+        add=add or [],
+        replace=replace or [],
+        quote=quote,
+        user_removes=user_removes or [],
+    )
     outcome, shown, _ = _change(runtime, change, [])
     return _result(runtime, outcome, shown)
 
@@ -186,11 +202,18 @@ def confirm_conflicts_tool(
     add: list[int] | None = None,
     replace: list[ReplacePair] | None = None,
     quote: str = "",
+    user_removes: list[int] | None = None,
 ) -> Command:
     stopped = _no_plan(runtime)
     if stopped is not None:
         return stopped
-    change = AgentChange(remove=remove or [], add=add or [], replace=replace or [], quote=quote)
+    change = AgentChange(
+        remove=remove or [],
+        add=add or [],
+        replace=replace or [],
+        quote=quote,
+        user_removes=user_removes or [],
+    )
     outcome, shown, titles = _change(runtime, change, [])
     if not outcome.needs_confirmation:
         return _result(runtime, outcome, shown)

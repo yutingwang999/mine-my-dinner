@@ -3,6 +3,9 @@
 Code checks every change: added dishes must be library recipes, a locked dish leaves only
 with the user's own words, and a dish with a conflict enters only with the user's
 confirmation (design guarantee 1), recorded as the same `H2Override` a hand-added dish gets.
+The change stays within the meal target (dish counts design, decisions 6, 10, 11 and 12): an
+added dish past the target, or a swap across a meat/vegetable split the user stated, is
+refused; a removal the user asked for counts as one dish fewer (`HandRemove`).
 A change that applies is a new model version of the plan (not `edited`), with the request the
 plan was built from, `plan_kept` (a button on it revises this plan) and its next actions."""
 
@@ -13,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import unmet_for_user
-from minemydinner.agent.change_rules import COUNT_OWED, owed_after
+from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.change_text import carried_overrides, kept_locked
 from minemydinner.agent.edits import (
     Conflict,
@@ -26,7 +29,23 @@ from minemydinner.agent.edits import (
 )
 from minemydinner.agent.graph import _reply_card
 from minemydinner.agent.main.conditions import button_actions
+from minemydinner.agent.main.counts import (
+    CountProblem,
+    HandRemove,
+    MealTarget,
+    apply_count_change,
+    count_view,
+    current_target,
+    planned_request,
+    spec_with_target,
+    target_ranges,
+)
 from minemydinner.models import Recipe
+from minemydinner.planning.composition import (
+    CATEGORY_OF_DISH_TYPE,
+    SPLIT_CATEGORIES,
+    count_categories,
+)
 from minemydinner.planning.context import PlanningContext
 from minemydinner.planning.validate import PlanSpec, validate_plan
 
@@ -46,6 +65,9 @@ class AgentChange(BaseModel):
     replace: list[ReplacePair] = Field(default_factory=list)
     # The user's own words from this turn that ask to remove a locked dish.
     quote: str = ""
+    # Ids the user asked to drop ("去掉 X"): each counts as one dish fewer (decision 10). An id
+    # here is removed even when `remove` leaves it out.
+    user_removes: list[int] = Field(default_factory=list)
 
 
 @dataclass
@@ -57,6 +79,47 @@ class ChangeOutcome:
     refused: list[dict] = field(default_factory=list)
     # The validation findings the card shows (H2 and H5 aside).
     problems: list[str] = field(default_factory=list)
+    # The counts the result shows (`count_view`): of the new card, or of the plan as it is.
+    view: dict = field(default_factory=dict)
+    # A removal the user asked for changed the target: the card's spec and request follow it.
+    target_changed: bool = False
+
+
+def _limit(target: MealTarget, category: str) -> int:
+    """The most dishes of a counted category the target allows."""
+    if category == "dishes":
+        return target.dishes
+    if category in SPLIT_CATEGORIES:
+        return target_ranges(target)[category][1]
+    return getattr(target, category)
+
+
+def _raised(category: str | None) -> set[str]:
+    """The counted categories one dish of `category` adds to (a side also adds to `dishes`)."""
+    if category is None:
+        return set()
+    return {category, "dishes"} if category in SPLIT_CATEGORIES else {category}
+
+
+def _past_target(
+    old: MealTarget, new: MealTarget, before: dict, after: dict, raised: set[str]
+) -> bool:
+    """A category the dish raises ends above what the target allows, by more than the plan
+    was above the target before the change (an existing surplus may stay)."""
+    return any(
+        after[c] - _limit(new, c) > max(0, before[c] - _limit(old, c)) for c in raised
+    )
+
+
+def _breaks_split(
+    target: MealTarget, out_cat: str | None, in_cat: str | None, after: dict
+) -> bool:
+    """With a stated split, a dish moved from one side to the other leaves the side it left
+    below its range or the side it joined above it (decision 12). A free split mixes freely."""
+    if not target.split_stated or {out_cat, in_cat} != set(SPLIT_CATEGORIES):
+        return False
+    ranges = target_ranges(target)
+    return after[out_cat] < ranges[out_cat][0] or after[in_cat] > ranges[in_cat][1]
 
 
 def _quote_ok(quote: str, words: str) -> bool:
@@ -75,20 +138,34 @@ def apply_agent_change(
     """Apply `change` to `values["current_plan"]`. Refused dishes are left as they are; a
     conflict of an added dish not in `confirmed` stops the whole change (nothing applies).
     Otherwise the card is a new model version, indexed as the next entry of `plan_versions`;
-    the caller appends it and writes the state."""
+    the caller appends it and writes the state.
+
+    The meal target: each removal in `user_removes` runs `HandRemove` in order, against the
+    plan's counts just before it (a `CountProblem` keeps the target for that removal: the dish
+    still goes and the card shows a gap); the agent's own removals leave it. Then, on the plan
+    after the removals, each replacement and add in order is refused `breaks_split` or
+    `past_target` when it leaves the (new) target. The card carries the target."""
     plan = values["current_plan"]
     ids = [r["id"] for r in plan["recipes"]]
     locked = locked_ids(plan)
-    known = set(
-        session.scalars(
-            select(Recipe.id).where(Recipe.id.in_([*change.add, *(p.in_ for p in change.replace)]))
-        )
+    old_target = current_target(values)
+    types = {r["id"]: r["dish_type"] for r in plan["recipes"]}
+    new_ids = [*change.add, *(p.in_ for p in change.replace)]
+    found = dict(
+        session.execute(select(Recipe.id, Recipe.dish_type).where(Recipe.id.in_(new_ids))).all()
     )
+    known = set(found)
+    types = {**found, **types}
+    removals = [*change.remove, *(i for i in change.user_removes if i not in change.remove)]
     refused: list[dict] = []
     log: list[dict] = []
 
+    # The plan the user saw before this change: only its dishes can leave (never a dish a
+    # replacement of this change brings in).
+    on_plan = set(ids)
+
     def removable(recipe_id: int) -> bool:
-        if recipe_id not in ids:
+        if recipe_id not in ids or recipe_id not in on_plan:
             refused.append({"id": recipe_id, "reason": "not_in_plan"})
             return False
         if recipe_id in locked and not _quote_ok(change.quote, words):
@@ -105,30 +182,84 @@ def apply_agent_change(
             return False
         return True
 
+    def category(recipe_id: int) -> str | None:
+        return CATEGORY_OF_DISH_TYPE.get(types[recipe_id])
+
+    def counted(recipe_ids: list[int]) -> dict[str, int]:
+        return count_categories(types[i] for i in recipe_ids)
+
     added: list[int] = []
+    pairs: list[ReplacePair] = []
     for pair in change.replace:
         # A pair applies whole or not at all.
         if removable(pair.out) and addable(pair.in_):
             ids[ids.index(pair.out)] = pair.in_
-            added.append(pair.in_)
-            log += [
-                {"action": "remove", "recipe_id": pair.out, "at": _now()},
-                {"action": "add", "recipe_id": pair.in_, "at": _now()},
-            ]
-    for recipe_id in change.remove:
+            pairs.append(pair)
+    target = old_target
+    table = None
+    # The plan as the user saw it, less each removal in turn.
+    shown = [r["id"] for r in plan["recipes"]]
+    for recipe_id in removals:
         if removable(recipe_id):
             ids.remove(recipe_id)
             log.append({"action": "remove", "recipe_id": recipe_id, "at": _now()})
+            if recipe_id in change.user_removes:
+                table = table or load_default_table(session)
+                hand = HandRemove(dish_type=types[recipe_id])
+                try:
+                    target = apply_count_change(target, hand, counted(shown), table)
+                except CountProblem:
+                    # The dish still goes; the target stays and the card shows a gap.
+                    pass
+            shown.remove(recipe_id)
+
+    before = counted([r["id"] for r in plan["recipes"]])
+    # The plan after the removals, each replacement still on its old dish.
+    outs = {pair.in_: pair.out for pair in pairs}
+    running = counted([outs.get(i, i) for i in ids])
+    for pair in pairs:
+        after = dict(running)
+        out_cat, in_cat = category(pair.out), category(pair.in_)
+        for name in _raised(out_cat):
+            after[name] -= 1
+        for name in _raised(in_cat):
+            after[name] += 1
+        reason = None
+        if _breaks_split(target, out_cat, in_cat, after):
+            reason = "breaks_split"
+        elif _past_target(old_target, target, before, after, _raised(in_cat) - _raised(out_cat)):
+            reason = "past_target"
+        if reason is not None:
+            refused.append({"id": pair.in_, "reason": reason})
+            ids[ids.index(pair.in_)] = pair.out
+            continue
+        running = after
+        added.append(pair.in_)
+        log += [
+            {"action": "remove", "recipe_id": pair.out, "at": _now()},
+            {"action": "add", "recipe_id": pair.in_, "at": _now()},
+        ]
     for recipe_id in change.add:
-        if addable(recipe_id):
-            ids.append(recipe_id)
-            added.append(recipe_id)
-            log.append({"action": "add", "recipe_id": recipe_id, "at": _now()})
+        if not addable(recipe_id):
+            continue
+        after = dict(running)
+        for name in _raised(category(recipe_id)):
+            after[name] += 1
+        if _past_target(old_target, target, before, after, _raised(category(recipe_id))):
+            refused.append({"id": recipe_id, "reason": "past_target"})
+            continue
+        running = after
+        ids.append(recipe_id)
+        added.append(recipe_id)
+        log.append({"action": "add", "recipe_id": recipe_id, "at": _now()})
 
+    plan_view = count_view(old_target, plan["spec"], [r["dish_type"] for r in plan["recipes"]])
     if ids == [r["id"] for r in plan["recipes"]]:
-        return ChangeOutcome(plan=None, refused=refused)
+        return ChangeOutcome(plan=None, refused=refused, view=plan_view)
 
-    checked = {**values, "spec": plan["spec"]}
+    target_changed = target != old_target
+    spec_dump = spec_with_target(plan["spec"], target) if target_changed else plan["spec"]
+    checked = {**values, "spec": spec_dump}
     titles = {r["id"]: r["title"] for r in plan["recipes"]}
     overrides = carried_overrides(plan, ids)
     live, overrides, _, result = _check(session, ctx, checked, ids, overrides, titles)
@@ -140,12 +271,14 @@ def apply_agent_change(
     confirmed_keys = {c.key() for c in confirmed}
     if any(c.key() not in confirmed_keys for c in asked):
         # Every conflict of the added dishes is listed, so one confirmation covers them all.
-        return ChangeOutcome(plan=None, needs_confirmation=asked, refused=refused)
+        return ChangeOutcome(
+            plan=None, needs_confirmation=asked, refused=refused, view=plan_view
+        )
 
     granted = [c.override() for c in asked]
     if granted:
         overrides = [*overrides, *granted]
-        spec = PlanSpec.model_validate(plan["spec"])
+        spec = PlanSpec.model_validate(spec_dump)
         result = validate_plan(session, ctx, spec, live, overrides)
         for entry in log:
             if entry["action"] == "add":
@@ -166,19 +299,25 @@ def apply_agent_change(
     )
     # The edit log keeps what the change did and the overrides the user granted.
     card["edit"]["log"] = log
-    card = _reply_card(card, values.get("plan_request"), plan_kept=True)
+    request = values.get("plan_request")
+    if target_changed:
+        # The card's request plans the new target, as a count change's card does.
+        request = planned_request(dict(request or {}), target)
+    card = _reply_card(card, request, plan_kept=True)
     card["next_actions"] = button_actions(card["spec"], result.violations)
-    # What the plan still owes from an earlier change of conditions: an added dish fills it, a
-    # dish removed here (by the user's wish) never adds to it.
-    owed = owed_after(
-        plan.get(COUNT_OWED), card["spec"], [r["dish_type"] for r in card["recipes"]]
-    )
-    if owed:
-        card[COUNT_OWED] = owed
+    # The agent's own change never changes the target; a removal the user asked for may.
+    card["meal_target"] = target.model_dump(mode="json")
     dish_titles = {r["id"]: r["title"] for r in card["recipes"]}
     problems = [
         unmet_for_user(v.model_dump(), dish_titles, locale)
         for v in result.violations
         if v.code not in ("H2", "H5")
     ]
-    return ChangeOutcome(plan=card, refused=refused, problems=problems)
+    view = count_view(target, card["spec"], [r["dish_type"] for r in card["recipes"]])
+    return ChangeOutcome(
+        plan=card,
+        refused=refused,
+        problems=problems,
+        view=view,
+        target_changed=target_changed,
+    )

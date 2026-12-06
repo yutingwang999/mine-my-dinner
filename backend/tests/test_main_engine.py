@@ -92,7 +92,12 @@ def env(tmp_path, session, seeded):  # noqa: F811
     )
     deps = GraphDeps(factory, client, PlanningRecorder(factory))
     graph = build_main_graph(deps, InMemorySaver())
-    return MainEnv(graph, model, session, deps, {"configurable": {"thread_id": "main-1"}})
+    config = {"configurable": {"thread_id": "main-1"}}
+    # As `create_thread` seeds an agent thread: its checkpoint names its engine.
+    graph.update_state(
+        config, {"messages": [], "locale": "en", "engine": "agent"}, as_node="__start__"
+    )
+    return MainEnv(graph, model, session, deps, config)
 
 
 @pytest.fixture
@@ -379,6 +384,73 @@ def test_make_plan_passes_the_stated_headcount(env, veg):
     ]
 
 
+class StaleVersionFlow:
+    """The real plan flow, with the version `present_plan` appended changed after the run, so
+    the card it returns is no longer the newest version."""
+
+    def __init__(self, flow) -> None:
+        self.flow = flow
+
+    def invoke(self, value: dict) -> dict:
+        output = self.flow.invoke(value)
+        versions = list(output["plan_versions"])
+        versions[-1] = {**versions[-1], "passed": not versions[-1]["passed"]}
+        return {**output, "plan_versions": versions}
+
+
+def test_make_plan_puts_the_target_on_the_presented_version(env, veg):
+    out = say(env, "dinner", [make_plan_call(), final_proposal([veg.id]), AIMessage("Here.")])
+    target = out["meal_target"]
+    assert out["current_plan"]["meal_target"] == target
+    assert out["plan_versions"][-1] == out["current_plan"]
+
+
+def test_make_plan_refuses_a_card_that_is_not_the_newest_version(env, veg):
+    # The flow's card is always the version present_plan appended; a mismatch is a bug and
+    # stops the turn, instead of a version left without the target.
+    context = main_context(env.deps)
+    context.plan_flow = StaleVersionFlow(context.plan_flow)
+    env.model.replies = [make_plan_call(), final_proposal([veg.id]), AIMessage("Here.")]
+    with pytest.raises(RuntimeError, match="newest version"):
+        env.graph.invoke(
+            {"messages": [HumanMessage("dinner")], "locale": "en"}, env.config, context=context
+        )
+
+
+def test_typed_replan_keeps_a_stated_target(env, veg):
+    flow = RecordingFlow()
+    context = main_context(env.deps)
+    context.plan_flow = flow
+    stated = {
+        "dishes": 4, "meat_dishes": 1, "vegetable_dishes": 1,
+        "meat_bound": "exact", "vegetable_bound": "exact",
+        "soups": 0, "staples": 0, "desserts": 0, "snacks": 0, "from_defaults": False,
+    }
+    say(env, "earlier", [AIMessage("Earlier reply.")])
+    env.graph.update_state(env.config, {"meal_target": stated})
+
+    def replan(text: str) -> dict:
+        env.model.replies = [
+            make_plan_call({"brief": "Plan again.", "request": {}}),
+            AIMessage("Shop or not?"),
+        ]
+        env.graph.invoke(
+            {"messages": [HumanMessage(text)], "locale": "en"}, env.config, context=context
+        )
+        return flow.inputs[-1]["request"]
+
+    # "重新规划一下" with no count plans the stated target again, not the defaults. Exact
+    # sides below the total are minimums (`ranges_for`), so the request says so.
+    request = replan("重新规划一下")
+    assert request["dishes"] == 4
+    assert (request["meat_dishes"], request["vegetable_dishes"]) == (1, 1)
+    assert request["meat_bound"] == request["vegetable_bound"] == "at_least"
+    # A target from the defaults is derived from the defaults again.
+    env.graph.update_state(env.config, {"meal_target": {**stated, "from_defaults": True}})
+    request = replan("换一桌")
+    assert all(request.get(name) is None for name in ("dishes", "meat_dishes", "soups"))
+
+
 def test_make_plan_result_names_a_shortfall(env, veg):
     # The library has no soup, so feasibility stops the plan before the planner runs.
     args = {"brief": "One dish and a soup.", "request": {"dishes": 1, "soups": 1}}
@@ -427,10 +499,12 @@ def test_used_main_prompts_are_frozen():
 
     # Each was used by records, so a change is a new version, never an edit: main_v1 by
     # chat agent evaluation round 0 (the runs/20261205T14*-both and 20261205T15*-both folders);
-    # main_v2 by round 1 (the runs/20261205T19*-both folders).
+    # main_v2 by round 1 (the runs/20261205T19*-both folders); main_v3 by round 2 (the
+    # runs/20261206T111*-both folders).
     frozen = {
         "main_v1": "e44580cb90adb1bed6ca33742369e898867508de6154803fc2bfe7df158fa312",
         "main_v2": "d72cf9751e8b7f8a0f7d403e30a7757c917810b5ecdd0c8e8bbb4bd03033dd7c",
+        "main_v3": "983c672f678fe43bbefee844b6d53fad3645d547f6b1a2785e0f504f195d94c3",
     }
     for version, digest in frozen.items():
         text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
@@ -443,10 +517,22 @@ def test_main_prompt_names_every_tool():
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    assert MAIN_PROMPT_VERSION == "main_v2"
+    assert MAIN_PROMPT_VERSION == "main_v3"
     prompt = load_prompt("main")
     missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and t.name not in prompt]
     assert missing == []
+
+
+def test_main_v3_names_the_count_fields():
+    from minemydinner.agent.request import load_prompt
+
+    # The count fields the tools return and take (dish counts plan) are named as they are.
+    prompt = load_prompt("main")
+    fields = [
+        "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",
+        "`past_target`", "`breaks_split`", "`defaults_moved`", "`unchanged`", "Counts:",
+    ]
+    assert [field for field in fields if field not in prompt] == []
 
 
 def test_open_tool_calls_get_an_answer_in_the_request():

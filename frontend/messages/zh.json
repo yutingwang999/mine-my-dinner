@@ -437,7 +437,18 @@
     "allergen": "过敏原",
     "text": "描述",
     "deleteFriendNotice": "朋友的饮食规则会一起删除，已保存的方案不受影响；提到这位朋友的对话要在<link>对话列表</link>里另外删除。",
-    "noRules": "没有规则。"
+    "noRules": "没有规则。",
+    "defaultCounts": {
+      "title": "默认菜数",
+      "hint": "没说数量时使用",
+      "row": "{count} 人",
+      "rowOrMore": "{count} 人及以上",
+      "dishes": "菜",
+      "soups": "汤",
+      "save": "保存",
+      "restore": "恢复默认",
+      "invalid": "菜 1 到 12，汤 0 到 11，合计不超过 12。"
+    }
   },
   "ruleType": {
     "allergy": "过敏",
@@ -707,7 +718,7 @@
     },
     "action": {
       "switch_to_shopping": "允许购物",
-      "fewer_dishes": "少做几道菜",
+      "fewer_dishes": "少做一道菜",
       "drop_time_limit": "不限时间",
       "relax_split": "荤素都行",
       "relax_named": "指定食材可不用",
@@ -794,7 +805,7 @@
     "replanMessage": "按同样的要求重新规划",
     "actionMessage": {
       "switch_to_shopping": "允许购物",
-      "fewer_dishes": "少做几道菜",
+      "fewer_dishes": "少做一道菜",
       "drop_time_limit": "不限时间",
       "relax_split": "荤素都行",
       "relax_named": "不一定要用指定的食材"

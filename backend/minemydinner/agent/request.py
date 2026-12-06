@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.default_table import BUILTIN_TABLE, DefaultTable
 from minemydinner.constants import ALLERGENS, CATEGORIES
 from minemydinner.models import AppPreference
 from minemydinner.planning.composition import Bound, ranges_for
@@ -29,7 +30,7 @@ PROMPT_VERSIONS = {
 PROMPT_VERSION = "+".join(PROMPT_VERSIONS.values())
 # The main agent's prompt (the second chat engine). It is not part of the workflow's
 # PROMPT_VERSIONS, so the workflow's records keep their version string.
-MAIN_PROMPT_VERSION = "main_v2"
+MAIN_PROMPT_VERSION = "main_v3"
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 
 # The fixed message of "plan again" (spec 5.7); code reuses the previous parsed request for it.
@@ -42,14 +43,14 @@ REPLAN_MESSAGE = {"zh": "按同样的要求重新规划", "en": "Plan again with
 ACTION_MESSAGES = {
     "zh": {
         "switch_to_shopping": "允许购物",
-        "fewer_dishes": "少做几道菜",
+        "fewer_dishes": "少做一道菜",
         "drop_time_limit": "不限时间",
         "relax_split": "荤素都行",
         "relax_named": "不一定要用指定的食材",
     },
     "en": {
         "switch_to_shopping": "Allow shopping",
-        "fewer_dishes": "Fewer dishes",
+        "fewer_dishes": "One dish fewer",
         "drop_time_limit": "No time limit",
         "relax_split": "Any mix of meat and vegetable dishes is fine",
         "relax_named": "The named ingredients are optional",
@@ -317,15 +318,12 @@ class ParsedRequest(BaseModel):
 PARSE_SCHEMA_VERSION = schema_version(ParsedRequest)
 
 
-def default_composition(headcount: int) -> tuple[int, int]:
-    """(dishes, soups) by headcount: 1 -> 1+0, 2 -> 2+0, 3-4 -> 2+1, 5 or more -> 3+1."""
-    if headcount <= 1:
-        return 1, 0
-    if headcount == 2:
-        return 2, 0
-    if headcount <= 4:
-        return 2, 1
-    return 3, 1
+def default_composition(
+    headcount: int, table: DefaultTable = BUILTIN_TABLE
+) -> tuple[int, int]:
+    """(dishes, soups) by headcount from the default table: one person or fewer is the first
+    row, six or more the last."""
+    return table[min(max(headcount, 1), len(table)) - 1]
 
 
 def _bound(count: int | None, bound: Bound | None) -> Bound | None:
@@ -345,7 +343,9 @@ def _has_bound_side(parsed: ParsedRequest) -> bool:
     )
 
 
-def dish_total(parsed: ParsedRequest, headcount: int) -> int:
+def dish_total(
+    parsed: ParsedRequest, headcount: int, table: DefaultTable = BUILTIN_TABLE
+) -> int:
     """The dish total (design 5.11): the stated one; with no total and a side named "at
     least" or "at most", the headcount default, raised to the sum of the lower bounds and,
     when both sides have an upper bound (exact or at most), lowered to the sum of the upper
@@ -364,7 +364,7 @@ def dish_total(parsed: ParsedRequest, headcount: int) -> int:
             )
         ]
         lower = sum(count for count, bound in sides if count is not None and bound != "at_most")
-        total = max(default_composition(headcount)[0], lower)
+        total = max(default_composition(headcount, table)[0], lower)
         if all(count is not None and bound != "at_least" for count, bound in sides):
             upper = sum(count for count, _ in sides)
             if upper >= 1:
@@ -384,7 +384,9 @@ def _parsed_ranges(parsed: ParsedRequest, total: int) -> dict[str, tuple[int, in
 
 
 def request_problem(
-    parsed: ParsedRequest, exact_sides_below_total: bool = True
+    parsed: ParsedRequest,
+    exact_sides_below_total: bool = True,
+    table: DefaultTable = BUILTIN_TABLE,
 ) -> Literal["split_conflicts_total", "too_many"] | None:
     """A contradiction in the stated counts, which is always asked about (design 5.1, 5.11):
     a meat or vegetable range that comes out empty against the dish total, two exact sides that
@@ -394,7 +396,7 @@ def request_problem(
     such a request, so code no longer reads them as minimums on a new plan. A request built by
     the change path or carried from a plan passes `exact_sides_below_total=False`: there
     `ranges_for` still reads them as minimums and no count question exists."""
-    total = dish_total(parsed, parsed.headcount or 1)
+    total = dish_total(parsed, parsed.headcount or 1, table)
     if any(low > high for low, high in _parsed_ranges(parsed, total).values()):
         return "split_conflicts_total"
     if exact_sides_below_total and _exact_sides_below_total(parsed):
@@ -425,7 +427,10 @@ def _stated_counts(parsed: ParsedRequest) -> bool:
 
 
 def apply_defaults(
-    parsed: ParsedRequest, self_diner_id: int | None = None, headcount: int | None = None
+    parsed: ParsedRequest,
+    self_diner_id: int | None = None,
+    headcount: int | None = None,
+    table: DefaultTable = BUILTIN_TABLE,
 ) -> tuple[PlanSpec, MealConstraints, list[str], int]:
     """Fill unstated details (design 5.1). Returns the spec, the meal constraints, the
     assumed fields ("headcount", the count fields in COUNT_FIELDS order, and "mode"), and the
@@ -449,7 +454,7 @@ def apply_defaults(
     if headcount is None:
         headcount = 1
         assumed.add("headcount")
-    dishes = dish_total(parsed, headcount)
+    dishes = dish_total(parsed, headcount, table)
     if parsed.dishes is None and _has_bound_side(parsed):
         # The total came from the headcount (design 5.11): it is assumed, soups are not added.
         assumed.add("dishes")
@@ -460,7 +465,7 @@ def apply_defaults(
     vegetable_bound = _bound(vegetable_dishes, parsed.vegetable_bound)
     if not _stated_counts(parsed) or dishes + soups + staples + desserts + snacks == 0:
         # Nothing was stated, or the user stated only zeros: a meal needs at least one dish.
-        dishes, soups = default_composition(headcount)
+        dishes, soups = default_composition(headcount, table)
         staples = desserts = snacks = 0
         # The stated zeros are dropped with the rest, so no split rides on the default total.
         meat_dishes = vegetable_dishes = meat_bound = vegetable_bound = None

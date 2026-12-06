@@ -117,6 +117,7 @@ from minemydinner.agent.labels import (
     labels_scope,
     load_label_context,
 )
+from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.edits import locked_ids, revised_card
 from minemydinner.agent.saving_flow import save_newest
 from minemydinner.agent.diner_change import (
@@ -864,6 +865,7 @@ PERSISTENT_KEYS: tuple[str, ...] = (
     "request",
     "defaults_used",
     "asked_question",
+    "meal_target",
 )
 
 
@@ -1306,8 +1308,12 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         request's, carried by `carry_unstated`: two exact sides below the total are not a new
         statement there (nor on "plan again", which reuses the stored request), and `ranges_for`
         still reads them as minimums (plan 3b-3b spec 5.1)."""
+        with deps.session_factory() as session:
+            table = load_default_table(session)
         return request_problem(
-            parsed, exact_sides_below_total=not (_revises(state) or _reuses_parse(state))
+            parsed,
+            exact_sides_below_total=not (_revises(state) or _reuses_parse(state)),
+            table=table,
         )
 
     def friend_deleted_since(state: ChatState) -> bool:
@@ -1481,12 +1487,13 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         parsed = ParsedRequest.model_validate(state["request"])
         with deps.session_factory() as session:
             self_id = session.scalar(select(Diner.id).where(Diner.is_self))
+            table = load_default_table(session)
         # The settled set stands until a confirmed card replaces it or a skipped card clears
         # it; a change in who eats always shows the card (spec 5.1).
         data = state.get("settled_diners")
         settled = SettledDiners.from_state(data) if data else None
         spec, constraints, defaults_used, headcount = apply_defaults(
-            parsed, self_id, settled.headcount if settled else None
+            parsed, self_id, settled.headcount if settled else None, table
         )
         if settled is not None:
             constraints = constraints_from(settled)
@@ -1960,6 +1967,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         index = from_version(state["current_plan"], state.get("plan_versions") or [])
         with deps.session_factory() as session:
             plan, deleted = live_plan(session, state["current_plan"])
+            table = load_default_table(session)
         people: dict | None = None
         people_set = state["constraints"]
         if button is None:
@@ -1972,7 +1980,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
                 )
                 new = int(people_set["headcount"])
                 present = count_categories(r["dish_type"] for r in plan["recipes"])
-                moved = {} if message_sets_counts(reading) else moved_counts(old, new, present)
+                moved = {} if message_sets_counts(reading) else moved_counts(old, new, present, table)
                 if moved:
                     # The moved counts bind like counts the message states (spec 5.3).
                     changes: dict[str, Any] = {"counts": ReadCounts(**moved)}
@@ -2028,7 +2036,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
                 stop["plan_request"] = {**base, "headcount": people["new_headcount"]}
             return Command(update=stop, goto="unclear")
 
-        if request_problem(parsed, exact_sides_below_total=False):
+        if request_problem(parsed, exact_sides_below_total=False, table=table):
             # Stated counts that contradict each other: nothing changes (no question, spec
             # 5.6); the reply asks for the counts again.
             return unclear_exit()
@@ -3179,8 +3187,10 @@ def build_plan_flow(deps: GraphDeps) -> CompiledStateGraph:
         parsed = ParsedRequest.model_validate(state["request"])
         button = _button_turn(state)
         replan = state.get("button") == REPLAN_BUTTON and _reuses_parse(state)
+        with deps.session_factory() as session:
+            table = load_default_table(session)
         problem = None if button else request_problem(
-            parsed, exact_sides_below_total=not replan
+            parsed, exact_sides_below_total=not replan, table=table
         )
         if problem:
             gate = {"kind": "needs_answers", "fields": ["composition"], "problem": problem}

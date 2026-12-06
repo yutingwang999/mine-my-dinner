@@ -1,0 +1,152 @@
+"""The main agent's count tool: `change_counts` is the only way the agent changes the meal's
+target counts, when the user says so (dish counts design, decisions 2 and 3). The changes apply
+in order to the current target through `apply_count_change`, all or nothing; then the same
+rule check and card build as a change of conditions run with the new target
+(`condition_change`, with the plan's request and no reading). The agent fills gaps and removes
+surplus with `change_plan`."""
+
+from typing import Annotated, Any, Literal, Union
+
+from langchain.tools import ToolRuntime
+from langchain_core.tools import BaseTool, tool
+from langgraph.types import Command
+from pydantic import BaseModel, Field
+
+from minemydinner.agent.default_table import load_default_table
+from minemydinner.agent.graph import live_plan
+from minemydinner.agent.main.conditions import condition_change
+from minemydinner.agent.main.counts import (
+    AddCounts,
+    Category,
+    CountOp,
+    CountProblem,
+    RelaxSplit,
+    RemoveCounts,
+    SetCounts,
+    Side,
+    SwapSide,
+    apply_count_change,
+    current_target,
+)
+from minemydinner.agent.main.state import MainDeps
+from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
+from minemydinner.planning.composition import count_categories
+
+_COUNT = "Exact number of {}; leave out to keep it."
+
+
+class SetArg(BaseModel):
+    """Exact counts the user states. A total frees the meat/vegetable split unless sides are
+    given with it."""
+
+    op: Literal["set"]
+    dishes: int | None = Field(default=None, ge=0, description=_COUNT.format("main dishes"))
+    meat_dishes: int | None = Field(default=None, ge=0, description=_COUNT.format("meat dishes"))
+    vegetable_dishes: int | None = Field(
+        default=None, ge=0, description=_COUNT.format("vegetable dishes")
+    )
+    soups: int | None = Field(default=None, ge=0, description=_COUNT.format("soups"))
+    staples: int | None = Field(default=None, ge=0, description=_COUNT.format("staples"))
+    desserts: int | None = Field(default=None, ge=0, description=_COUNT.format("desserts"))
+    snacks: int | None = Field(default=None, ge=0, description=_COUNT.format("snacks"))
+
+
+class AddArg(BaseModel):
+    """More dishes of a category; a meat or vegetable dish raises the total with it."""
+
+    op: Literal["add"]
+    category: Category
+    n: int = Field(default=1, ge=1)
+
+
+class RemoveArg(BaseModel):
+    """Fewer dishes of a category; a meat or vegetable dish lowers the total with it."""
+
+    op: Literal["remove"]
+    category: Category
+    n: int = Field(default=1, ge=1)
+
+
+class SwapArg(BaseModel):
+    """One dish moves to side `to` from the other side; the total stays."""
+
+    op: Literal["swap"]
+    to: Side
+
+
+class RelaxSplitArg(BaseModel):
+    """Meat and vegetable dishes mix freely within the total."""
+
+    op: Literal["relax_split"]
+
+
+CountChangeArg = Annotated[
+    Union[SetArg, AddArg, RemoveArg, SwapArg, RelaxSplitArg], Field(discriminator="op")
+]
+
+
+class CountChangeArgs(BaseModel):
+    """The count changes the user asks for, in the order they are applied."""
+
+    changes: list[CountChangeArg] = Field(
+        description="The changes in the order the user asked for them."
+    )
+
+
+def count_op(arg: SetArg | AddArg | RemoveArg | SwapArg | RelaxSplitArg) -> CountOp:
+    """The `apply_count_change` operation of a model-facing change."""
+    fields = arg.model_dump(exclude={"op"})
+    if isinstance(arg, SetArg):
+        return SetCounts(**fields)
+    if isinstance(arg, AddArg):
+        return AddCounts(**fields)
+    if isinstance(arg, RemoveArg):
+        return RemoveCounts(**fields)
+    if isinstance(arg, SwapArg):
+        return SwapSide(**fields)
+    return RelaxSplit()
+
+
+@tool(
+    "change_counts",
+    args_schema=CountChangeArgs,
+    description=(
+        "Change how many dishes the meal asks for, only when the user says so. add/remove move "
+        'the total with the side ("再加一道荤菜" = add meat_dishes 1); swap keeps the total '
+        '("把一道素菜换成荤菜"); set gives exact numbers ("一共做 4 道"); relax_split frees '
+        "meat/vegetable. Ask the user instead of calling this for a vague wish."
+    ),
+)
+def change_counts_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:
+    state = runtime.state
+    plan = state.get("current_plan")
+    if not plan or not plan.get("recipes"):
+        return Command(update={"messages": [tool_message(runtime, {"status": "no_plan"})]})
+    args = CountChangeArgs.model_validate(fields)
+    with runtime.context.session_factory() as session:
+        live, _ = live_plan(session, plan)
+        # No dish changes between the ops: each reads the same present counts.
+        present = count_categories(r["dish_type"] for r in live["recipes"])
+        table = load_default_table(session)
+        target = current_target(state)
+        try:
+            for arg in args.changes:
+                target = apply_count_change(target, count_op(arg), present, table)
+        except CountProblem as problem:
+            payload = {"status": "problem", "problem": problem.code}
+            return Command(update={"messages": [tool_message(runtime, payload)]})
+        change = condition_change(
+            session,
+            dict(state),
+            request=dict(state.get("plan_request") or {}),
+            target=target,
+            locale=state.get("locale") or "en",
+        )
+    message = tool_message(runtime, condition_payload(change))
+    if change.card is None:
+        return Command(update={"messages": [message]})
+    return Command(update={**condition_update(state, change), "messages": [message]})
+
+
+COUNT_TOOLS: list[BaseTool] = [change_counts_tool]

@@ -81,81 +81,27 @@ def count_gaps(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:
     return gaps
 
 
-# The card field (agent engine only, server-only) with the counts a change of conditions left
-# the plan short of: category -> how many dishes the plan still owes its own spec. A later
-# change that states no count keeps them (`revision_spec`'s `owed`). A dish removed by hand
-# never adds to it, so a hand removal is never asked for again; see `owed_after`.
-COUNT_OWED = "count_owed"
+def stated_conditions(previous_request: dict | None, request: dict) -> dict:
+    """The conditions (mode, time limit, named ingredients) the request states anew against
+    the previous request (`_stated`): the non-count part of a revision."""
+    return {
+        name: request[name]
+        for name in _REPLACED_FIELDS
+        if _stated(request, previous_request, name)
+    }
 
 
-def owed_after(owed: dict | None, spec: dict, dish_types: list[str]) -> dict[str, int]:
-    """The owed counts that still stand on a plan of `dish_types` with `spec`: each at most
-    the plan's present gap in its category (`count_gaps`). A dish added fills an owed count;
-    a dish removed by hand widens the gap but never the owed count."""
-    if not owed:
-        return {}
-    gaps = count_gaps(PlanSpec.model_validate(spec), dish_types)
-    return {name: min(n, gaps[name]) for name, n in owed.items() if n > 0 and gaps.get(name)}
-
-
-def owed_counts(plan: dict) -> dict[str, int]:
-    """The owed counts of a plan card (`COUNT_OWED`) that still stand (`owed_after`)."""
-    return owed_after(
-        plan.get(COUNT_OWED), plan["spec"], [r["dish_type"] for r in plan["recipes"]]
-    )
-
-
-def _with_owed(present: dict[str, int], owed: dict[str, int]) -> dict:
-    """The plan's counts with the owed dishes added, the sides exact. An owed side is raised
-    by its owed dishes even when the total owes fewer (a side the user stated with the total
-    met, or an owed meat dish after a vegetable dish filled the total): then the side that
-    owes nothing is left free (None, no bound), so the sides never sum above the total and
-    the other side shows as a surplus for the agent to swap. Two owed sides above the owed
-    total (not reached from `owed_after`'s caps) take it in order, meat first."""
-    counts: dict = dict(present)
-    for name in ("soups", "staples", "desserts", "snacks"):
-        counts[name] += owed.get(name, 0)
-    counts["dishes"] += owed.get("dishes", 0)
-    side_owed = {side: owed.get(side, 0) for side in SPLIT_CATEGORIES}
-    for side in SPLIT_CATEGORIES:
-        counts[side] += side_owed[side]
-    counts["meat_bound"] = counts["vegetable_bound"] = "exact"
-    if counts["meat_dishes"] + counts["vegetable_dishes"] <= counts["dishes"]:
-        return counts
-    free = [side for side in SPLIT_CATEGORIES if not side_owed[side]]
-    if free:
-        for side in free:
-            counts[side] = None
-            counts[side.split("_")[0] + "_bound"] = None
-        return counts
-    total = owed.get("dishes", 0)
-    meat = min(side_owed["meat_dishes"], total)
-    counts["meat_dishes"] = present["meat_dishes"] + meat
-    counts["vegetable_dishes"] = present["vegetable_dishes"] + min(
-        side_owed["vegetable_dishes"], total - meat
-    )
-    return counts
-
-
-def revision_spec(
-    plan: dict,
-    previous_request: dict | None,
-    request: dict,
-    owed: dict[str, int] | None = None,
-) -> PlanSpec:
+def revision_spec(plan: dict, previous_request: dict | None, request: dict) -> PlanSpec:
     """The spec of a revision (spec 5.2, 5.3). The counts are the plan's own, as exact counts,
     so a hand-grown plan keeps its size; a count the message changes replaces its field
     (`_changed_counts`). A plan with no dishes keeps the spec's counts. Other fields change only
-    when the request states them anew.
-
-    `owed` (the agent engine's `owed_counts`) adds the dishes the plan was already short of to
-    its own counts, so a change that states no count keeps them; the workflow passes none (it
-    refills after removals)."""
+    when the request states them anew. The workflow's own rule; agent threads take their
+    counts from the meal target (agent/main/counts.py)."""
     spec = PlanSpec.model_validate(plan["spec"])
     updates: dict = {}
     if plan["recipes"]:
-        present = count_categories(r["dish_type"] for r in plan["recipes"])
-        updates.update(_with_owed(present, owed or {}))
+        updates.update(count_categories(r["dish_type"] for r in plan["recipes"]))
+        updates["meat_bound"] = updates["vegetable_bound"] = "exact"
     changed = _changed_counts(request, previous_request)
     for name in ("soups", "staples", "desserts", "snacks"):
         if name in changed:
@@ -174,9 +120,7 @@ def revision_spec(
             else:
                 updates[name] = None
                 updates[bound_name] = None
-    for name in _REPLACED_FIELDS:
-        if _stated(request, previous_request, name):
-            updates[name] = request[name]
+    updates.update(stated_conditions(previous_request, request))
     return PlanSpec.model_validate({**spec.model_dump(), **updates})
 
 

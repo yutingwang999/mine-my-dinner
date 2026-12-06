@@ -12,10 +12,21 @@ vi.mock("@/i18n/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
+const BUILTIN = [
+  { dishes: 1, soups: 0 },
+  { dishes: 2, soups: 0 },
+  { dishes: 2, soups: 1 },
+  { dishes: 2, soups: 1 },
+  { dishes: 3, soups: 1 },
+  { dishes: 3, soups: 1 },
+];
+const COUNTS = { rows: BUILTIN, builtin: BUILTIN };
+
 let calls: Call[];
 
 function setup() {
   calls = mockFetch({
+    "GET /api/preferences/default-counts": () => COUNTS,
     "GET /api/diners": () => [
       { id: 1, display_name: "Me", is_self: true },
       { id: 2, display_name: "小李", is_self: false },
@@ -95,6 +106,7 @@ describe("people", () => {
 
   it("keeps the diner list in one card and hides the pager when everyone fits on one page", async () => {
     calls = mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () =>
         [1, 2, 3, 4].map((id) => ({ id, display_name: id === 1 ? "Me" : `朋友${id}`, is_self: id === 1 })),
       "GET /api/diners/1/rules": () => [],
@@ -142,6 +154,41 @@ describe("people", () => {
   });
 });
 
+describe("default counts", () => {
+  const saved = [BUILTIN[0], BUILTIN[1], { dishes: 2, soups: 0 }, ...BUILTIN.slice(3)];
+
+  it("edits and saves the default counts", async () => {
+    const put = vi.fn((body: unknown) => ({ rows: (body as { rows: unknown[] }).rows, builtin: BUILTIN }));
+    calls = mockFetch({
+      "GET /api/diners": () => [],
+      "GET /api/preferences/default-counts": () => COUNTS,
+      "PUT /api/preferences/default-counts": put,
+    });
+    renderWithProviders(<PeopleManager />);
+    const soups = await screen.findByRole("spinbutton", { name: "3 people Soups" });
+    expect(soups).toHaveValue(1);
+    await userEvent.clear(soups);
+    await userEvent.type(soups, "0");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(callsTo(calls, "PUT", "/api/preferences/default-counts")).toHaveLength(1));
+    expect(callsTo(calls, "PUT", "/api/preferences/default-counts")[0].body).toEqual({ rows: saved });
+  });
+
+  it("restores the built-in table", async () => {
+    calls = mockFetch({
+      "GET /api/diners": () => [],
+      "GET /api/preferences/default-counts": () => ({ rows: saved, builtin: BUILTIN }),
+      "PUT /api/preferences/default-counts": () => COUNTS,
+    });
+    renderWithProviders(<PeopleManager />);
+    await screen.findByRole("spinbutton", { name: "3 people Soups" });
+    await userEvent.click(screen.getByRole("button", { name: "Restore defaults" }));
+    await waitFor(() => expect(callsTo(calls, "PUT", "/api/preferences/default-counts")).toHaveLength(1));
+    expect(callsTo(calls, "PUT", "/api/preferences/default-counts")[0].body).toEqual({ rows: BUILTIN });
+    expect(screen.getByRole("spinbutton", { name: "3 people Soups" })).toHaveValue(1);
+  });
+});
+
 describe("delete friend notice", () => {
   it("the delete notice links to the conversation list", async () => {
     setup();
@@ -170,6 +217,7 @@ describe("people paging", () => {
       text: `规则${index + 1}`,
     }));
     mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () => diners,
       "GET /api/diners/1/rules": () => rules,
     });
@@ -195,6 +243,7 @@ describe("people warnings", () => {
 
   it("shows the nickname warning next to a friend whose name looks like food", async () => {
     mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () => [me, { id: 2, display_name: "鱼", is_self: false, nickname_warning: true }],
       "GET /api/diners/1/rules": () => [],
       "GET /api/diners/2/rules": () => [],
@@ -207,6 +256,7 @@ describe("people warnings", () => {
 
   it("shows no warning for an ordinary nickname", async () => {
     mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () => [me, { id: 2, display_name: "小李", is_self: false, nickname_warning: false }],
       "GET /api/diners/1/rules": () => [],
       "GET /api/diners/2/rules": () => [],
@@ -220,6 +270,7 @@ describe("people warnings", () => {
     let name = "小李";
     let warning = false;
     const calls = mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () => [me, { id: 2, display_name: name, is_self: false, nickname_warning: warning }],
       "GET /api/diners/1/rules": () => [],
       "GET /api/diners/2/rules": () => [],
@@ -243,6 +294,7 @@ describe("people warnings", () => {
   it("shows the warning right after adding a friend with a food-like nickname", async () => {
     let added = false;
     mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () =>
         added ? [me, { id: 3, display_name: "鱼", is_self: false, nickname_warning: true }] : [me],
       "GET /api/diners/1/rules": () => [],
@@ -261,6 +313,7 @@ describe("people warnings", () => {
 
   it("shows the diet-word hint next to the person when the server refuses a text rule", async () => {
     const calls = mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () => [me, { id: 2, display_name: "小李", is_self: false, nickname_warning: false }],
       "GET /api/diners/1/rules": () => [],
       "GET /api/diners/2/rules": () => [],
@@ -293,6 +346,7 @@ describe("people warnings", () => {
 
   it("keeps a refused rule delete when the rule editor's fields change", async () => {
     mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () => [me, { id: 2, display_name: "小李", is_self: false, nickname_warning: false }],
       "GET /api/diners/1/rules": () => [],
       "GET /api/diners/2/rules": () => [
@@ -312,6 +366,7 @@ describe("people warnings", () => {
 
   it("shows a refused rule delete in the same line under the person", async () => {
     mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () => [me, { id: 2, display_name: "小李", is_self: false, nickname_warning: false }],
       "GET /api/diners/1/rules": () => [],
       "GET /api/diners/2/rules": () => [
@@ -329,6 +384,7 @@ describe("people warnings", () => {
 
   it("shows the nickname warning as an inline status line", async () => {
     mockFetch({
+      "GET /api/preferences/default-counts": () => COUNTS,
       "GET /api/diners": () => [me, { id: 2, display_name: "鱼", is_self: false, nickname_warning: true }],
       "GET /api/diners/1/rules": () => [],
       "GET /api/diners/2/rules": () => [],
@@ -343,7 +399,7 @@ describe("people warnings", () => {
 
 describe("diner labels", () => {
   function setupDiners(diners: { id: number; display_name: string; is_self: boolean }[]) {
-    mockFetch({ "GET /api/diners": () => diners, "GET /api/diners/1/rules": () => [], "GET /api/diners/2/rules": () => [] });
+    mockFetch({ "GET /api/preferences/default-counts": () => COUNTS, "GET /api/diners": () => diners, "GET /api/diners/1/rules": () => [], "GET /api/diners/2/rules": () => [] });
     renderWithProviders(<PeopleManager />);
   }
 

@@ -28,6 +28,7 @@ from minemydinner.agent.graph import (
 )
 from minemydinner.agent.actions import apply_action
 from minemydinner.agent.card_text import next_actions, reason_text
+from minemydinner.agent.default_table import save_default_table
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import (
     PROMPT_VERSION,
@@ -261,6 +262,18 @@ def test_ask_first_still_asks_the_mode_after_a_contradiction_is_fixed(graph_env,
     fixed = {"dishes": 2, "meat_dishes": 1, "vegetable_dishes": 1}
     out = resume(graph_env, "两个菜，一荤一素", parse=fixed)
     assert [i.value for i in out["__interrupt__"]] == [{"kind": "question", "fields": ["mode"]}]
+
+
+def test_saved_table_total_counts_toward_too_many(graph_env):
+    # The 3-person row (10, 2) is the default total for a side named "at least": with 2 soups
+    # and a staple the meal is 13 items, which is asked about, not planned (and not a crash).
+    rows = ((1, 0), (2, 0), (10, 2), (2, 1), (3, 1), (3, 1))
+    save_default_table(graph_env.session, rows)
+    request = {
+        "headcount": 3, "meat_dishes": 1, "meat_bound": "at_least", "soups": 2, "staples": 1,
+    }
+    out = plan(graph_env, "三个人，至少一个荤菜，两个汤，一个主食", parse=request)
+    assert out["__interrupt__"][0].value["problem"] == "too_many"
 
 
 def test_contradiction_with_an_empty_answer_does_not_loop(graph_env):
@@ -3001,7 +3014,7 @@ def test_fewer_dishes_after_a_failed_add_shows_the_button_apart(revise_env):
         "- Slot 0: one more meat or vegetable dish the user asked for, either kind" in text
         and "Slot 1" not in text
     )
-    assert latest_record(env).request["messages"] == ["少做几道菜"]
+    assert latest_record(env).request["messages"] == ["少做一道菜"]
 
 
 def test_over_time_limit_sentence_in_both_languages():
@@ -3221,6 +3234,20 @@ def test_seeded_first_plan_keeps_the_request(revise_env):
     out = say(env, "允许购物", "plan", replies=[final_proposal(dish_ids(env, *MEAL))])
     assert route_and_parse_calls(env, since) == []
     assert out["request"] == apply_action(first["request"], "switch_to_shopping")
+
+
+def test_seeded_first_plan_on_a_workflow_thread_has_no_target(revise_env):
+    # Workflow threads have no meal target: the seeded card and the state carry none.
+    from minemydinner.evaluation.revise_eval import replace_first_plan
+
+    env = revise_env
+    first_meal(env)
+    factory = rollback_session_factory(env.session)
+    replace_first_plan(env.graph, factory, env.config, ["青椒炒肉", "清炒小白菜", "紫菜蛋花汤"], "zh")
+    values = env.graph.get_state(env.config).values
+    assert "meal_target" not in values["current_plan"]
+    assert "meal_target" not in values["plan_versions"][-1]
+    assert values.get("meal_target") is None
 
 
 def test_button_on_a_new_plan_card_plans_from_scratch(revise_env):

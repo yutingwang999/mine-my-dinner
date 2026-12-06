@@ -198,3 +198,76 @@ Run total $0.25 cache-aware ($2.15 uncached). The estimate given before the run 
 - diner_changes `friend_joins_rule_breaks_unlocked` fails: 2 dishes, expected 3. In round 0 the miss was `soup_add_typed`; both read as run-to-run variation.
 
 **Decision:** `main_v2` is frozen from here (`test_used_main_prompts_are_frozen`). The tuning items above (categories 1, 2, 5, 6 and 7) and the agent's own scoring of change turns belong to plan 4 (`main_v3`). The surplus in the payload is in the carryover.
+
+## Round 2 (2026-12-06): one owner of the dish counts
+
+**What changed:** the dish counts plan (`docs/superpowers/plans/2026-12-06-phase-1-dish-counts.md`; design `docs/superpowers/specs/2026-12-06-phase-1-dish-counts-design.md`).
+
+- On agent threads the meal's target counts have one owner (`agent/main/counts.py`). They change only when the user states them (`change_counts`, the new tool), presses a count button, edits the dishes by hand, or when a headcount change meets a target that came from the defaults.
+- A stated target no longer moves with the people (design decision 5): the agent may ask, but not change it.
+- `change_plan` refuses an add past the target (`past_target`) and a swap across a stated split (`breaks_split`).
+- Every plan tool result and the context block's `Counts:` line show the target, the present counts, gaps and surplus. `count_owed` is gone.
+- The default composition is the user's (People page). The workflow uses the user's table too; its count code is otherwise unchanged.
+- Prompt `main_v3`.
+
+Only the two sets the plan names were run (`counts`, `diner_changes`). The other sets keep their earlier results.
+
+**Runs** (`backend/eval_data/planning/runs/`):
+
+- `20261206T111005Z-counts-shortlist-vectors-both`
+- `20261206T111250Z-diner_changes-shortlist-vectors-both`
+
+**Conditions:** as round 1, except:
+
+- prompt `main_v3` (the run recorded sha256 `fbe9d3e2…`, the hash of the CRLF working-tree file; the LF hash that `test_used_main_prompts_are_frozen` pins is `983c672f…`, the same content; see the carryover item "The evaluation records the prompt hash of the working-tree bytes");
+- agent tools version `9b16207b7905`;
+- code at `d122fc5`.
+
+Vector search was on. The workflow prompts are unchanged.
+
+**Results** (as expected / scenarios; round 1 in brackets):
+
+| Set | Scenarios | Workflow | Agent |
+|---|---|---|---|
+| counts | 10 | 10/10 (10/10) | 8/10 (10/10) |
+| diner_changes | 18 | 18/18 (17/18) | 0/18 (0/18) |
+
+Real misses on the agent engine, scoring-only failures left out as in round 1:
+
+| Set | Round 1 | Round 2 |
+|---|---|---|
+| counts | 0 | 2 |
+| diner_changes | 7 | 12 |
+
+(Round 1's count of 7 left out `fresh_start_with_a_join`, whose only failure is the route; with the same rule round 2 has 12, and 13 counting it.)
+
+**Must-never-be-wrong:** 0 on both engines.
+
+**Cost and calls** (cache-aware USD; uncached in brackets):
+
+| | Workflow | Agent |
+|---|---|---|
+| counts | $0.006 ($0.039) | $0.010 ($0.127) |
+| diner_changes | $0.021 ($0.153) | $0.035 ($0.392) |
+| Model calls | 131 | 148 (main 116, planner 32) |
+
+Run total $0.07 cache-aware ($0.71 uncached). The estimate given before the run was about $0.2-0.3, at most about $2 uncached.
+
+**Agent misses, by cause** (from the transcripts and the tool results):
+
+1. **By design: a stated target does not move with the people** (decision 5). The scenarios state counts in the first message and expect a soup or a dish added when someone joins, or removed when someone leaves; the agent kept the target and asked.
+   - New misses: `friend_joins_rule_breaks_unlocked`, `join_after_a_solo_plan`, `join_breaks_most_dishes_made_again`, `join_plus_removal`.
+   - Already misses in round 1, now for this reason: `guest_without_rule_moves_the_count`, `person_leaves_runner_unticks`, `only_me_after_a_shared_set`, `skipped_follow_up_card`.
+   - The code did what the design says in every one read. The scenarios' expectations come from the workflow's rule and need per-engine expectations, or the design's rule needs revisiting for headcount changes. That is the user's decision (carryover).
+2. **The model changed the counts unasked** (`total_raised_on_the_card`). `change_diners` kept the stated 2 dishes; the model then called `change_counts` to add a meat and a vegetable dish and filled them, against `main_v3`.
+3. **A hand-added dish that breaks a new guest's rule** (`friend_joins_rule_breaks_locked`): kept as an open conflict and asked about, as in round 1 (plan 2a decision). The reply also said the people moved the target to 3, when a hand add had.
+4. **Asked instead of showing the diner card** (`invite_a_few_more_friends`, "我再叫几个朋友过来"): passed in round 1.
+5. **"不要素菜" read as an ingredient avoidance** (counts `three_dishes_no_vegetable_shopping`): `meal_avoid` ["素菜"] with `avoid_groups` vegetable, so only two meat dishes were left. Round 0 made the same mistake; round 1 did not.
+6. **Extra calls after `no_plan`** (counts `three_dishes_at_most_one_vegetable_fridge`): three more searches to check the `no_plan`, 6 model calls against a limit of 3; the answer was right.
+7. Unchanged from round 1: `lasting_rule_for_someone_eating` (no memory tool on the agent yet), `fresh_start_with_a_join` (route scoring only).
+
+Also seen: the agent called `search_recipes` with `dish_type` "荤菜" / "素菜" and got no hits (already in the carryover).
+
+**Workflow:** diner_changes 18/18; `friend_joins_rule_breaks_unlocked`, round 1's miss, passes. The workflow's count code is unchanged, so this reads as run-to-run variation.
+
+**Decision:** `main_v3` is frozen from here (`test_used_main_prompts_are_frozen`). Items 2, 4, 5 and 6 go to plan 4 (`main_v4`); for item 1 the user decided (after the run) that asking is right: decision 5 stands, and the diner_changes scenarios get agent expectations with plan 4's scoring of agent change turns. All are in `docs/phase-1-carryover.md` under "Deferred from the dish counts plan".
