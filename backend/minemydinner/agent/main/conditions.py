@@ -7,7 +7,7 @@ the new request, the problem check, the spec with its fix-ups, the meal-avoid ca
 constraints, then the plan's dishes validated against them. Unlocked dishes that now break a
 diner rule, this meal's avoidance or have unknown allergens leave the plan; locked dishes (added
 by hand or kept against a rule) stay as open conflicts. Stock, cookware and time problems are
-warnings only. The agent fills any gap. Nothing here writes state."""
+warnings only. The agent fills any gap and removes any surplus. Nothing here writes state."""
 
 from typing import Literal
 
@@ -69,6 +69,9 @@ class ConditionChange(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     # Category -> how many dishes the plan lacks against the new spec.
     count_gaps: dict[str, int] = Field(default_factory=dict)
+    # Category -> how many dishes the plan has over the new spec, on the same keys. Code
+    # removes none of them: the agent does (`change_plan`) or asks which.
+    count_surplus: dict[str, int] = Field(default_factory=dict)
     must_unmet: list[str] = Field(default_factory=list)
     # The `request_problem` code of a contradictory request.
     problem: str | None = None
@@ -107,6 +110,22 @@ def _count_gaps(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:
         if low - present[side] > 0:
             gaps[side] = low - present[side]
     return gaps
+
+
+def _count_surplus(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:
+    """How many dishes of each category the plan has over the spec: each exact count, and the
+    high end of each meat or vegetable range (a meat or vegetable dish over its side is also
+    one over `dishes` when the total is met). A gap is no surplus."""
+    present = count_categories(dish_types)
+    surplus = {}
+    for name in ("dishes", "soups", "staples", "desserts", "snacks"):
+        extra = present[name] - (getattr(spec, name) or 0)
+        if extra > 0:
+            surplus[name] = extra
+    for side, (_, high) in side_ranges(spec).items():
+        if present[side] - high > 0:
+            surplus[side] = present[side] - high
+    return surplus
 
 
 def _rule_words(session: Session, values: dict, findings: list[Finding], locale: str) -> str:
@@ -315,6 +334,7 @@ def condition_change(
             if v.code in WARNING_CODES
         ],
         count_gaps=_count_gaps(spec, [types[i] for i in left]),
+        count_surplus=_count_surplus(spec, [types[i] for i in left]),
         must_unmet=sorted(must_unmet_names(result.violations)),
     )
 

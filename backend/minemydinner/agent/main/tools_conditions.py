@@ -109,6 +109,7 @@ def condition_payload(
         "removed": [d.model_dump() for d in change.removed],
         "kept_conflicts": [d.model_dump() for d in change.kept_conflicts],
         "count_gaps": change.count_gaps,
+        "count_surplus": change.count_surplus,
         "must_unmet": change.must_unmet,
         "warnings": change.warnings,
     }
@@ -139,7 +140,9 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
         "dishes that now break a rule or this meal's avoidance are removed, unless the user "
         "added or kept them (then they stay as kept_conflicts). Returns status changed with "
         "removed and kept_conflicts (each with the rule it breaks), count_gaps (category: how "
-        "many dishes the plan now lacks; fill them with change_plan), must_unmet (named "
+        "many dishes the plan now lacks; fill them with change_plan), count_surplus (category: "
+        "how many dishes the plan now has over the counts; remove them with change_plan, or "
+        "ask which), must_unmet (named "
         "ingredients no dish uses) and warnings (stock, cookware, time); unchanged; unclear "
         "with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove "
         "words this meal did not avoid."

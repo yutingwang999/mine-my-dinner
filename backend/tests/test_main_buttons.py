@@ -20,6 +20,8 @@ from tests.planningfakes import L, make_recipe
 from tests.recipefakes import by_zh, seeded  # noqa: F401
 from tests.test_main_conditions import beef, conditions_call, ids, plan_state  # noqa: F401
 from tests.test_main_engine import (  # noqa: F401
+    call,
+    calls,
     env,
     final,
     make_plan_call,
@@ -97,7 +99,14 @@ def test_button_on_kept_change_card_revises(env, beef, veg):
     assert payload["button"] == "relax_split"
     assert payload["status"] == "changed"
     assert set(payload) == {
-        "status", "removed", "kept_conflicts", "count_gaps", "must_unmet", "warnings", "button"
+        "status",
+        "removed",
+        "kept_conflicts",
+        "count_gaps",
+        "count_surplus",
+        "must_unmet",
+        "warnings",
+        "button",
     }
     # The unlocked dish that still fits stays.
     assert ids(out["current_plan"]) == [veg.id]
@@ -193,3 +202,48 @@ def test_button_on_kept_card_without_dishes(env, beef):
     assert len(env.model.sent) == 1
     assert out["current_plan"] == changed["current_plan"]
     assert out["plan_versions"] == changed["plan_versions"]
+
+
+def slow_plan(env, session, veg) -> dict:
+    """A two-dish plan whose change card has a time warning, so it offers "fewer dishes"."""
+    slow = make_recipe(
+        session, "红烧白菜", "vegetable dish", [L("小白菜")], time_min=90, time_source="stated"
+    )
+    plan_state(env, [veg, slow])
+    changed = say(
+        env, "only 30 minutes", [conditions_call(time_limit_min=30), AIMessage("Ok.")]
+    )
+    card = changed["current_plan"]
+    assert card["plan_kept"] is True
+    assert "fewer_dishes" in card["next_actions"]
+    return changed
+
+
+def test_fewer_dishes_on_change_card_reports_the_surplus(env, session, veg):
+    changed = slow_plan(env, session, veg)
+    env.model.sent.clear()
+    out = say(env, ACTION_MESSAGES["en"]["fewer_dishes"], [AIMessage("One too many.")])
+    payload = button_result(out)
+    assert payload["button"] == "fewer_dishes"
+    assert payload["status"] == "changed"
+    # Code removes no dish; the agent is told which categories have one too many: both
+    # dishes are vegetable dishes, so the vegetable side is over its high end as well.
+    assert payload["count_surplus"] == {"dishes": 1, "vegetable_dishes": 1}
+    assert payload["count_gaps"] == {}
+    assert out["current_plan"]["spec"]["dishes"] == 1
+    assert ids(out["current_plan"]) == ids(changed["current_plan"])
+
+
+def test_model_call_of_apply_button_on_a_button_turn_does_nothing(env, session, veg):
+    changed = slow_plan(env, session, veg)
+    out = say(
+        env,
+        ACTION_MESSAGES["en"]["fewer_dishes"],
+        [calls(call("apply_button")), AIMessage("Done.")],
+    )
+    first, second = [json.loads(m.content) for m in tool_results(out, "apply_button")[-2:]]
+    assert first["status"] == "changed"
+    assert second == {"status": "no_card"}
+    # The button ran once: one new version, and the count lowered once.
+    assert len(out["plan_versions"]) == len(changed["plan_versions"]) + 1
+    assert out["current_plan"]["spec"]["dishes"] == 1

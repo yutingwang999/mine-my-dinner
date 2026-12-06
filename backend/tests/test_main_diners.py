@@ -271,3 +271,20 @@ def test_unclear_counts_still_keep_the_confirmed_people(env, alex, shrimp, veg):
     assert alex.id in out["constraints"]["diner_ids"]
     assert out["constraints"]["headcount"] == 2
     assert out["plan_request"]["headcount"] == 2
+
+
+def test_remake_advised_counts_only_live_dishes(env, session, alex, shrimp, veg):
+    other = make_recipe(session, "白灼虾", "meat dish", [L("虾", "main")])
+    gone = make_recipe(session, "清炒豆苗", "vegetable dish", [L("小白菜")])
+    plan_state(env, [shrimp, other, veg, gone])
+    # Deleted from the library after the plan was shown: the plan now has three dishes, two
+    # of which break Alex's rule, which is more than half.
+    session.delete(gone)
+    session.flush()
+    card = alex_joins(env, alex)
+    out = confirm_alex(env, card, alex)
+    payload = tool_result(out)
+    assert payload["status"] == "changed"
+    assert sorted(d["recipe_id"] for d in payload["removed"]) == sorted([shrimp.id, other.id])
+    assert payload["remake_advised"] is True
+    assert ids(out["current_plan"]) == [veg.id]

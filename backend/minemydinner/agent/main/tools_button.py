@@ -19,6 +19,9 @@ from minemydinner.agent.main.tools_plan import plan_meal
 from minemydinner.agent.request import REPLAN_MESSAGE
 
 APPLY_BUTTON = "apply_button"
+# The id prefix of the call `ButtonMiddleware` makes. A call without it is the model's own,
+# which never runs the button: the turn's button already ran once.
+BUTTON_CALL_PREFIX = "button-"
 # The `button` of "plan again", in the tool's result and the plan flow's input.
 REPLAN = REPLAN_BUTTON
 
@@ -44,11 +47,13 @@ def pressed(state: dict) -> str | None:
         "Code runs this for the plan card's buttons and the plan-again message; never call it "
         "yourself. Its result has the shape of change_conditions (the button changed the "
         "current plan) or make_plan (it planned a new meal), with the button's name; "
-        "no_card when no card had a button to press."
+        "no_card when no card had a button to press, or when you called it."
     ),
 )
 def apply_button_tool(runtime: ToolRuntime[MainDeps]) -> Command:
     state = runtime.state
+    if not (runtime.tool_call_id or "").startswith(BUTTON_CALL_PREFIX):
+        return Command(update={"messages": [tool_message(runtime, {"status": "no_card"})]})
     action = pressed(state)
     if action == REPLAN:
         # "Plan again": the thread's request as it is, with no parse.

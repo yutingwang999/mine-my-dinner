@@ -156,6 +156,26 @@ def test_all_dishes_break(env, session, beef):
     assert out.count_gaps["dishes"] == 2
 
 
+def test_lowered_counts_show_a_surplus(env, session, beef, veg):
+    values = plan_state(env, [beef, veg])
+    out = condition_change(session, values, reading=reading(counts={"dishes": 1}), locale="en")
+    # Code removes no dish for a lower count: the agent does, with change_plan.
+    assert ids(out.card) == [beef.id, veg.id]
+    assert out.count_surplus == {"dishes": 1}
+    assert out.count_gaps == {}
+    split = reading(counts={"dishes": 1, "vegetable_dishes": 1})
+    out = condition_change(session, values, reading=split, locale="en")
+    # The meat dish is over its side's high end (0) as well as over the total.
+    assert out.count_surplus == {"dishes": 1, "meat_dishes": 1}
+    assert out.count_gaps == {}
+
+
+def test_no_surplus_when_counts_are_met(env, session, beef, veg):
+    values = plan_state(env, [beef, veg])
+    out = condition_change(session, values, reading=reading(meal_avoid=["牛肉"]), locale="en")
+    assert out.count_surplus == {}
+
+
 def test_button_request_is_used_as_is(env, session, veg):
     values = plan_state(env, [veg])
     without_stock(session, "小白菜")
@@ -303,6 +323,7 @@ def test_change_conditions_tool_removes_breaker(env, beef, veg):
     ]
     assert payload["kept_conflicts"] == []
     assert payload["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+    assert payload["count_surplus"] == {}
     assert {"must_unmet", "warnings"} <= set(payload)
     assert ids(out["current_plan"]) == [veg.id]
     assert out["turn_card"] == out["current_plan"]
@@ -329,7 +350,13 @@ def test_change_conditions_message_has_no_names(env, session, beef, veg):
     assert removed["rule"].startswith("Diner 2")
     assert "Alex" not in message.content
     assert set(payload) == {
-        "status", "removed", "kept_conflicts", "count_gaps", "must_unmet", "warnings"
+        "status",
+        "removed",
+        "kept_conflicts",
+        "count_gaps",
+        "count_surplus",
+        "must_unmet",
+        "warnings",
     }
 
 

@@ -14,7 +14,7 @@ from minemydinner.agent.change_rules import COUNT_GROUP, carry_unstated
 from minemydinner.agent.change_text import open_conflict_ids
 from minemydinner.agent.diner_change import moved_counts, must_change, people_constraints, remakes
 from minemydinner.agent.edits import locked_ids
-from minemydinner.agent.graph import PERSISTENT_KEYS
+from minemydinner.agent.graph import PERSISTENT_KEYS, live_plan
 from minemydinner.agent.labels import current_table
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.state import MainDeps
@@ -57,7 +57,8 @@ def changed_request(base: dict, people: dict, headcount: int, moved: dict[str, i
 def _remake_advised(plan: dict, change: ConditionChange, moved: dict[str, int]) -> bool:
     """More than half of the plan had to change (`remakes`): its rule breakers, removed or
     kept, and the dishes the moved counts drop. As the workflow's people turn, only when some
-    dish is unlocked: with every dish locked a remake would change nothing."""
+    dish is unlocked: with every dish locked a remake would change nothing. `plan` is the live
+    plan (`live_plan`), as `condition_change` judges it."""
     recipes = plan["recipes"]
     ids = [r["id"] for r in recipes]
     breaking = {d.recipe_id: d.reason for d in [*change.removed, *change.kept_conflicts]}
@@ -114,11 +115,14 @@ def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) ->
     old = int(state["constraints"]["headcount"])
     people_set = people_constraints(settled, state["constraints"])
     new = int(people_set["headcount"])
-    present = count_categories(r["dish_type"] for r in plan["recipes"])
-    states_counts = any(stated.get(name) is not None for name in COUNT_FIELDS)
-    moved = {} if states_counts else moved_counts(old, new, present)
-    request = changed_request(base, stated, new, moved)
     with deps.session_factory() as session:
+        # Without the dishes deleted from the library, as `condition_change` and the
+        # workflow's people turn count them.
+        live, _ = live_plan(session, plan)
+        present = count_categories(r["dish_type"] for r in live["recipes"])
+        states_counts = any(stated.get(name) is not None for name in COUNT_FIELDS)
+        moved = {} if states_counts else moved_counts(old, new, present)
+        request = changed_request(base, stated, new, moved)
         _adopt_labels(output.get("diner_labels"))
         change = condition_change(
             session, dict(state), request=request, people_set=people_set, locale=locale
@@ -130,7 +134,7 @@ def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) ->
         # and the plan's request never split from `settled_diners`.
         update.update(constraints=change.constraints, plan_request={**base, "headcount": new})
     else:
-        payload["remake_advised"] = _remake_advised(plan, change, moved)
+        payload["remake_advised"] = _remake_advised(live, change, moved)
         update.update(condition_update(state, change))
         # `counts_stated_now` says what this call's people facts stated; it is not kept with
         # the plan's request (the card keeps its request as built).

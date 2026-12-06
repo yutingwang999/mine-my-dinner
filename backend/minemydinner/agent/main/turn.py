@@ -30,7 +30,7 @@ from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, lo
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
-from minemydinner.agent.main.tools_button import APPLY_BUTTON, pressed
+from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
@@ -291,7 +291,7 @@ class ButtonMiddleware(AgentMiddleware):
         call = {
             "name": APPLY_BUTTON,
             "args": {},
-            "id": f"button-{state.get('turn_run_id')}",
+            "id": f"{BUTTON_CALL_PREFIX}{state.get('turn_run_id')}",
             "type": "tool_call",
         }
         return ModelResponse(result=[AIMessage("", tool_calls=[call])])
