@@ -482,13 +482,22 @@ def test_main_prompt_names_every_tool():
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    # The frozen main_v2 predates change_counts; main_v3 (dish counts plan, Task 8) teaches it.
-    assert MAIN_PROMPT_VERSION == "main_v2"
+    assert MAIN_PROMPT_VERSION == "main_v3"
     prompt = load_prompt("main")
-    untaught = {APPLY_BUTTON, "change_counts"}
-    missing = [t.name for t in ALL_TOOLS if t.name not in untaught and t.name not in prompt]
+    missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and t.name not in prompt]
     assert missing == []
-    assert "change_counts" not in prompt
+
+
+def test_main_v3_names_the_count_fields():
+    from minemydinner.agent.request import load_prompt
+
+    # The count fields the tools return and take (dish counts plan) are named as they are.
+    prompt = load_prompt("main")
+    fields = [
+        "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",
+        "`past_target`", "`breaks_split`", "`defaults_moved`", "`unchanged`", "Counts:",
+    ]
+    assert [field for field in fields if field not in prompt] == []
 
 
 def test_open_tool_calls_get_an_answer_in_the_request():

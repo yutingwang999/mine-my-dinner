@@ -30,7 +30,7 @@ PROMPT_VERSIONS = {
 PROMPT_VERSION = "+".join(PROMPT_VERSIONS.values())
 # The main agent's prompt (the second chat engine). It is not part of the workflow's
 # PROMPT_VERSIONS, so the workflow's records keep their version string.
-MAIN_PROMPT_VERSION = "main_v2"
+MAIN_PROMPT_VERSION = "main_v3"
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 
 # The fixed message of "plan again" (spec 5.7); code reuses the previous parsed request for it.
