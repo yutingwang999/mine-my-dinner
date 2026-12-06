@@ -270,4 +270,4 @@ Also seen: the agent called `search_recipes` with `dish_type` "荤菜" / "素菜
 
 **Workflow:** diner_changes 18/18; `friend_joins_rule_breaks_unlocked`, round 1's miss, passes. The workflow's count code is unchanged, so this reads as run-to-run variation.
 
-**Decision:** `main_v3` is frozen from here (`test_used_main_prompts_are_frozen`). Items 2, 4, 5 and 6 go to plan 4 (`main_v4`); item 1 needs the user's decision on the diner_changes expectations for agent threads. All are in `docs/phase-1-carryover.md` under "Deferred from the dish counts plan".
+**Decision:** `main_v3` is frozen from here (`test_used_main_prompts_are_frozen`). Items 2, 4, 5 and 6 go to plan 4 (`main_v4`); for item 1 the user decided (after the run) that asking is right: decision 5 stands, and the diner_changes scenarios get agent expectations with plan 4's scoring of agent change turns. All are in `docs/phase-1-carryover.md` under "Deferred from the dish counts plan".
