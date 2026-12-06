@@ -35,7 +35,8 @@ def meal_constraints(values: dict) -> MealConstraints:
 # from the stored state (plan 3b-1b). `meal_avoid` (this meal's one-meal avoidance, which a
 # later revision reads) and its words' categories (`meal_avoid_categories`) are not shown by
 # the client either, nor are a change's `unfinished`
-# parts (plan 3b-2 spec 5.5: a button on the card re-runs them; they hold the user's words).
+# parts (plan 3b-2 spec 5.5: a button on the card re-runs them; they hold the user's words),
+# nor the counts an agent-engine card still owes (`count_owed`, agent/change_rules.py).
 SERVER_ONLY_CARD_FIELDS = (
     "request",
     "plan_kept",
@@ -43,6 +44,7 @@ SERVER_ONLY_CARD_FIELDS = (
     "meal_avoid",
     "meal_avoid_categories",
     "unfinished",
+    "count_owed",
 )
 
 

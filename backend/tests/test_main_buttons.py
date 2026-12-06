@@ -18,7 +18,13 @@ from minemydinner.models import Inventory
 from tests.agentfakes import final_proposal
 from tests.planningfakes import L, make_recipe
 from tests.recipefakes import by_zh, seeded  # noqa: F401
-from tests.test_main_conditions import beef, conditions_call, ids, plan_state  # noqa: F401
+from tests.test_main_conditions import (  # noqa: F401
+    beef,
+    conditions_call,
+    ids,
+    plan_state,
+    short_thread,
+)
 from tests.test_main_engine import (  # noqa: F401
     call,
     calls,
@@ -247,3 +253,20 @@ def test_model_call_of_apply_button_on_a_button_turn_does_nothing(env, session, 
     # The button ran once: one new version, and the count lowered once.
     assert len(out["plan_versions"]) == len(changed["plan_versions"]) + 1
     assert out["current_plan"]["spec"]["dishes"] == 1
+
+
+def test_fewer_dishes_replaces_an_owed_count(env, beef, meat, veg):
+    changed = short_thread(env, beef, meat, veg)
+    assert "fewer_dishes" in changed["current_plan"]["next_actions"]
+    out = say(env, ACTION_MESSAGES["en"]["fewer_dishes"], [AIMessage("Fewer it is.")])
+    payload = button_result(out)
+    assert payload["status"] == "changed"
+    # Pins today's button rule, not a decided one: the button's count replaces the one the
+    # plan owed, and it is one fewer than the dishes shown (`on_plan_counts`, shared with the
+    # workflow), not one fewer than the plan asks for. Open in docs/phase-1-carryover.md
+    # ("one owner of the dish counts", (e)).
+    assert out["request"]["dishes"] == 1
+    assert out["current_plan"]["spec"]["dishes"] == 1
+    assert payload["count_gaps"] == {}
+    assert payload["count_surplus"]["dishes"] == 1
+    assert not out["current_plan"].get("count_owed")

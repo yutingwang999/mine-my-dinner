@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import next_actions, unmet_for_user
-from minemydinner.agent.change_rules import revision_spec
+from minemydinner.agent.change_rules import COUNT_OWED, count_gaps, owed_counts, revision_spec
 from minemydinner.agent.change_step import conditions_changed
 from minemydinner.agent.change_text import (
     carried_overrides,
@@ -95,21 +95,6 @@ def _cleared_conditions(spec: PlanSpec, base: dict, request: dict) -> PlanSpec:
         if (base.get(name) or []) != (request.get(name) or []):
             updates[name] = list(request.get(name) or [])
     return spec.model_copy(update=updates) if updates else spec
-
-
-def _count_gaps(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:
-    """How many dishes of each category the plan lacks: each exact count, and the low end of
-    each meat or vegetable range. A surplus is no gap."""
-    present = count_categories(dish_types)
-    gaps = {}
-    for name in ("dishes", "soups", "staples", "desserts", "snacks"):
-        missing = (getattr(spec, name) or 0) - present[name]
-        if missing > 0:
-            gaps[name] = missing
-    for side, (low, _) in side_ranges(spec).items():
-        if low - present[side] > 0:
-            gaps[side] = low - present[side]
-    return gaps
 
 
 def _count_surplus(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:
@@ -228,8 +213,12 @@ def condition_change(
     previous = base if reading is None else {
         k: v for k, v in base.items() if k not in COUNT_FIELDS
     }
+    # The dishes the plan was already short of stay owed: a count the request does not change
+    # keeps them, where the workflow's revision would lower it to the dishes present. A dish
+    # removed by hand is never owed (`owed_counts`).
+    owed = owed_counts(plan)
     try:
-        spec = revision_spec(plan, previous, new_request)
+        spec = revision_spec(plan, previous, new_request, owed=owed)
     except ValidationError:
         return outcome(problem="invalid_counts")
     spec = _cleared_conditions(spec, base, new_request)
@@ -288,8 +277,9 @@ def condition_change(
     gone = {d.recipe_id for d in removed}
     left = [i for i in ids if i not in gone]
 
-    # The counts a change that states none would have: the plan's own (`revision_spec`).
-    baseline = revision_spec(plan, None, {})
+    # The counts a change that states none would have: the plan's own with what it owes
+    # (`revision_spec`).
+    baseline = revision_spec(plan, None, {}, owed=owed)
     unchanged = (
         not deleted
         and not removed
@@ -323,6 +313,11 @@ def condition_change(
     card["notes"] = deleted_note(values["current_plan"], deleted)
     card = _reply_card(card, new_request, plan_kept=True)
     card["next_actions"] = button_actions(card["spec"], result.violations)
+    gaps = count_gaps(spec, [types[i] for i in left])
+    if gaps:
+        # Every gap this change leaves is owed by the plan until a dish fills it or a count
+        # the user states replaces it.
+        card[COUNT_OWED] = gaps
     return outcome(
         **fields,
         card=card,
@@ -333,7 +328,7 @@ def condition_change(
             for v in result.violations
             if v.code in WARNING_CODES
         ],
-        count_gaps=_count_gaps(spec, [types[i] for i in left]),
+        count_gaps=gaps,
         count_surplus=_count_surplus(spec, [types[i] for i in left]),
         must_unmet=sorted(must_unmet_names(result.violations)),
     )

@@ -10,7 +10,7 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command
 
-from minemydinner.agent.change_rules import COUNT_GROUP, carry_unstated
+from minemydinner.agent.change_rules import COUNT_GROUP, carry_unstated, owed_counts
 from minemydinner.agent.change_text import open_conflict_ids
 from minemydinner.agent.diner_change import moved_counts, must_change, people_constraints, remakes
 from minemydinner.agent.edits import locked_ids
@@ -22,7 +22,7 @@ from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
 from minemydinner.agent.main.tools_plan import conversation
 from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest
-from minemydinner.planning.composition import count_categories
+from minemydinner.planning.composition import SPLIT_CATEGORIES, count_categories
 
 
 def _adopt_labels(labels: dict | None) -> None:
@@ -52,6 +52,22 @@ def changed_request(base: dict, people: dict, headcount: int, moved: dict[str, i
             request[name] = [] if name == "range_fields" else None
         request.update(counts)
     return request
+
+
+def with_meal_counts(request: dict, spec: dict) -> dict:
+    """The request with the full counts of the meal: the counts of the change's spec (the
+    plan's own counts and the ones it owes, with the headcount's moved counts on top), the
+    sides as the spec binds them. `changed_request` writes only the moved counts, which bind
+    the change; a request kept with only them would plan, on "plan again", only what moved
+    (two to three people: one soup and no dish)."""
+    counts = {name: spec.get(name) for name in (*COUNT_FIELDS, "meat_bound", "vegetable_bound")}
+    sides = [counts[name] for name in SPLIT_CATEGORIES]
+    exact = all(counts[b] in (None, "exact") for b in ("meat_bound", "vegetable_bound"))
+    if None not in sides and exact and sum(sides) < counts["dishes"]:
+        # Two exact sides below the total are read as minimums (`ranges_for`); written so,
+        # a new plan from this request asks no contradiction question.
+        counts.update(meat_bound="at_least", vegetable_bound="at_least")
+    return {**request, **counts, "range_fields": []}
 
 
 def _remake_advised(plan: dict, change: ConditionChange, moved: dict[str, int]) -> bool:
@@ -120,8 +136,12 @@ def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) ->
         # workflow's people turn count them.
         live, _ = live_plan(session, plan)
         present = count_categories(r["dish_type"] for r in live["recipes"])
+        # The headcount moves the counts the plan asks for: the dishes present and the ones
+        # it still owes from an earlier change (`owed_counts`), so a move never drops them.
+        owed = owed_counts(live)
+        wanted = {name: n + owed.get(name, 0) for name, n in present.items()}
         states_counts = any(stated.get(name) is not None for name in COUNT_FIELDS)
-        moved = {} if states_counts else moved_counts(old, new, present)
+        moved = {} if states_counts else moved_counts(old, new, wanted)
         request = changed_request(base, stated, new, moved)
         _adopt_labels(output.get("diner_labels"))
         change = condition_change(
@@ -139,6 +159,12 @@ def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) ->
         # `counts_stated_now` says what this call's people facts stated; it is not kept with
         # the plan's request (the card keeps its request as built).
         kept = {k: v for k, v in change.request.items() if k != "counts_stated_now"}
+        if moved:
+            # The moved counts alone are not the meal: the plan's request keeps them all.
+            # The card's own request (`change.card["request"]`) deliberately keeps only the
+            # moved counts that bound the change; its buttons read the card's spec for a
+            # missing total. Change both together, or neither.
+            kept = with_meal_counts(kept, change.spec)
         update.update(request=kept, plan_request=kept)
     return Command(update={**update, "messages": [tool_message(runtime, payload)]})
 

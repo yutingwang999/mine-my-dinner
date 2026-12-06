@@ -8,10 +8,11 @@ import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy import delete
 
-from minemydinner.agent.edits import Add, apply_edit, recheck
+from minemydinner.agent.edits import Add, Remove, Restore, apply_edit, recheck
 from minemydinner.agent.follow_up import FollowUpReading
 from minemydinner.agent.main import turn
 from minemydinner.agent.main.conditions import condition_change
+from minemydinner.agent.main.tools_conditions import condition_update
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.saving_flow import save_newest
 from minemydinner.models import Diner, Inventory
@@ -26,6 +27,7 @@ from tests.test_main_engine import (  # noqa: F401
     final,
     make_plan_call,
     meat,
+    resume,
     say,
     tool_results,
     turn_run,
@@ -436,3 +438,195 @@ def test_two_plan_writers_in_one_message(env, beef, veg, meat):
     assert skipped.content == "Not run: call this after change_conditions has returned."
     assert ids(out["current_plan"]) == [veg.id]
     assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1
+
+
+# A count the plan was short of before a change stays owed (browser check of plan 2a): a
+# change that states no count keeps it, a hand removal never becomes one.
+
+
+def short_thread(env, beef, meat, veg) -> dict:
+    """Two meat dishes and one vegetable dish, then "no beef": the plan is one meat dish short
+    and nothing refilled it."""
+    plan_state(env, [beef, meat, veg], meat_dishes=2, vegetable_dishes=1)
+    out = say(env, "no beef tonight", [conditions_call(avoid_add=["牛肉"]), AIMessage("Ok.")])
+    assert ids(out["current_plan"]) == [meat.id, veg.id]
+    assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+    assert counts(out["current_plan"]["spec"]) == (3, 2, 1)
+    return out
+
+
+def counts(spec: dict) -> tuple:
+    return spec["dishes"], spec["meat_dishes"], spec["vegetable_dishes"]
+
+
+def test_owed_count_stays_on_a_change_that_states_none(env, beef, meat, veg):
+    short_thread(env, beef, meat, veg)
+    out = say(
+        env, "no pork either", [conditions_call(avoid_add=["猪肉"]), AIMessage("Ok.")]
+    )
+    payload = tool_result(out)
+    assert [d["recipe_id"] for d in payload["removed"]] == [meat.id]
+    # The meat dish owed since "no beef" is still asked for, with the one just removed.
+    assert counts(out["current_plan"]["spec"]) == (3, 2, 1)
+    assert out["current_plan"]["spec"]["meat_bound"] == "exact"
+    assert payload["count_gaps"] == {"dishes": 2, "meat_dishes": 2}
+    assert payload["count_surplus"] == {}
+
+
+def test_owed_count_without_a_removal(env, beef, meat, veg):
+    short_thread(env, beef, meat, veg)
+    out = say(env, "within two hours", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
+    assert counts(out["current_plan"]["spec"]) == (3, 2, 1)
+    assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+    # The owed count is no change of its own: the same conditions again change nothing.
+    again = say(env, "same again", [conditions_call(), AIMessage("Nothing to change.")])
+    assert tool_result(again) == {"status": "unchanged"}
+
+
+def test_refill_settles_the_owed_count(env, session, beef, meat, veg):
+    short_thread(env, beef, meat, veg)
+    stock(session, "鸡蛋", level="plenty")
+    stew = make_recipe(session, "番茄炒蛋", "meat dish", [L("鸡蛋")])
+    filled = say(
+        env, "add the eggs", [calls(call("change_plan", {"add": [stew.id]})), AIMessage("Ok.")]
+    )
+    assert ids(filled["current_plan"]) == [meat.id, veg.id, stew.id]
+    assert not filled["current_plan"].get("count_owed")
+    # The plan is full: a later hand removal is not owed (test below), a rule removal is.
+    out = say(env, "no pork", [conditions_call(avoid_add=["猪肉"]), AIMessage("Ok.")])
+    assert counts(out["current_plan"]["spec"]) == (3, 2, 1)
+    assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+
+
+def test_grown_plan_keeps_its_size(env, session, beef, meat, veg):
+    values = plan_state(env, [beef, veg])
+    ctx = load_planning_context(session, meal_constraints(values))
+    _, update = apply_edit(session, ctx, values, Add(recipe_id=meat.id), "en")
+    values.update(update)
+    assert values["current_plan"]["spec"]["dishes"] == 2
+    out = condition_change(session, values, reading=reading(meal_avoid=["牛肉"]), locale="en")
+    # Three dishes by hand: the plan's own size stands, as the exact counts of its dishes.
+    assert counts(out.spec) == (3, 2, 1)
+    assert out.count_gaps == {"dishes": 1, "meat_dishes": 1}
+    values.update(condition_update(values, out))
+    later = condition_change(
+        session, values, reading=reading(conditions={"time_limit_min": 120}, meal_avoid=["牛肉"]),
+        locale="en",
+    )
+    assert counts(later.spec) == (3, 2, 1)
+    assert later.count_gaps == {"dishes": 1, "meat_dishes": 1}
+
+
+def test_stated_count_replaces_an_owed_count(env, beef, meat, veg):
+    short_thread(env, beef, meat, veg)
+    out = say(env, "two dishes is fine", [conditions_call(counts={"dishes": 2}), AIMessage("Ok.")])
+    spec = out["current_plan"]["spec"]
+    assert counts(spec) == (2, None, None)
+    assert tool_result(out)["count_gaps"] == {}
+    assert not out["current_plan"].get("count_owed")
+
+
+def test_hand_removal_is_not_owed(env, beef, meat, veg):
+    plan_state(env, [beef, meat, veg], meat_dishes=2, vegetable_dishes=1)
+    removed = say(
+        env, "drop the beef", [calls(call("change_plan", {"remove": [beef.id]})), AIMessage("Ok.")]
+    )
+    # A hand removal leaves the plan's spec as it was: the plan is one meat dish short of it.
+    assert counts(removed["current_plan"]["spec"]) == (3, 2, 1)
+    assert ids(removed["current_plan"]) == [meat.id, veg.id]
+    out = say(env, "within two hours", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
+    assert counts(out["current_plan"]["spec"]) == (2, 1, 1)
+    assert tool_result(out)["count_gaps"] == {}
+
+
+def test_hand_removal_keeps_the_count_owed_before(env, beef, meat, veg):
+    short_thread(env, beef, meat, veg)
+    removed = say(
+        env, "drop the cabbage", [calls(call("change_plan", {"remove": [veg.id]})), AIMessage("Ok.")]
+    )
+    assert ids(removed["current_plan"]) == [meat.id]
+    out = say(env, "within two hours", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
+    # The meat dish owed since "no beef" stays; the cabbage removed by hand does not come back.
+    assert counts(out["current_plan"]["spec"]) == (2, 2, 0)
+    assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+
+
+def test_hand_removal_on_the_card_keeps_the_count_owed_before(env, session, beef, meat, veg):
+    short_thread(env, beef, meat, veg)
+    values = dict(env.graph.get_state(env.config).values)
+    ctx = load_planning_context(session, meal_constraints(values))
+    _, update = apply_edit(session, ctx, values, Remove(recipe_id=veg.id), "en")
+    values.update(update)
+    assert ids(values["current_plan"]) == [meat.id]
+    out = condition_change(
+        session, values, reading=reading(conditions={"time_limit_min": 120}, meal_avoid=["牛肉"]),
+        locale="en",
+    )
+    assert counts(out.spec) == (2, 2, 0)
+    assert out.count_gaps == {"dishes": 1, "meat_dishes": 1}
+
+
+@pytest.fixture
+def greens(session, veg):
+    """A second vegetable dish (the `veg` fixture stocks its cabbage)."""
+    return make_recipe(session, "蒜蓉白菜", "vegetable dish", [L("小白菜")])
+
+
+def test_stated_side_stays_owed_with_the_total_met(env, beef, veg, greens):
+    plan_state(env, [beef, veg, greens])
+    out = say(
+        env, "make it two meat dishes", [conditions_call(counts={"meat_dishes": 2}), AIMessage("Ok.")]
+    )
+    assert counts(out["current_plan"]["spec"]) == (3, 2, None)
+    assert tool_result(out)["count_gaps"] == {"meat_dishes": 1}
+    later = say(env, "within two hours", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
+    # The meat dish the user asked for is still owed; the other side is left free.
+    assert counts(later["current_plan"]["spec"]) == (3, 2, None)
+    payload = tool_result(later)
+    assert payload["count_gaps"] == {"meat_dishes": 1}
+    assert payload["count_surplus"] == {"vegetable_dishes": 1}
+
+
+def test_owed_side_stays_after_a_dish_of_the_other_side(env, beef, meat, veg, greens):
+    short_thread(env, beef, meat, veg)
+    filled = say(
+        env, "add the garlic cabbage",
+        [calls(call("change_plan", {"add": [greens.id]})), AIMessage("Ok.")],
+    )
+    assert filled["current_plan"]["count_owed"] == {"meat_dishes": 1}
+    later = say(env, "within two hours", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
+    assert counts(later["current_plan"]["spec"]) == (3, 2, None)
+    assert tool_result(later)["count_gaps"] == {"meat_dishes": 1}
+
+
+def test_restore_keeps_the_count_owed(env, session, beef, meat, veg):
+    short_thread(env, beef, meat, veg)
+    values = dict(env.graph.get_state(env.config).values)
+    ctx = load_planning_context(session, meal_constraints(values))
+    _, update = apply_edit(session, ctx, values, Remove(recipe_id=veg.id), "en")
+    values.update(update)
+    _, update = apply_edit(session, ctx, values, Restore(), "en")
+    values.update(update)
+    assert ids(values["current_plan"]) == [meat.id, veg.id]
+    assert values["current_plan"]["count_owed"] == {"dishes": 1, "meat_dishes": 1}
+    out = condition_change(
+        session, values, reading=reading(conditions={"time_limit_min": 120}, meal_avoid=["牛肉"]),
+        locale="en",
+    )
+    assert counts(out.spec) == (3, 2, 1)
+    assert out.count_gaps == {"dishes": 1, "meat_dishes": 1}
+
+
+def test_confirmed_add_carries_the_count_owed(env, session, beef, meat, veg):
+    short_thread(env, beef, meat, veg)
+    rule(session, self_diner(session).id, "allergy", allergen="crustaceans")
+    shrimp_greens = make_recipe(session, "海米白菜", "vegetable dish", [L("海米")])
+    asked = say(
+        env, "add the shrimp cabbage anyway",
+        [calls(call("confirm_conflicts", {"add": [shrimp_greens.id]})), AIMessage("Added.")],
+    )
+    (question,) = asked["__interrupt__"]
+    out = resume(env, {"confirm": question.value["conflicts"]})
+    assert ids(out["current_plan"]) == [meat.id, veg.id, shrimp_greens.id]
+    # A vegetable dish fills the total, not the meat side owed since "no beef".
+    assert out["current_plan"]["count_owed"] == {"meat_dishes": 1}
