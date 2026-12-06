@@ -34,6 +34,9 @@ class ChatState(TypedDict):
     # unconfirmed_diners, headcount.
     spec: dict | None
     constraints: dict | None
+    # The meal's target counts on an agent thread (`MealTarget` dump, agent/main/counts.py);
+    # None on workflow threads and before the first plan.
+    meal_target: dict | None
     # Set when the user skipped the request-style question in this conversation.
     # Set once an ask-first question was asked for the current request.
     asked_question: bool

@@ -865,6 +865,7 @@ PERSISTENT_KEYS: tuple[str, ...] = (
     "request",
     "defaults_used",
     "asked_question",
+    "meal_target",
 )
 
 

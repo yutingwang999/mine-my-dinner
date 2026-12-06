@@ -1,7 +1,7 @@
-"""The main agent's condition tool: `change_conditions` changes the counts, mode, time limit,
-must and prefer use and this meal's avoidances of the current plan, in code
-(`condition_change`). Unlocked dishes that now break a rule leave the plan; the agent fills
-any gap with `change_plan`."""
+"""The main agent's condition tool: `change_conditions` changes the mode, time limit, must and
+prefer use and this meal's avoidances of the current plan, in code (`condition_change`). The
+meal target's counts stay; unlocked dishes that now break a rule leave the plan, and the agent
+fills the gaps with `change_plan`."""
 
 from typing import Any
 
@@ -12,25 +12,22 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.change_rules import fold
-from minemydinner.agent.follow_up import FollowUpReading, ReadConditions, ReadCounts
+from minemydinner.agent.default_table import load_default_table
+from minemydinner.agent.follow_up import FollowUpReading, ReadConditions
+from minemydinner.agent.graph import live_plan
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.context import rule_text
+from minemydinner.agent.main.counts import RelaxSplit, apply_count_change, current_target
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.plan_card import meal_rules
 from minemydinner.agent.request import ReadAvoidGroup
+from minemydinner.planning.composition import count_categories
 
 
 class ConditionArgs(ReadConditions):
     """The conditions the user changes on the current plan."""
 
-    counts: ReadCounts = Field(
-        default_factory=ReadCounts,
-        description=(
-            "Only the counts the user changes, absolute for the whole plan; all null when the "
-            "user changes none."
-        ),
-    )
     avoid_add: list[str] = Field(
         default_factory=list,
         description="Things to leave out of this meal from now on, for no one in particular.",
@@ -108,8 +105,7 @@ def condition_payload(
         "status": "changed",
         "removed": [d.model_dump() for d in change.removed],
         "kept_conflicts": [d.model_dump() for d in change.kept_conflicts],
-        "count_gaps": change.count_gaps,
-        "count_surplus": change.count_surplus,
+        **change.view,
         "must_unmet": change.must_unmet,
         "warnings": change.warnings,
     }
@@ -117,7 +113,7 @@ def condition_payload(
 
 def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
     """The state a change with a card writes: a new plan version, the turn's card, and the
-    spec, constraints and request it was built from."""
+    spec, constraints, request and meal target it was built from."""
     card = change.card
     return {
         "current_plan": card,
@@ -128,6 +124,7 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
         "request": change.request,
         "plan_request": change.request,
         "defaults_used": change.defaults_used,
+        "meal_target": change.target.model_dump(mode="json"),
     }
 
 
@@ -135,17 +132,18 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
     "change_conditions",
     args_schema=ConditionArgs,
     description=(
-        "Change the conditions of the current plan: counts, mode, time limit, ingredients to "
-        "use, and this meal's avoidances. Give only what the user changes. Code applies it: "
-        "dishes that now break a rule or this meal's avoidance are removed, unless the user "
-        "added or kept them (then they stay as kept_conflicts). Returns status changed with "
-        "removed and kept_conflicts (each with the rule it breaks), count_gaps (category: how "
-        "many dishes the plan now lacks; fill them with change_plan), count_surplus (category: "
-        "how many dishes the plan now has over the counts; remove them with change_plan, or "
-        "ask which), must_unmet (named "
-        "ingredients no dish uses) and warnings (stock, cookware, time); unchanged; unclear "
-        "with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove "
-        "words this meal did not avoid."
+        "Change the conditions of the current plan: mode, time limit, ingredients to use, "
+        "and this meal's avoidances. Give only what the user changes. Counts change with "
+        "change_counts. Code applies it: dishes that now break a rule or this meal's "
+        "avoidance are removed, unless the user added or kept them (then they stay as "
+        "kept_conflicts). Returns status changed with removed and kept_conflicts (each with "
+        "the rule it breaks), target (the counts the meal asks for), present (the plan's "
+        "counts), count_gaps (category: how many dishes the plan now lacks; fill them with "
+        "change_plan), count_surplus (category: how many dishes the plan has over the "
+        "target; remove them with change_plan, or ask which), must_unmet (named ingredients "
+        "no dish uses) and warnings (stock, cookware, time); unchanged; unclear with the "
+        "problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this "
+        "meal did not avoid."
     ),
 )
 def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:
@@ -162,9 +160,16 @@ def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Com
             args.avoid_add,
             args.avoid_remove,
         )
+        target = current_target(state)
+        if args.any_mix:
+            # "荤素都行": the target's split is freed, as the relax_split button does.
+            live, _ = live_plan(session, plan)
+            present = count_categories(r["dish_type"] for r in live["recipes"])
+            target = apply_count_change(
+                target, RelaxSplit(), present, load_default_table(session)
+            )
         reading = FollowUpReading(
             kind="change",
-            counts=args.counts,
             conditions=ReadConditions.model_validate(
                 args.model_dump(include=set(ReadConditions.model_fields))
             ),
@@ -172,7 +177,11 @@ def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Com
             avoid_groups=args.avoid_groups,
         )
         change = condition_change(
-            session, dict(state), reading=reading, locale=state.get("locale") or "en"
+            session,
+            dict(state),
+            reading=reading,
+            target=target,
+            locale=state.get("locale") or "en",
         )
     message = tool_message(runtime, condition_payload(change, not_avoided))
     if change.card is None:

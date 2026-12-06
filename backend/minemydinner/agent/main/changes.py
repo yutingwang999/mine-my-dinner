@@ -13,7 +13,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import unmet_for_user
-from minemydinner.agent.change_rules import COUNT_OWED, owed_after
 from minemydinner.agent.change_text import carried_overrides, kept_locked
 from minemydinner.agent.edits import (
     Conflict,
@@ -168,13 +167,9 @@ def apply_agent_change(
     card["edit"]["log"] = log
     card = _reply_card(card, values.get("plan_request"), plan_kept=True)
     card["next_actions"] = button_actions(card["spec"], result.violations)
-    # What the plan still owes from an earlier change of conditions: an added dish fills it, a
-    # dish removed here (by the user's wish) never adds to it.
-    owed = owed_after(
-        plan.get(COUNT_OWED), card["spec"], [r["dish_type"] for r in card["recipes"]]
-    )
-    if owed:
-        card[COUNT_OWED] = owed
+    # The meal target stays the plan's: the agent's own change never changes it.
+    if "meal_target" in plan:
+        card["meal_target"] = plan["meal_target"]
     dish_titles = {r["id"]: r["title"] for r in card["recipes"]}
     problems = [
         unmet_for_user(v.model_dump(), dish_titles, locale)

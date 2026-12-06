@@ -9,9 +9,15 @@ from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command
 
 from minemydinner.agent.graph import PERSISTENT_KEYS
+from minemydinner.agent.main.counts import (
+    MealTarget,
+    count_view,
+    planned_request,
+    target_from_spec,
+)
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
-from minemydinner.agent.request import ParsedRequest
+from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest
 from minemydinner.agent.saving_flow import save_newest
 
 
@@ -25,6 +31,10 @@ def conversation(messages: list) -> list:
         for m in messages
         if isinstance(m, HumanMessage) or (isinstance(m, AIMessage) and not m.tool_calls)
     ]
+
+
+def _states_counts(request: dict) -> bool:
+    return any(request.get(name) is not None for name in COUNT_FIELDS)
 
 
 def _plan_status(card: dict) -> str:
@@ -63,9 +73,24 @@ def plan_meal(
     """Run the plan flow for a whole new meal from `request` (a ParsedRequest dump): the tool
     body of `make_plan`, shared with `apply_button`. `headcount` is the one the request states
     (the diner card's total starts from it); `brief` is recorded when given; `flow_extra` adds
-    to the flow's input and `payload_extra` to the result the model reads."""
+    to the flow's input and `payload_extra` to the result the model reads.
+
+    The meal target (dish counts design, "Who calls it"): a request that states no count on a
+    thread whose target the user stated plans that target again ("重新规划一下"); a target from
+    the defaults is derived from the defaults again. The plan's target is then the held one,
+    or the planned spec's counts, from the defaults when the request stated no count. A plan
+    returned short keeps its target; the shortfall shows as a gap."""
     deps = runtime.context
     state = runtime.state
+    held = state.get("meal_target")
+    held = MealTarget.model_validate(held) if held is not None else None
+    if held is not None and held.from_defaults:
+        held = None
+    if held is not None and not _states_counts(request):
+        request = planned_request(request, held)
+    else:
+        held = None
+    stated = _states_counts(request)
     flow_input = {
         # First, so this call's request replaces the thread's stored one (a persistent key).
         **{key: state.get(key) for key in PERSISTENT_KEYS},
@@ -99,6 +124,14 @@ def plan_meal(
             }
         )
     card = output["current_plan"]
+    spec = output.get("spec") or card.get("spec")
+    target = held or target_from_spec(spec, from_defaults=not stated)
+    target_dump = target.model_dump(mode="json")
+    versions = list(output.get("plan_versions") or [])
+    if versions and versions[-1] == card:
+        versions[-1] = {**card, "meal_target": target_dump}
+    card = {**card, "meal_target": target_dump}
+    dish_types = [r["dish_type"] for r in card.get("recipes") or []]
     note = next((m for m in reversed(output["messages"]) if isinstance(m, AIMessage)), None)
     payload = {
         "status": _plan_status(card),
@@ -116,9 +149,11 @@ def plan_meal(
         ],
         "missing": card.get("missing") or {},
         "defaults_used": output.get("defaults_used") or [],
+        **count_view(target, spec, dish_types),
         **extra,
     }
     update = {key: output.get(key) for key in PERSISTENT_KEYS if key != "reply_plans"}
+    update.update(current_plan=card, plan_versions=versions, meal_target=target_dump)
     # The question for this request is settled: the next new meal under "ask first" is asked
     # again.
     update["asked_question"] = False

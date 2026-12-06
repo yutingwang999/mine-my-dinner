@@ -12,6 +12,7 @@ from langgraph.types import Command
 from minemydinner.agent.actions import action_of
 from minemydinner.agent.graph import REPLAN_BUTTON, _button_card, button_request
 from minemydinner.agent.main.conditions import condition_change
+from minemydinner.agent.main.counts import current_target
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
@@ -85,7 +86,11 @@ def apply_button_tool(runtime: ToolRuntime[MainDeps]) -> Command:
         return Command(update={"messages": [tool_message(runtime, payload)]})
     with runtime.context.session_factory() as session:
         change = condition_change(
-            session, dict(state), request=request, locale=state.get("locale") or "en"
+            session,
+            dict(state),
+            request=request,
+            target=current_target(state),
+            locale=state.get("locale") or "en",
         )
     message = tool_message(runtime, {**condition_payload(change), "button": action})
     if change.card is None:

@@ -19,6 +19,7 @@ from tests.agentfakes import final_proposal
 from tests.planningfakes import L, make_recipe
 from tests.recipefakes import by_zh, seeded  # noqa: F401
 from tests.test_main_conditions import (  # noqa: F401
+    SHORT_TARGET,
     beef,
     conditions_call,
     ids,
@@ -90,6 +91,7 @@ def test_shopping_button_replans_in_code(env, spinach):
     assert out["reply_plans"][final(out).id] == out["current_plan"]
 
 
+@pytest.mark.xfail(reason="Task 7: count buttons change the target", strict=True)
 def test_button_on_kept_change_card_revises(env, beef, veg):
     first = plan_state(env, [beef, veg], meat_dishes=1, vegetable_dishes=1)
     changed = say(env, "no beef tonight", [conditions_call(avoid_add=["牛肉"]), AIMessage("Ok.")])
@@ -108,6 +110,9 @@ def test_button_on_kept_change_card_revises(env, beef, veg):
         "status",
         "removed",
         "kept_conflicts",
+        "target",
+        "target_from_defaults",
+        "present",
         "count_gaps",
         "count_surplus",
         "must_unmet",
@@ -117,9 +122,10 @@ def test_button_on_kept_change_card_revises(env, beef, veg):
     # The unlocked dish that still fits stays.
     assert ids(out["current_plan"]) == [veg.id]
     assert out["current_plan"]["spec"]["meat_dishes"] is None
-    # The change turn stated no count: "any mix" works from the plan shown (`any_mix_request`).
-    assert out["request"]["meat_dishes"] is None and out["request"]["dishes"] == 1
-    assert payload["count_gaps"] == {}
+    # "荤素都行" keeps the target's total and frees its split (decision 7).
+    assert out["request"]["meat_dishes"] is None and out["request"]["dishes"] == 2
+    assert out["meal_target"]["dishes"] == 2 and out["meal_target"]["meat_dishes"] is None
+    assert payload["count_gaps"] == {"dishes": 1}
     assert out["plan_request"] == out["request"]
     assert len(out["plan_versions"]) == len(changed["plan_versions"]) + 1
     assert out["constraints"]["meal_avoid"] == ["牛肉"]
@@ -161,12 +167,15 @@ def test_button_without_request_card(env):
 
 def test_replan_after_change_with_sides_below_total(env, beef, veg, meat):
     plan_state(env, [beef, veg], meat_dishes=1, vegetable_dishes=1)
-    counts = {"dishes": 3, "meat_dishes": 1, "vegetable_dishes": 1}
-    changed = say(env, "three dishes", [conditions_call(counts=counts), AIMessage("Ok.")])
+    # Until `change_counts` exists: the target "three dishes" sets, applied by a rule change.
+    three = {**SHORT_TARGET, "dishes": 3, "meat_dishes": 1, "vegetable_dishes": 1}
+    env.graph.update_state(env.config, {"meal_target": three})
+    changed = say(env, "three dishes", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
     stored = ParsedRequest.model_validate(changed["request"])
-    # The stored request's exact sides are below its total: a new request would be asked.
-    assert request_problem(stored, exact_sides_below_total=True) is not None
-    assert request_problem(stored, exact_sides_below_total=False) is None
+    # The stored request writes the target's exact sides below its total as the minimums they
+    # are (`planned_request`), so even a new meal from it asks nothing.
+    assert (stored.meat_bound, stored.vegetable_bound) == ("at_least", "at_least")
+    assert request_problem(stored, exact_sides_below_total=True) is None
     wanted = [beef.id, veg.id, meat.id]
     out = say(env, REPLAN_MESSAGE["en"], [final_proposal(wanted), AIMessage("Again.")])
     payload = button_result(out)
@@ -225,6 +234,7 @@ def slow_plan(env, session, veg) -> dict:
     return changed
 
 
+@pytest.mark.xfail(reason="Task 7: count buttons change the target", strict=True)
 def test_fewer_dishes_on_change_card_reports_the_surplus(env, session, veg):
     changed = slow_plan(env, session, veg)
     env.model.sent.clear()
@@ -240,6 +250,7 @@ def test_fewer_dishes_on_change_card_reports_the_surplus(env, session, veg):
     assert ids(out["current_plan"]) == ids(changed["current_plan"])
 
 
+@pytest.mark.xfail(reason="Task 7: count buttons change the target", strict=True)
 def test_model_call_of_apply_button_on_a_button_turn_does_nothing(env, session, veg):
     changed = slow_plan(env, session, veg)
     out = say(
@@ -255,18 +266,17 @@ def test_model_call_of_apply_button_on_a_button_turn_does_nothing(env, session, 
     assert out["current_plan"]["spec"]["dishes"] == 1
 
 
-def test_fewer_dishes_replaces_an_owed_count(env, beef, meat, veg):
+@pytest.mark.xfail(reason="Task 7: the fewer_dishes button lowers the target", strict=True)
+def test_fewer_dishes_lowers_the_target(env, beef, meat, veg):
     changed = short_thread(env, beef, meat, veg)
     assert "fewer_dishes" in changed["current_plan"]["next_actions"]
     out = say(env, ACTION_MESSAGES["en"]["fewer_dishes"], [AIMessage("Fewer it is.")])
     payload = button_result(out)
     assert payload["status"] == "changed"
-    # Pins today's button rule, not a decided one: the button's count replaces the one the
-    # plan owed, and it is one fewer than the dishes shown (`on_plan_counts`, shared with the
-    # workflow), not one fewer than the plan asks for. Open in docs/phase-1-carryover.md
-    # ("one owner of the dish counts", (e)).
-    assert out["request"]["dishes"] == 1
-    assert out["current_plan"]["spec"]["dishes"] == 1
+    # The button counts from the target (3 = 2 + 1), not from the dishes shown: the side with
+    # a gap (meat) loses the dish, so the short card now passes its counts.
+    assert out["meal_target"]["dishes"] == 2
+    assert (out["meal_target"]["meat_dishes"], out["meal_target"]["vegetable_dishes"]) == (1, 1)
+    assert out["current_plan"]["spec"]["dishes"] == 2
     assert payload["count_gaps"] == {}
-    assert payload["count_surplus"]["dishes"] == 1
-    assert not out["current_plan"].get("count_owed")
+    assert payload["count_surplus"] == {}

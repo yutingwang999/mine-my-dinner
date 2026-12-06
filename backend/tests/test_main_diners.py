@@ -22,8 +22,10 @@ from tests.agentfakes import final_proposal
 from tests.planningfakes import L, make_recipe, self_diner, stock
 from tests.recipefakes import seeded  # noqa: F401
 from tests.test_main_conditions import (  # noqa: F401
+    SHORT_TARGET,
     beef,
     conditions_call,
+    counts,
     ids,
     plan_state,
     short_thread,
@@ -116,7 +118,8 @@ def test_friend_with_rule_removes_breaker(env, alex, shrimp, veg):
     assert len(tool_results(out, "change_diners")) == 1
 
 
-def test_headcount_rise_reports_count_gap(env, beef_free_plan):
+@pytest.mark.xfail(reason="Task 7: change_diners changes the target", strict=True)
+def test_headcount_rise_reports_count_gap(env, default_plan):
     out = say(env, "two more people are coming", [diners_call(headcount=4), AIMessage("Ok.")])
     (card,) = out["__interrupt__"]
     assert card.value["kind"] == "diners"
@@ -129,7 +132,7 @@ def test_headcount_rise_reports_count_gap(env, beef_free_plan):
     assert payload["count_gaps"] == {"soups": 1}
     assert payload["removed"] == []
     assert payload["remake_advised"] is False
-    assert ids(out["current_plan"]) == ids(beef_free_plan["current_plan"])
+    assert ids(out["current_plan"]) == ids(default_plan["current_plan"])
     assert out["constraints"]["headcount"] == 4
     assert out["settled_diners"]["headcount"] == 4
     assert out["plan_request"]["headcount"] == 4
@@ -139,9 +142,10 @@ def test_headcount_rise_reports_count_gap(env, beef_free_plan):
 
 
 @pytest.fixture
-def beef_free_plan(env, veg, meat) -> dict:
-    """A plan of two dishes for two people, the card confirmed as the user and one other."""
-    request = {"dishes": 2, "soups": 0, "headcount": 2, "others_mentioned": True}
+def default_plan(env, veg, meat) -> dict:
+    """A plan for two people with the default counts (two dishes, no soup), the card confirmed
+    as the user and one other."""
+    request = {"headcount": 2, "others_mentioned": True}
     out = say(
         env,
         "dinner for two",
@@ -246,6 +250,7 @@ def test_locked_breaker_is_kept_and_no_remake_advised(env, alex, shrimp, veg):
     assert ids(out["current_plan"]) == [shrimp.id]
 
 
+@pytest.mark.xfail(reason="Task 7: change_diners changes the target", strict=True)
 def test_stated_counts_override_the_moved_counts(env, veg, meat):
     plan_state(env, [meat, veg])
     out = say(
@@ -303,7 +308,7 @@ def test_remake_advised_counts_only_live_dishes(env, session, alex, shrimp, veg)
     assert ids(out["current_plan"]) == [veg.id]
 
 
-def test_headcount_move_keeps_an_owed_count(env, beef, meat, veg):
+def test_headcount_move_keeps_a_stated_target(env, beef, meat, veg):
     changed = short_thread(env, beef, meat, veg)
     assert changed["constraints"]["headcount"] == 1
     out = say(
@@ -316,9 +321,11 @@ def test_headcount_move_keeps_an_owed_count(env, beef, meat, veg):
     out = resume(env, {card.id: {"selected": [me.id], "headcount": 2, "others_answer": "none"}})
     payload = tool_result(out)
     assert payload["headcount"] == {"before": 1, "after": 2}
-    # One to two people adds a dish to the three the plan asks for (two present, one owed).
-    assert out["current_plan"]["spec"]["dishes"] == 4
-    assert payload["count_gaps"] == {"dishes": 2}
+    # The user stated the counts: a new headcount does not move them (decision 5), and the
+    # meat dish missing since "no beef" is still asked for.
+    assert out["meal_target"] == SHORT_TARGET
+    assert counts(out["current_plan"]["spec"]) == (3, 2, 1)
+    assert payload["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
 
 
 # The stored request after a diner change keeps the meal's full counts (browser check of plan
@@ -349,13 +356,12 @@ def stored_spec(request: dict) -> PlanSpec:
     return spec
 
 
-def test_two_to_three_people_then_plan_again(env, beef_free_plan, meat, veg, soup):
+@pytest.mark.xfail(reason="Task 7: change_diners changes the target", strict=True)
+def test_two_to_three_people_then_plan_again(env, default_plan, meat, veg, soup):
     out = headcount_to(env, 3)
     payload = tool_result(out)
     assert payload["count_gaps"] == {"soups": 1}
     assert (out["current_plan"]["spec"]["dishes"], out["current_plan"]["spec"]["soups"]) == (2, 1)
-    for key in ("request", "plan_request"):
-        assert out[key]["dishes"] == 2 and out[key]["soups"] == 1, key
     spec = stored_spec(out["plan_request"])
     assert (spec.dishes, spec.soups) == (2, 1)
     wanted = [meat.id, veg.id, soup.id]
@@ -366,8 +372,9 @@ def test_two_to_three_people_then_plan_again(env, beef_free_plan, meat, veg, sou
     assert sorted(ids(again["current_plan"])) == sorted(wanted)
 
 
+@pytest.mark.xfail(reason="Task 7: change_diners changes the target", strict=True)
 def test_three_to_five_people_keeps_the_soup(env, meat, veg, soup):
-    request = {"dishes": 2, "soups": 1, "headcount": 3, "others_mentioned": True}
+    request = {"headcount": 3, "others_mentioned": True}
     planned = say(
         env,
         "dinner for three",
@@ -386,14 +393,15 @@ def test_three_to_five_people_keeps_the_soup(env, meat, veg, soup):
     assert planned["constraints"]["headcount"] == 3
     out = headcount_to(env, 5)
     payload = tool_result(out)
-    # Three to five people moves the dishes from two to three; the soup stays one.
+    # Counts from the defaults: three to five people moves the dishes from two to three; the
+    # soup stays one.
     assert payload["count_gaps"] == {"dishes": 1}
-    for key in ("request", "plan_request"):
-        assert out[key]["dishes"] == 3 and out[key]["soups"] == 1, key
+    assert (out["meal_target"]["dishes"], out["meal_target"]["soups"]) == (3, 1)
     spec = stored_spec(out["plan_request"])
     assert (spec.dishes, spec.soups) == (3, 1)
 
 
+@pytest.mark.xfail(reason="Task 7: change_diners changes the target", strict=True)
 def test_people_facts_counts_replace_the_stored_counts(env, veg, meat):
     plan_state(env, [meat, veg], meat_dishes=1, vegetable_dishes=1)
     out = say(
@@ -408,7 +416,7 @@ def test_people_facts_counts_replace_the_stored_counts(env, veg, meat):
     # The stated total replaces the whole count group: the old split is gone.
     assert stored["dishes"] == 3
     assert stored["meat_dishes"] is None and stored["vegetable_dishes"] is None
-    assert stored["soups"] is None
+    assert not stored["soups"]
     assert tool_result(out)["count_gaps"] == {"dishes": 1}
 
 
@@ -430,29 +438,36 @@ def test_stored_sides_below_the_total_are_minimums(env, beef, veg):
     (card,) = planned["__interrupt__"]
     me = self_diner(env.session)
     resume(env, {card.id: {"selected": [me.id], "headcount": 2, "others_answer": "none"}})
-    counts = {"dishes": 3, "meat_dishes": 1, "vegetable_dishes": 1}
-    changed = say(env, "three dishes", [conditions_call(counts=counts), AIMessage("Ok.")])
+    # Until `change_counts` exists: the target "three dishes" sets, applied by a rule change.
+    three = {
+        **SHORT_TARGET, "dishes": 3, "meat_dishes": 1, "vegetable_dishes": 1,
+    }
+    env.graph.update_state(env.config, {"meal_target": three})
+    changed = say(
+        env, "three dishes", [conditions_call(time_limit_min=120), AIMessage("Ok.")]
+    )
     spec = changed["current_plan"]["spec"]
     # Two exact sides below the total: one dish of either kind is owed.
     assert (spec["dishes"], spec["meat_dishes"], spec["vegetable_dishes"]) == (3, 1, 1)
     out = headcount_to(env, 3)
     stored = out["plan_request"]
-    assert (stored["dishes"], stored["soups"]) == (3, 1)
+    # Stated counts: the new headcount adds no soup (decision 5).
+    assert (stored["dishes"], stored["soups"]) == (3, 0)
     assert (stored["meat_dishes"], stored["vegetable_dishes"]) == (1, 1)
     assert stored["meat_bound"] == stored["vegetable_bound"] == "at_least"
     # A new meal from this request is no contradiction, and asks the same counts.
     parsed = ParsedRequest.model_validate(stored)
     assert request_problem(parsed) is None
-    assert (stored_spec(stored).dishes, stored_spec(stored).soups) == (3, 1)
+    assert (stored_spec(stored).dishes, stored_spec(stored).soups) == (3, 0)
 
 
-def test_second_headcount_move_keeps_the_count_owed(env, beef, meat, veg):
+def test_second_headcount_move_keeps_a_stated_target(env, beef, meat, veg):
     short_thread(env, beef, meat, veg)
     first = headcount_to(env, 2)
-    # One to two people adds a dish to the three asked (two present, one owed).
-    assert first["current_plan"]["count_owed"] == {"dishes": 2}
+    assert first["current_plan"]["meal_target"] == SHORT_TARGET
     out = headcount_to(env, 3)
     spec = out["current_plan"]["spec"]
-    # Two to three people adds a soup; the two dishes still owed stay.
-    assert (spec["dishes"], spec["soups"]) == (4, 1)
-    assert tool_result(out)["count_gaps"] == {"dishes": 2, "soups": 1}
+    # Stated counts: neither move adds a dish or a soup; the missing meat dish stays.
+    assert (spec["dishes"], spec["soups"]) == (3, 0)
+    assert out["meal_target"] == SHORT_TARGET
+    assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}

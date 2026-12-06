@@ -25,7 +25,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh, unmet_for_user
-from minemydinner.agent.change_rules import COUNT_OWED, owed_after
 from minemydinner.agent.plan_card import build_dishes_card, card_base
 from minemydinner.agent.saving import card_version
 from minemydinner.models import Diner, Ingredient, Recipe
@@ -500,17 +499,11 @@ def _restored_card(
         notes=notes,
     )
     # The request the version was built from (and `plan_kept`), so a next-action button on the
-    # restored card changes that request in code (plan 3b-1b spec 5.5).
-    for key in ("request", "plan_kept"):
+    # restored card changes that request in code (plan 3b-1b spec 5.5); on an agent thread,
+    # the version's meal target too.
+    for key in ("request", "plan_kept", "meal_target"):
         if key in model:
             card[key] = model[key]
-    # The counts the version still owes (agent engine, `COUNT_OWED`), against the dishes it
-    # keeps today; a workflow version has none.
-    owed = owed_after(
-        model.get(COUNT_OWED), card["spec"], [r["dish_type"] for r in card["recipes"]]
-    )
-    if owed:
-        card[COUNT_OWED] = owed
     return card
 
 
@@ -698,14 +691,9 @@ def apply_edit(
         model_index=model_index,
         locale=locale,
     )
-    # An agent-engine card owes the dishes an earlier change of conditions could not fill
-    # (`COUNT_OWED`); a hand edit keeps what still stands and never adds to it. Workflow
-    # cards have none.
-    owed = owed_after(
-        current.get(COUNT_OWED), card["spec"], [r["dish_type"] for r in card["recipes"]]
-    )
-    if owed:
-        card[COUNT_OWED] = owed
+    # An agent-engine card carries its meal target; a workflow card has none.
+    if "meal_target" in current:
+        card["meal_target"] = current["meal_target"]
     if editing:
         versions[-1] = card
     else:

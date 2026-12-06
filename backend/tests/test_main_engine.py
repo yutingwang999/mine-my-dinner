@@ -379,6 +379,40 @@ def test_make_plan_passes_the_stated_headcount(env, veg):
     ]
 
 
+def test_typed_replan_keeps_a_stated_target(env, veg):
+    flow = RecordingFlow()
+    context = main_context(env.deps)
+    context.plan_flow = flow
+    stated = {
+        "dishes": 4, "meat_dishes": 1, "vegetable_dishes": 1,
+        "meat_bound": "exact", "vegetable_bound": "exact",
+        "soups": 0, "staples": 0, "desserts": 0, "snacks": 0, "from_defaults": False,
+    }
+    say(env, "earlier", [AIMessage("Earlier reply.")])
+    env.graph.update_state(env.config, {"meal_target": stated})
+
+    def replan(text: str) -> dict:
+        env.model.replies = [
+            make_plan_call({"brief": "Plan again.", "request": {}}),
+            AIMessage("Shop or not?"),
+        ]
+        env.graph.invoke(
+            {"messages": [HumanMessage(text)], "locale": "en"}, env.config, context=context
+        )
+        return flow.inputs[-1]["request"]
+
+    # "重新规划一下" with no count plans the stated target again, not the defaults. Exact
+    # sides below the total are minimums (`ranges_for`), so the request says so.
+    request = replan("重新规划一下")
+    assert request["dishes"] == 4
+    assert (request["meat_dishes"], request["vegetable_dishes"]) == (1, 1)
+    assert request["meat_bound"] == request["vegetable_bound"] == "at_least"
+    # A target from the defaults is derived from the defaults again.
+    env.graph.update_state(env.config, {"meal_target": {**stated, "from_defaults": True}})
+    request = replan("换一桌")
+    assert all(request.get(name) is None for name in ("dishes", "meat_dishes", "soups"))
+
+
 def test_make_plan_result_names_a_shortfall(env, veg):
     # The library has no soup, so feasibility stops the plan before the planner runs.
     args = {"brief": "One dish and a soup.", "request": {"dishes": 1, "soups": 1}}

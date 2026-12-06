@@ -10,13 +10,14 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command
 
-from minemydinner.agent.change_rules import COUNT_GROUP, carry_unstated, owed_counts
+from minemydinner.agent.change_rules import COUNT_GROUP, carry_unstated
 from minemydinner.agent.change_text import open_conflict_ids
 from minemydinner.agent.diner_change import moved_counts, must_change, people_constraints, remakes
 from minemydinner.agent.edits import locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, live_plan
 from minemydinner.agent.labels import current_table
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
+from minemydinner.agent.main.counts import current_target
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
@@ -136,16 +137,17 @@ def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) ->
         # workflow's people turn count them.
         live, _ = live_plan(session, plan)
         present = count_categories(r["dish_type"] for r in live["recipes"])
-        # The headcount moves the counts the plan asks for: the dishes present and the ones
-        # it still owes from an earlier change (`owed_counts`), so a move never drops them.
-        owed = owed_counts(live)
-        wanted = {name: n + owed.get(name, 0) for name, n in present.items()}
         states_counts = any(stated.get(name) is not None for name in COUNT_FIELDS)
-        moved = {} if states_counts else moved_counts(old, new, wanted)
+        moved = {} if states_counts else moved_counts(old, new, present)
         request = changed_request(base, stated, new, moved)
         _adopt_labels(output.get("diner_labels"))
         change = condition_change(
-            session, dict(state), request=request, people_set=people_set, locale=locale
+            session,
+            dict(state),
+            request=request,
+            target=current_target(state),
+            people_set=people_set,
+            locale=locale,
         )
     payload = {**condition_payload(change), "headcount": {"before": old, "after": new}}
     update: dict[str, Any] = {**asked, "settled_diners": settled}

@@ -30,7 +30,7 @@ Side = Literal["meat_dishes", "vegetable_dishes"]
 _MEAL_CATEGORIES = ("dishes", "soups", "staples", "desserts", "snacks")
 _BOUND_OF = {"meat_dishes": "meat_bound", "vegetable_dishes": "vegetable_bound"}
 # The count fields and bounds a target owns in a spec or a request.
-_TARGET_FIELDS = (*COUNT_FIELDS, "meat_bound", "vegetable_bound")
+TARGET_FIELDS = (*COUNT_FIELDS, "meat_bound", "vegetable_bound")
 
 
 class MealTarget(BaseModel):
@@ -326,9 +326,18 @@ def apply_count_change(
     return MealTarget(**counts, from_defaults=False)
 
 
+def current_target(values: dict) -> MealTarget:
+    """The thread's target (`values["meal_target"]`). An agent thread with a plan always has
+    one (no fallback for older threads); raises `ValueError` when there is none."""
+    dump = values.get("meal_target")
+    if dump is None:
+        raise ValueError("The thread has no meal target")
+    return MealTarget.model_validate(dump)
+
+
 def target_from_spec(spec: dict, from_defaults: bool) -> MealTarget:
     """The target of a spec dump. A stated side with no bound is exact."""
-    values = {name: spec.get(name) for name in _TARGET_FIELDS}
+    values = {name: spec.get(name) for name in TARGET_FIELDS}
     for name in ("soups", "staples", "desserts", "snacks"):
         values[name] = values[name] or 0
     for side, bound in _BOUND_OF.items():
@@ -338,7 +347,7 @@ def target_from_spec(spec: dict, from_defaults: bool) -> MealTarget:
 
 def spec_with_target(spec: dict, target: MealTarget) -> dict:
     """A spec dump with its count fields and bounds replaced by the target's."""
-    return {**spec, **target.model_dump(include=set(_TARGET_FIELDS))}
+    return {**spec, **target.model_dump(include=set(TARGET_FIELDS))}
 
 
 def request_counts(target: MealTarget) -> dict:
@@ -346,7 +355,26 @@ def request_counts(target: MealTarget) -> dict:
     came from the defaults, so planning takes the defaults itself."""
     if target.from_defaults:
         return {}
-    return target.model_dump(include=set(_TARGET_FIELDS))
+    return target.model_dump(include=set(TARGET_FIELDS))
+
+
+def planned_request(request: dict, target: MealTarget) -> dict:
+    """`request` with its whole count group replaced by the target's (`request_counts`; all
+    null while the target came from the defaults), so a new plan from it plans the target.
+    Two exact sides below the total are minimums (`ranges_for`) and are written so, as
+    `at_least`: a new plan from the request then asks no contradiction question
+    (`request_problem`)."""
+    counts = request_counts(target)
+    sides = [counts.get(side) for side in SPLIT_CATEGORIES]
+    exact = all(counts.get(bound) == "exact" for bound in _BOUND_OF.values())
+    if None not in sides and exact and sum(sides) < counts["dishes"]:
+        counts.update(meat_bound="at_least", vegetable_bound="at_least")
+    return {
+        **request,
+        **{name: None for name in TARGET_FIELDS},
+        "range_fields": [],
+        **counts,
+    }
 
 
 def count_surplus(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:

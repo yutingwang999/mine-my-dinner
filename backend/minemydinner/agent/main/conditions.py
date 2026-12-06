@@ -1,6 +1,7 @@
-"""A change of conditions on the current plan, in code (plan 2a): counts, mode, time limit,
-must and prefer use, this meal's avoidances, and who eats. Shared by the main agent's
-`change_conditions`, `change_diners` and `apply_button`.
+"""A change of conditions on the current plan, in code (plan 2a): mode, time limit, must and
+prefer use, this meal's avoidances, and who eats. The counts are the meal target's
+(agent/main/counts.py), given by the caller: a rule change never changes them. Shared by the
+main agent's `change_conditions`, `change_diners` and `apply_button`.
 
 The steps follow the workflow's `build_change` (agent/graph.py) without its frame and picker:
 the new request, the problem check, the spec with its fix-ups, the meal-avoid categories, the
@@ -15,7 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import next_actions, unmet_for_user
-from minemydinner.agent.change_rules import COUNT_OWED, count_gaps, owed_counts, revision_spec
+from minemydinner.agent.change_rules import stated_conditions
 from minemydinner.agent.change_step import conditions_changed
 from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.change_text import (
@@ -31,9 +32,14 @@ from minemydinner.agent.follow_up import FollowUpReading, request_after, stated_
 from minemydinner.agent.frame import RULE_BREAKS, breaking_from
 from minemydinner.agent.graph import _reply_card, live_plan
 from minemydinner.agent.main.context import EVERY_DINER_CODE, conflict_code, rule_text
-from minemydinner.agent.main.counts import count_surplus
+from minemydinner.agent.main.counts import (
+    MealTarget,
+    count_view,
+    planned_request,
+    spec_with_target,
+)
 from minemydinner.agent.plan_card import meal_constraints, with_meal_avoid
-from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest, request_problem
+from minemydinner.agent.request import ParsedRequest, request_problem
 from minemydinner.planning.composition import count_categories
 from minemydinner.planning.context import MEAL_KEY, load_planning_context
 from minemydinner.planning.validate import Finding, PlanSpec, validate_plan
@@ -45,7 +51,6 @@ WARNING_CODES = ("H1", "H3", "H6")
 _NO_BUTTON_CODES = ("H2", "H5")
 # The people fields of the constraints: a change in any of them is a change of who eats.
 _PEOPLE_FIELDS = ("diner_ids", "headcount", "unconfirmed_diners")
-_COUNT_KEYS = (*COUNT_FIELDS, "meat_bound", "vegetable_bound")
 
 
 class RemovedDish(BaseModel):
@@ -67,13 +72,14 @@ class ConditionChange(BaseModel):
     card: dict | None = None
     removed: list[RemovedDish] = Field(default_factory=list)
     kept_conflicts: list[RemovedDish] = Field(default_factory=list)
+    # The meal target the spec's counts come from.
+    target: MealTarget
     # Stock, cookware and time problems of the dishes left, in `unmet_for_user` words.
     warnings: list[str] = Field(default_factory=list)
-    # Category -> how many dishes the plan lacks against the new spec.
-    count_gaps: dict[str, int] = Field(default_factory=dict)
-    # Category -> how many dishes the plan has over the new spec, on the same keys. Code
-    # removes none of them: the agent does (`change_plan`) or asks which.
-    count_surplus: dict[str, int] = Field(default_factory=dict)
+    # The counts the tool result shows (`count_view`): the target, the present counts, and the
+    # gaps and surplus of the dishes left against the target. Code removes no surplus dish:
+    # the agent does (`change_plan`) or asks which. Empty when no card was made.
+    view: dict = Field(default_factory=dict)
     must_unmet: list[str] = Field(default_factory=list)
     # The `request_problem` code of a contradictory request.
     problem: str | None = None
@@ -142,6 +148,7 @@ def condition_change(
     *,
     reading: FollowUpReading | None = None,
     request: dict | None = None,
+    target: MealTarget,
     people_set: dict | None = None,
     locale: str,
 ) -> ConditionChange:
@@ -151,6 +158,10 @@ def condition_change(
     one is given. `people_set` replaces `values["constraints"]` as the people the constraints
     are built on (a diner change). Removed and kept dishes name their rules by "Diner N"
     label from the active label scope, so call it inside a tool.
+
+    The spec's counts come from `target` alone; the request's own counts are checked for a
+    contradiction (`request_problem`) and then replaced by the target's (`planned_request`),
+    so the card's request plans the target again.
 
     On a contradictory request the outcome has no card and keeps the plan's spec, but its
     constraints are built from `people_set` when given (as `build_change`'s unclear exit: a
@@ -183,6 +194,7 @@ def condition_change(
             **{
                 "request": new_request,
                 "spec": plan["spec"],
+                "target": target,
                 "constraints": kept,
                 "defaults_used": list(plan.get("defaults_used") or []),
                 **fields,
@@ -196,20 +208,17 @@ def condition_change(
     )
     if problem:
         return outcome(problem=problem)
-    # A reading's counts are this message's own, so a stated count binds even when it equals
-    # the plan's request; a button's request compares whole (as `build_change`).
-    previous = base if reading is None else {
-        k: v for k, v in base.items() if k not in COUNT_FIELDS
-    }
-    # The dishes the plan was already short of stay owed: a count the request does not change
-    # keeps them, where the workflow's revision would lower it to the dishes present. A dish
-    # removed by hand is never owed (`owed_counts`).
-    owed = owed_counts(plan)
+    # The request's counts are the target's from here on (none while it came from the
+    # defaults, so planning it again takes the defaults).
+    new_request = planned_request(new_request, target)
     try:
-        spec = revision_spec(plan, previous, new_request, owed=owed)
+        spec = PlanSpec.model_validate(
+            {**plan["spec"], **stated_conditions(base, new_request)}
+        )
+        spec = _cleared_conditions(spec, base, new_request)
+        spec = PlanSpec.model_validate(spec_with_target(spec.model_dump(), target))
     except ValidationError:
         return outcome(problem="invalid_counts")
-    spec = _cleared_conditions(spec, base, new_request)
 
     if reading is None:
         # An empty list never clears the plan's avoidance on a button's request.
@@ -265,13 +274,12 @@ def condition_change(
     gone = {d.recipe_id for d in removed}
     left = [i for i in ids if i not in gone]
 
-    # The counts a change that states none would have: the plan's own with what it owes
-    # (`revision_spec`).
-    baseline = revision_spec(plan, None, {}, owed=owed)
+    # The same target as the plan's card: no count changed (the spec's counts are the
+    # target's).
     unchanged = (
         not deleted
         and not removed
-        and all(getattr(spec, k) == getattr(baseline, k) for k in _COUNT_KEYS)
+        and plan.get("meal_target") == target.model_dump(mode="json")
         and not conditions_changed(plan, spec.model_dump(), constraints["meal_avoid"])
         and constraints["meal_avoid_categories"] == (plan.get("meal_avoid_categories") or {})
         and _same_people(values["constraints"], constraints)
@@ -301,11 +309,7 @@ def condition_change(
     card["notes"] = deleted_note(values["current_plan"], deleted)
     card = _reply_card(card, new_request, plan_kept=True)
     card["next_actions"] = button_actions(card["spec"], result.violations)
-    gaps = count_gaps(spec, [types[i] for i in left])
-    if gaps:
-        # Every gap this change leaves is owed by the plan until a dish fills it or a count
-        # the user states replaces it.
-        card[COUNT_OWED] = gaps
+    card["meal_target"] = target.model_dump(mode="json")
     return outcome(
         **fields,
         card=card,
@@ -316,8 +320,7 @@ def condition_change(
             for v in result.violations
             if v.code in WARNING_CODES
         ],
-        count_gaps=gaps,
-        count_surplus=count_surplus(spec, [types[i] for i in left]),
+        view=count_view(target, card["spec"], [types[i] for i in left]),
         must_unmet=sorted(must_unmet_names(result.violations)),
     )
 
