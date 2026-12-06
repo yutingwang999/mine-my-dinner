@@ -718,7 +718,7 @@
     },
     "action": {
       "switch_to_shopping": "允许购物",
-      "fewer_dishes": "少做几道菜",
+      "fewer_dishes": "少做一道菜",
       "drop_time_limit": "不限时间",
       "relax_split": "荤素都行",
       "relax_named": "指定食材可不用",
@@ -805,7 +805,7 @@
     "replanMessage": "按同样的要求重新规划",
     "actionMessage": {
       "switch_to_shopping": "允许购物",
-      "fewer_dishes": "少做几道菜",
+      "fewer_dishes": "少做一道菜",
       "drop_time_limit": "不限时间",
       "relax_split": "荤素都行",
       "relax_named": "不一定要用指定的食材"

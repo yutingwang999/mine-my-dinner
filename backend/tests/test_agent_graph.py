@@ -3014,7 +3014,7 @@ def test_fewer_dishes_after_a_failed_add_shows_the_button_apart(revise_env):
         "- Slot 0: one more meat or vegetable dish the user asked for, either kind" in text
         and "Slot 1" not in text
     )
-    assert latest_record(env).request["messages"] == ["少做几道菜"]
+    assert latest_record(env).request["messages"] == ["少做一道菜"]
 
 
 def test_over_time_limit_sentence_in_both_languages():

@@ -67,6 +67,7 @@ def plan_meal(
     headcount: int | None,
     *,
     brief: str | None = None,
+    target: MealTarget | None = None,
     flow_extra: dict[str, Any] | None = None,
     payload_extra: dict[str, Any] | None = None,
 ) -> Command:
@@ -79,17 +80,24 @@ def plan_meal(
     thread whose target the user stated plans that target again ("重新规划一下"); a target from
     the defaults is derived from the defaults again. The plan's target is then the held one,
     or the planned spec's counts, from the defaults when the request stated no count. A plan
-    returned short keeps its target; the shortfall shows as a gap."""
+    returned short keeps its target; the shortfall shows as a gap.
+
+    `target` (a button's, or "plan again"'s) is planned whatever counts the request states:
+    the request's count group is replaced by it (`planned_request`)."""
     deps = runtime.context
     state = runtime.state
-    held = state.get("meal_target")
-    held = MealTarget.model_validate(held) if held is not None else None
-    if held is not None and held.from_defaults:
-        held = None
-    if held is not None and not _states_counts(request):
-        request = planned_request(request, held)
+    if target is not None:
+        request = planned_request(request, target)
+        held = None if target.from_defaults else target
     else:
-        held = None
+        held = state.get("meal_target")
+        held = MealTarget.model_validate(held) if held is not None else None
+        if held is not None and held.from_defaults:
+            held = None
+        if held is not None and not _states_counts(request):
+            request = planned_request(request, held)
+        else:
+            held = None
     stated = _states_counts(request)
     flow_input = {
         # First, so this call's request replaces the thread's stored one (a persistent key).

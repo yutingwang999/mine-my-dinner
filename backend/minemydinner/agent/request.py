@@ -43,14 +43,14 @@ REPLAN_MESSAGE = {"zh": "按同样的要求重新规划", "en": "Plan again with
 ACTION_MESSAGES = {
     "zh": {
         "switch_to_shopping": "允许购物",
-        "fewer_dishes": "少做几道菜",
+        "fewer_dishes": "少做一道菜",
         "drop_time_limit": "不限时间",
         "relax_split": "荤素都行",
         "relax_named": "不一定要用指定的食材",
     },
     "en": {
         "switch_to_shopping": "Allow shopping",
-        "fewer_dishes": "Fewer dishes",
+        "fewer_dishes": "One dish fewer",
         "drop_time_limit": "No time limit",
         "relax_split": "Any mix of meat and vegetable dishes is fine",
         "relax_named": "The named ingredients are optional",

@@ -718,7 +718,7 @@
     },
     "action": {
       "switch_to_shopping": "Allow shopping",
-      "fewer_dishes": "Fewer dishes",
+      "fewer_dishes": "One dish fewer",
       "drop_time_limit": "No time limit",
       "relax_split": "Any mix is fine",
       "relax_named": "Named ingredients optional",
@@ -805,7 +805,7 @@
     "replanMessage": "Plan again with the same request",
     "actionMessage": {
       "switch_to_shopping": "Allow shopping",
-      "fewer_dishes": "Fewer dishes",
+      "fewer_dishes": "One dish fewer",
       "drop_time_limit": "No time limit",
       "relax_split": "Any mix of meat and vegetable dishes is fine",
       "relax_named": "The named ingredients are optional"

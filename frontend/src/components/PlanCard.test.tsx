@@ -36,7 +36,7 @@ describe("PlanCard", () => {
     );
     expect(screen.getByText(/check the actual ingredients for allergens/)).toBeInTheDocument();
     expect(screen.getByText(/Every plan found had a dish/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Fewer dishes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "One dish fewer" })).toBeInTheDocument();
   });
 
   it("states defaulted values", () => {
@@ -85,7 +85,7 @@ describe("PlanCard", () => {
     expect(screen.getByText("葱花蛋: 1 ingredient missing (葱)")).toBeInTheDocument();
     expect(within(screen.getByRole("group")).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Allow shopping",
-      "Fewer dishes",
+      "One dish fewer",
       "No time limit",
     ]);
     await userEvent.click(screen.getByRole("button", { name: "Allow shopping" }));
@@ -490,7 +490,7 @@ describe("PlanCard unknown actions", () => {
     renderWithProviders(
       <PlanCard plan={plan({ next_actions: ["fewer_dishes", "brand_new" as never] })} />,
     );
-    expect(within(screen.getByRole("group")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Fewer dishes"]);
+    expect(within(screen.getByRole("group")).getAllByRole("button").map((b) => b.textContent)).toEqual(["One dish fewer"]);
   });
 
   it("disables every action when it is not actionable", () => {
@@ -501,7 +501,7 @@ describe("PlanCard unknown actions", () => {
         onAction={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "Fewer dishes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "One dish fewer" })).toBeDisabled();
     expect(screen.queryByRole("link")).toBeNull();
   });
 });

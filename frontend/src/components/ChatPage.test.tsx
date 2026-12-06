@@ -675,7 +675,7 @@ describe("ChatPage", () => {
     setup({ "GET /api/chat/threads/t5": () => twoPlans });
     expect(await screen.findByText("Second plan.")).toBeInTheDocument();
     expect(screen.getAllByText(/check the actual ingredients for allergens/)).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Fewer dishes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "One dish fewer" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Allow shopping" })).toBeEnabled();
   });
 
@@ -690,7 +690,7 @@ describe("ChatPage", () => {
     await send("thanks");
     expect(await screen.findByText("Just chatting.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Allow shopping" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Fewer dishes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "One dish fewer" })).toBeDisabled();
   });
 
   it("disables the newest card while a question is pending", async () => {
@@ -716,7 +716,7 @@ describe("ChatPage", () => {
       "POST /api/chat/threads/t1/messages": () => stream(frame("plan", plan({ next_actions: ["fewer_dishes"] })), DONE),
     });
     await send("dinner");
-    expect(await screen.findByRole("button", { name: "Fewer dishes" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "One dish fewer" })).toBeEnabled();
     expect(screen.getAllByRole("listitem").filter((li) => li.className.includes("chat-assistant"))).toHaveLength(1);
   });
 
