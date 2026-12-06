@@ -51,8 +51,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | From the main agent design | 1 | 0 | 0 | 0 |
 | Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
-| Deferred from the dish counts plan | 15 | 0 | 0 | 7 |
-| **Total** | **293** | **47** | **11** | **146** |
+| Deferred from the dish counts plan | 19 | 0 | 0 | 7 |
+| **Total** | **297** | **47** | **11** | **146** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1462,6 +1462,10 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **`change_conditions` can still relax the split through `any_mix` (final review) (→ plan 4: drop `any_mix` from `ConditionArgs`, or document it in the tool text / `main_v4`).** `ConditionArgs` inherits `any_mix` from `ReadConditions`, and `change_conditions` turns it into a `RelaxSplit` on the target: a second route besides `change_counts` `relax_split`, although `main_v3` says `change_conditions` does not change counts.
 - `Open` **A contradictory people-stated count in `change_diners` keeps the old target (final review) (→ a follow-up).** When the counts stated with the people contradict (`change.card is None`), `change_diners` stores the new headcount in `plan_request` but keeps the old target, so a defaults target shows the old headcount's defaults in the `Counts:` line until the next replan. Rare, and it corrects itself on the next plan.
 - `Open` **`change_counts` `set` cannot state a bound on an existing plan (final review) (→ plan 4 tool revision / `main_v4`).** "At least one meat dish" on a plan has no `set` form (sides are exact), while `make_plan` and `change_diners` keep `at_least` bounds.
+- `Open` **"少做一道菜" is offered when only a soup (or another non-dish category) falls short (browser check of the dish counts plan) (→ a product decision by the user; both engines).** "两菜一汤，只用冰箱里的" gave `no_plan` because the fridge makes no soup; the card still offered "少做一道菜", which lowers the main dishes (2 → 1) and cannot help, so the plan failed again. `card_text.next_actions` offers `fewer_dishes` for any `_FEWER_DISHES_CODES` reason, and `FewerDishes` / `_fewer_dishes` lower only `dishes`. Options: do not offer it when the only short categories are soups, staples, desserts or snacks (offer dropping that category instead), or let the button take the dish from the short category.
+- `Open` **`search_recipes` with a Chinese `dish_type` finds nothing (browser check of the dish counts plan) (→ plan 4 tool revision or `main_v4`).** The agent called `search_recipes {"dish_type": "汤"}` and got no hits; the filter matches only the English type names (`soup`). It recovered with `{"query": "汤"}`. Either accept the Chinese names in the filter or tell the agent the allowed values.
+- `Open` **Agent wording after count results (browser check of the dish counts plan) (→ plan 4, `main_v4`).** (1) After `change_diners` with `defaults_moved` and a soup gap, the agent asked whether to add a soup instead of filling the gap with `change_plan` (acceptable, but `main_v3` says to fill gaps). (2) On a `no_plan` result short only of a soup it said "主菜的部分应该没问题" without evidence. (3) A stray space in "你 的规则不变", and "人数据默认设的" for "人数是按默认设的".
+- `Open` **Recipe data seen in the browser check of the dish counts plan (→ library data cleanup).** "肉末" in 肉末茄子煲 is linked to 牛肉末, and 蒜苗炒肉 lists both 猪肉 and 牛肉 for its "肉", so "不要牛肉" removes or flags both; 炒蘑菇 is typed `meat dish`. The conflict checks are right for the data; the data is doubtful.
 
 <details>
 <summary>Closed items (7)</summary>
