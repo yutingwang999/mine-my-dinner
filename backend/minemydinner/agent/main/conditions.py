@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from minemydinner.agent.card_text import next_actions, unmet_for_user
 from minemydinner.agent.change_rules import COUNT_OWED, count_gaps, owed_counts, revision_spec
 from minemydinner.agent.change_step import conditions_changed
+from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.change_text import (
     carried_overrides,
     deleted_note,
@@ -204,7 +205,9 @@ def condition_change(
         )
 
     problem = request_problem(
-        ParsedRequest.model_validate(new_request), exact_sides_below_total=False
+        ParsedRequest.model_validate(new_request),
+        exact_sides_below_total=False,
+        table=load_default_table(session),
     )
     if problem:
         return outcome(problem=problem)

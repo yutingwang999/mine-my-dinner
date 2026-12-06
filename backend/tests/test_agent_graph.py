@@ -28,6 +28,7 @@ from minemydinner.agent.graph import (
 )
 from minemydinner.agent.actions import apply_action
 from minemydinner.agent.card_text import next_actions, reason_text
+from minemydinner.agent.default_table import save_default_table
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import (
     PROMPT_VERSION,
@@ -261,6 +262,18 @@ def test_ask_first_still_asks_the_mode_after_a_contradiction_is_fixed(graph_env,
     fixed = {"dishes": 2, "meat_dishes": 1, "vegetable_dishes": 1}
     out = resume(graph_env, "两个菜，一荤一素", parse=fixed)
     assert [i.value for i in out["__interrupt__"]] == [{"kind": "question", "fields": ["mode"]}]
+
+
+def test_saved_table_total_counts_toward_too_many(graph_env):
+    # The 3-person row (10, 2) is the default total for a side named "at least": with 2 soups
+    # and a staple the meal is 13 items, which is asked about, not planned (and not a crash).
+    rows = ((1, 0), (2, 0), (10, 2), (2, 1), (3, 1), (3, 1))
+    save_default_table(graph_env.session, rows)
+    request = {
+        "headcount": 3, "meat_dishes": 1, "meat_bound": "at_least", "soups": 2, "staples": 1,
+    }
+    out = plan(graph_env, "三个人，至少一个荤菜，两个汤，一个主食", parse=request)
+    assert out["__interrupt__"][0].value["problem"] == "too_many"
 
 
 def test_contradiction_with_an_empty_answer_does_not_loop(graph_env):

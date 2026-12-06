@@ -437,7 +437,18 @@
     "allergen": "Allergen",
     "text": "Description",
     "deleteFriendNotice": "This friend's dietary rules are deleted too. Saved menus are not affected. Conversations that mention this friend must be deleted separately in the <link>conversation list</link>.",
-    "noRules": "No rules."
+    "noRules": "No rules.",
+    "defaultCounts": {
+      "title": "Default dish counts",
+      "hint": "Used when you give no counts",
+      "row": "{count, plural, one {# person} other {# people}}",
+      "rowOrMore": "{count} or more people",
+      "dishes": "Dishes",
+      "soups": "Soups",
+      "save": "Save",
+      "restore": "Restore defaults",
+      "invalid": "Dishes are 1 to 12, soups 0 to 11, and together at most 12."
+    }
   },
   "ruleType": {
     "allergy": "Allergy",

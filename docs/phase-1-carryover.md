@@ -51,7 +51,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | From the main agent design | 1 | 0 | 0 | 0 |
 | Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
 | Deferred from the main agent plan 2a | 13 | 5 | 0 | 1 |
-| **Total** | **279** | **49** | **11** | **136** |
+| Deferred from the dish counts plan | 4 | 0 | 0 | 0 |
+| **Total** | **283** | **49** | **11** | **136** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1424,3 +1425,10 @@ Decisions and minor findings deferred during the task reviews of the main agent 
   - Status (2026-12-06): the main agent plan 2a, final review fixes. `condition_change` returns `count_surplus` (category: how many dishes the plan has over the new spec, on the same keys as `count_gaps`), and `condition_payload` passes it to the agent, so a lower count from `change_diners` or the "fewer dishes" button is visible; code still removes no dish (`tests/test_main_conditions.py` `test_lowered_counts_show_a_surplus`, `tests/test_main_buttons.py` `test_fewer_dishes_on_change_card_reports_the_surplus`). Left for `main_v3` (plan 4): the frozen `main_v2` does not say that one extra side dish shows under both its side key and `dishes` (`{"dishes": 1, "vegetable_dishes": 1}` is one dish), as in `count_gaps`.
 
 </details>
+
+## Deferred from the dish counts plan
+
+- `Open` **`_fewer_dishes` counts from the built-in table (task 1 review) (→ Task 7 or a follow-up).** `actions.py` `_total` / `_fewer_dishes` use the built-in default table when the request has no total, so with an edited table, "fewer dishes" on the workflow can count from the wrong base. Task 7 covers the agent engine only.
+- `Open` **`DefaultCountsEditor.tsx` repeats the count limit (task 1 review) (→ any later touch of the editor).** `MAX_TOTAL = 12` is written again in the component instead of being shared with the backend `MAX_TOTAL_COUNT`.
+- `Open` **The default-counts editor gives little feedback (task 1 review) (→ UI polish).** It shows no confirmation after a successful Save, and "Restore defaults" drops unsaved edits without asking.
+- `Open` **`change_diners` moves counts by the built-in table (task 1 review) (→ Task 7).** The agent engine's `change_diners` (`agent/main/tools_diners.py:144`) uses the built-in table until Task 7 removes that call.

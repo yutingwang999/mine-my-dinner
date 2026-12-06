@@ -353,3 +353,26 @@
     display: block;
   }
 }
+
+/* The default dish counts: one line per headcount. */
+.default-counts-rows {
+  list-style: none;
+  display: grid;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+
+.default-counts-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.default-counts-row > strong {
+  min-width: 9rem;
+}
+
+.default-counts-row .mini-field input[type="number"] {
+  width: 4.5rem;
+}
