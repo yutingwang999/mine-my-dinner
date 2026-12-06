@@ -31,9 +31,10 @@ from minemydinner.agent.follow_up import FollowUpReading, request_after, stated_
 from minemydinner.agent.frame import RULE_BREAKS, breaking_from
 from minemydinner.agent.graph import _reply_card, live_plan
 from minemydinner.agent.main.context import EVERY_DINER_CODE, conflict_code, rule_text
+from minemydinner.agent.main.counts import count_surplus
 from minemydinner.agent.plan_card import meal_constraints, with_meal_avoid
 from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest, request_problem
-from minemydinner.planning.composition import count_categories, side_ranges
+from minemydinner.planning.composition import count_categories
 from minemydinner.planning.context import MEAL_KEY, load_planning_context
 from minemydinner.planning.validate import Finding, PlanSpec, validate_plan
 
@@ -96,22 +97,6 @@ def _cleared_conditions(spec: PlanSpec, base: dict, request: dict) -> PlanSpec:
         if (base.get(name) or []) != (request.get(name) or []):
             updates[name] = list(request.get(name) or [])
     return spec.model_copy(update=updates) if updates else spec
-
-
-def _count_surplus(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:
-    """How many dishes of each category the plan has over the spec: each exact count, and the
-    high end of each meat or vegetable range (a meat or vegetable dish over its side is also
-    one over `dishes` when the total is met). A gap is no surplus."""
-    present = count_categories(dish_types)
-    surplus = {}
-    for name in ("dishes", "soups", "staples", "desserts", "snacks"):
-        extra = present[name] - (getattr(spec, name) or 0)
-        if extra > 0:
-            surplus[name] = extra
-    for side, (_, high) in side_ranges(spec).items():
-        if present[side] - high > 0:
-            surplus[side] = present[side] - high
-    return surplus
 
 
 def _rule_words(session: Session, values: dict, findings: list[Finding], locale: str) -> str:
@@ -332,7 +317,7 @@ def condition_change(
             if v.code in WARNING_CODES
         ],
         count_gaps=gaps,
-        count_surplus=_count_surplus(spec, [types[i] for i in left]),
+        count_surplus=count_surplus(spec, [types[i] for i in left]),
         must_unmet=sorted(must_unmet_names(result.violations)),
     )
 
