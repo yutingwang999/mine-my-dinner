@@ -17,7 +17,7 @@ from minemydinner.agent.graph import GraphDeps
 from minemydinner.agent.labels import replace_nicknames, restore_labels
 from minemydinner.agent.main import turn
 from minemydinner.agent.main.engine import MAIN_MODEL_CALL_LIMIT, build_main_graph, main_context
-from minemydinner.agent.main.tools_plan import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.turn import GUARANTEE_REPLY, LIMIT_REPLY
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import MAIN_PROMPT_VERSION, set_request_style
@@ -426,13 +426,27 @@ def test_used_main_prompts_are_frozen():
     from minemydinner.agent.request import PROMPT_DIR
 
     # Each was used by records, so a change is a new version, never an edit: main_v1 by
-    # chat agent evaluation round 0 (the runs/20261205T14*-both and 20261205T15*-both folders).
+    # chat agent evaluation round 0 (the runs/20261205T14*-both and 20261205T15*-both folders);
+    # main_v2 by round 1 (the runs/20261205T19*-both folders).
     frozen = {
         "main_v1": "e44580cb90adb1bed6ca33742369e898867508de6154803fc2bfe7df158fa312",
+        "main_v2": "d72cf9751e8b7f8a0f7d403e30a7757c917810b5ecdd0c8e8bbb4bd03033dd7c",
     }
     for version, digest in frozen.items():
         text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
         assert hashlib.sha256(text).hexdigest() == digest, version
+
+
+def test_main_prompt_names_every_tool():
+    from minemydinner.agent.main.tools import ALL_TOOLS
+    from minemydinner.agent.main.tools_button import APPLY_BUTTON
+    from minemydinner.agent.request import load_prompt
+
+    # Every tool the model may call is taught by the prompt; apply_button is run by code only.
+    assert MAIN_PROMPT_VERSION == "main_v2"
+    prompt = load_prompt("main")
+    missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and t.name not in prompt]
+    assert missing == []
 
 
 def test_open_tool_calls_get_an_answer_in_the_request():

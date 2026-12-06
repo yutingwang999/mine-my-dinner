@@ -16,6 +16,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
 import minemydinner.evaluation.planning as module
+from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.evaluation.planning import (
     AGENT_EVAL_TASK,
     RunOutcome,
@@ -103,7 +104,7 @@ def test_engine_agent_runs_scenario_and_scores(tmp_path, eval_db):  # noqa: F811
     assert len(capped.failures) == 1 and "model calls" in capped.failures[0]
     # The judged run is the planner's, not the agent's turn record.
     assert fits.planning_run_id is not None
-    assert fits.record["planning_run"]["prompt_version"] != "main_v1"
+    assert fits.record["planning_run"]["prompt_version"] != MAIN_PROMPT_VERSION
     [turn] = fits.transcript
     assert turn["user"] == "今晚一个人吃，一个菜。"
     assert turn["assistant"] == [AGENT_REPLY]

@@ -1,0 +1,183 @@
+"""The main agent's condition tool: `change_conditions` changes the counts, mode, time limit,
+must and prefer use and this meal's avoidances of the current plan, in code
+(`condition_change`). Unlocked dishes that now break a rule leave the plan; the agent fills
+any gap with `change_plan`."""
+
+from typing import Any
+
+from langchain.tools import ToolRuntime
+from langchain_core.tools import BaseTool, tool
+from langgraph.types import Command
+from pydantic import Field
+from sqlalchemy.orm import Session
+
+from minemydinner.agent.change_rules import fold
+from minemydinner.agent.follow_up import FollowUpReading, ReadConditions, ReadCounts
+from minemydinner.agent.main.conditions import ConditionChange, condition_change
+from minemydinner.agent.main.context import rule_text
+from minemydinner.agent.main.state import MainDeps
+from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.plan_card import meal_rules
+from minemydinner.agent.request import ReadAvoidGroup
+
+
+class ConditionArgs(ReadConditions):
+    """The conditions the user changes on the current plan."""
+
+    counts: ReadCounts = Field(
+        default_factory=ReadCounts,
+        description=(
+            "Only the counts the user changes, absolute for the whole plan; all null when the "
+            "user changes none."
+        ),
+    )
+    avoid_add: list[str] = Field(
+        default_factory=list,
+        description="Things to leave out of this meal from now on, for no one in particular.",
+    )
+    avoid_remove: list[str] = Field(
+        default_factory=list,
+        description=(
+            "This meal's avoidances the user takes back, in any language. Naming one food of "
+            "a whole kind of food the meal avoids takes back the whole kind."
+        ),
+    )
+    avoid_groups: list[ReadAvoidGroup] = Field(
+        default_factory=list,
+        description=(
+            "The words of avoid_add that mean a whole kind of food, each with its dictionary "
+            "category. A word that means one food is not listed."
+        ),
+    )
+
+
+def _avoid_names(session: Session, word: str, categories: dict[str, str]) -> set[str]:
+    """The folded names a stored avoidance word answers to: the word itself, and both names
+    of every ingredient it resolves to (`meal_rules`), so a group word answers to each of its
+    members."""
+    names = {fold(word)}
+    for rule in meal_rules(session, [word], categories):
+        if rule.ingredient_id is not None:
+            for locale in ("zh", "en"):
+                names.add(fold(rule_text(session, locale, ingredient_id=rule.ingredient_id)))
+    return names
+
+
+def meal_avoid_after(
+    session: Session,
+    current: list[str],
+    categories: dict[str, str],
+    add: list[str],
+    remove: list[str],
+) -> tuple[list[str], list[str]]:
+    """This meal's whole avoidance list after a change, and the removal words that match no
+    stored word. A removal word takes back a stored word when it equals (folded) the word or
+    a name of an ingredient the word resolves to; for a group word that is the whole group.
+    The new words follow, without repeats."""
+    folded = [fold(word) for word in remove if word.strip()]
+    matched: set[str] = set()
+    words: list[str] = []
+    seen: set[str] = set()
+    for word in current:
+        hits = _avoid_names(session, word, categories) & set(folded)
+        matched |= hits
+        if word.strip() and not hits and fold(word) not in seen:
+            seen.add(fold(word))
+            words.append(word.strip())
+    for word in add:
+        if word.strip() and fold(word) not in seen:
+            seen.add(fold(word))
+            words.append(word.strip())
+    unmatched = [word.strip() for word in remove if word.strip() and fold(word) not in matched]
+    return words, unmatched
+
+
+def condition_payload(
+    change: ConditionChange, not_avoided: list[str] | None = None
+) -> dict[str, Any]:
+    """What the model reads of a change of conditions. Built only from label-only fields:
+    the request, constraints and card can carry diners' and guests' names. `not_avoided`:
+    the words to take back that this meal did not avoid."""
+    extra = {"not_avoided": list(not_avoided)} if not_avoided else {}
+    if change.problem is not None:
+        return {"status": "unclear", "problem": change.problem, **extra}
+    if change.card is None:
+        return {"status": "unchanged", **extra}
+    return {
+        **extra,
+        "status": "changed",
+        "removed": [d.model_dump() for d in change.removed],
+        "kept_conflicts": [d.model_dump() for d in change.kept_conflicts],
+        "count_gaps": change.count_gaps,
+        "count_surplus": change.count_surplus,
+        "must_unmet": change.must_unmet,
+        "warnings": change.warnings,
+    }
+
+
+def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
+    """The state a change with a card writes: a new plan version, the turn's card, and the
+    spec, constraints and request it was built from."""
+    card = change.card
+    return {
+        "current_plan": card,
+        "plan_versions": [*(state.get("plan_versions") or []), card],
+        "turn_card": card,
+        "spec": change.spec,
+        "constraints": change.constraints,
+        "request": change.request,
+        "plan_request": change.request,
+        "defaults_used": change.defaults_used,
+    }
+
+
+@tool(
+    "change_conditions",
+    args_schema=ConditionArgs,
+    description=(
+        "Change the conditions of the current plan: counts, mode, time limit, ingredients to "
+        "use, and this meal's avoidances. Give only what the user changes. Code applies it: "
+        "dishes that now break a rule or this meal's avoidance are removed, unless the user "
+        "added or kept them (then they stay as kept_conflicts). Returns status changed with "
+        "removed and kept_conflicts (each with the rule it breaks), count_gaps (category: how "
+        "many dishes the plan now lacks; fill them with change_plan), count_surplus (category: "
+        "how many dishes the plan now has over the counts; remove them with change_plan, or "
+        "ask which), must_unmet (named "
+        "ingredients no dish uses) and warnings (stock, cookware, time); unchanged; unclear "
+        "with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove "
+        "words this meal did not avoid."
+    ),
+)
+def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:
+    state = runtime.state
+    plan = state.get("current_plan")
+    if not plan or not plan.get("recipes"):
+        return Command(update={"messages": [tool_message(runtime, {"status": "no_plan"})]})
+    args = ConditionArgs.model_validate(fields)
+    with runtime.context.session_factory() as session:
+        meal_avoid, not_avoided = meal_avoid_after(
+            session,
+            list(plan.get("meal_avoid") or []),
+            plan.get("meal_avoid_categories") or {},
+            args.avoid_add,
+            args.avoid_remove,
+        )
+        reading = FollowUpReading(
+            kind="change",
+            counts=args.counts,
+            conditions=ReadConditions.model_validate(
+                args.model_dump(include=set(ReadConditions.model_fields))
+            ),
+            meal_avoid=meal_avoid,
+            avoid_groups=args.avoid_groups,
+        )
+        change = condition_change(
+            session, dict(state), reading=reading, locale=state.get("locale") or "en"
+        )
+    message = tool_message(runtime, condition_payload(change, not_avoided))
+    if change.card is None:
+        return Command(update={"messages": [message]})
+    return Command(update={**condition_update(state, change), "messages": [message]})
+
+
+CONDITION_TOOLS: list[BaseTool] = [change_conditions_tool]

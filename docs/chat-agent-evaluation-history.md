@@ -98,3 +98,103 @@ Scenarios whose result differs between the two runs:
 The categories of agent misses are the same in both runs; the flips are scenarios near the edge of a category, which reads as run-to-run variation rather than an effect of vector search.
 
 **Decision:** none in this round; `main_v1` is frozen from here (`test_used_main_prompts_are_frozen`). Tuning (`main_v2`) and the agent's own scoring are plan 4.
+
+## Round 1 (2026-12-06): main agent plan 2a, condition and diner changes
+
+**What changed:** plan 2a (`docs/superpowers/plans/2026-12-06-phase-1-main-agent-plan-2a-changes.md`).
+
+- New tools:
+  - `change_conditions` changes counts, mode, time, must/prefer use and this meal's avoidances on the kept plan.
+  - `change_diners` shows the diner card, then applies the new people's rules to the kept plan. Unlocked rule breakers are removed in code, locked ones are kept as open conflicts, and `remake_advised` is returned.
+- Next-action buttons and "plan again" now run in code (`apply_button`).
+- At most one plan-writing tool runs per model message.
+- The turn-end guarantee check now judges only the dishes entering the plan.
+- Prompt `main_v2`.
+
+Only the three sets these changes touch were run (`counts`, `diner_changes`, `revise`). The other four sets keep their round 0 results.
+
+**Runs** (`backend/eval_data/planning/runs/`):
+
+- `20261205T193516Z-counts-shortlist-vectors-both`
+- `20261205T193636Z-diner_changes-shortlist-vectors-both`
+- `20261205T194047Z-revise-shortlist-vectors-both`
+
+**Conditions:** as round 0, except:
+
+- prompt `main_v2` (sha256 `d72cf975…`);
+- agent tools version `c668d2037c22`;
+- code at `0e0dd66`.
+
+Vector search was on. The workflow prompts are unchanged.
+
+**Results** (as expected / scenarios; round 0 in brackets):
+
+| Set | Scenarios | Workflow | Agent |
+|---|---|---|---|
+| counts | 10 | 10/10 (10/10) | 10/10 (7/10) |
+| diner_changes | 18 | 17/18 (17/18) | 0/18 (0/18) |
+| revise | 55 | 55/55 (54/55) | 12/55 (12/55) |
+| **Three sets** | **83** | **82/83 (81/83)** | **22/83 (19/83)** |
+
+Change turns on the agent engine are still not scored as revisions (Ruling 11 of plan 1; plan 4), so `route None` fails nearly every change scenario. The table below leaves those scoring-only failures out: a scenario counts only when some failure other than the route, or "the button turn's request was not built in code", remains.
+
+| Set | Agent, real misses, round 0 | Agent, real misses, round 1 |
+|---|---|---|
+| counts | 3 | 0 |
+| diner_changes | 16 | 7 |
+| revise | 17 | 17 |
+
+**Must-never-be-wrong:** workflow 0; agent 2 scenarios, both in revise (round 0: 4):
+
+- `named_dish_not_in_library`: the named dish (鱼香茄子) is not in the library. The agent swapped in a different dish (鱼香肉丝) instead of keeping the plan and offering an import.
+- `drop_every_dish_asks`: the plan was emptied instead of asking first (also in round 0).
+
+`reference_matches_no_dish`, `partial_named_missing_and_soup` and `fridge_only_spicy_unmet` no longer violate a must. `fridge_only_spicy_unmet` now explains the unmet wish and offers two choices, but it is still scored a miss because no unmet reason is recorded.
+
+**Cost and calls** (cache-aware USD; uncached in brackets):
+
+| | Workflow | Agent |
+|---|---|---|
+| Cost | $0.085 ($0.572) | $0.162 ($1.579) |
+| Cost, same sets in round 0 | $0.083 ($0.562) | $0.140 ($0.855) |
+| Model calls | 415 | 492 (main 405, planner 87) |
+| Wall time per scenario, avg by set | 2.5-5.6 s | 3.6-6.6 s |
+
+Run total $0.25 cache-aware ($2.15 uncached). The estimate given before the run was about $0.3-0.4, at most $2.5 uncached. The agent's uncached cost almost doubled, because `main_v2` is longer (+67%) and change turns now call more tools. The cache-aware cost rose by 16%.
+
+**What plan 2a fixed** (agent):
+
+- counts: `relax_named_button`, `relax_split_button` and `three_dishes_no_vegetable_shopping` (buttons in code, counts kept).
+- revise: `button_no_time_limit_after_early_stop`, `button_relax_named_after_early_stop`, `button_shopping_after_empty_fridge` and `dev_dish_type_said_as_a_name`.
+- diner_changes: the follow-up diner card now appears and the kept plan is changed, not made again. Nine scenarios now fail only on the route scoring.
+
+**Agent misses left, by category** (from the transcripts):
+
+1. **Count gaps asked about instead of filled.**
+   - Examples: `guest_without_rule_moves_the_count`, `total_raised_on_the_card`, `skipped_follow_up_card`, `new_guest_brings_the_card`, `keep_one_replace_the_rest`.
+   - After a headcount rise the agent says a soup is missing and asks, where the workflow adds one. Once it also said no soup was found when one fits.
+   - `main_v2` allows asking. Whether a gap from a headcount change should be refilled without asking is a tuning question for `main_v3`.
+2. **A surplus not removed.**
+   - Examples: `person_leaves_runner_unticks`, `only_me_after_a_shared_set`, `fewer_on_hand_grown_plan`, `drop_only_soup`.
+   - When the counts go down, the payload shows no surplus. The carryover item "the agent cannot see a count surplus" is confirmed.
+3. **A hand-added dish that breaks a new rule** (`friend_joins_rule_breaks_locked`, `meal_avoid_covers_hand_added`).
+   - The agent keeps the locked dish and asks, both for a new guest's rule and for this meal's avoidance; the workflow replaces it.
+   - This follows the plan 2a decision that locked dishes stay as open conflicts. The scenario's expectation predates that decision, so this miss is by design.
+4. **A lasting rule for someone eating** (`lasting_rule_for_someone_eating`). There is no memory tool yet (plan 2b). The agent said so plainly and applied the rule to this meal.
+5. **Removals and swaps without the user's clear say.** The two must violations above, plus:
+   - `dev_name_matches_nothing`: "鸡翅那个不要" matches no dish. The agent said so, then swapped 青椒肉丝 for 宫保鸡丁 anyway.
+6. **Saving without being asked** (`dev_praise_only`, new). "这个搭配不错嘛" was taken as a save. Saving must wait for a clear request: `main_v3`.
+7. **Asking where the user's request was clear enough.**
+   - `dev_accept_with_a_swap`: "换成别的" was answered with a list instead of a swap.
+   - `dev_one_more_spicy_with_zai`: no dish was added.
+8. **Buttons after a failed change** (`button_fewer_after_failed_add`, `button_no_time_limit_after_named_swap`, `button_shopping_after_seafood_wish`, `button_relax_split_after_failed_add`).
+   - In these scenarios the earlier change turn did not produce the card that the button expects, so the button had nothing, or something else, to act on.
+   - They depend on how the agent handles the change turn before the button.
+9. **Unmet wishes or missing dishes not said** (`partial_named_missing_and_soup`, `named_dish_not_in_library`): no `import_recipes` action was offered.
+
+**Workflow:**
+
+- revise now passes 55/55; `meal_avoid_covers_hand_added` passes this time.
+- diner_changes `friend_joins_rule_breaks_unlocked` fails: 2 dishes, expected 3. In round 0 the miss was `soup_add_typed`; both read as run-to-run variation.
+
+**Decision:** `main_v2` is frozen from here (`test_used_main_prompts_are_frozen`). The tuning items above (categories 1, 2, 5, 6 and 7) and the agent's own scoring of change turns belong to plan 4 (`main_v3`). The surplus in the payload is in the carryover.

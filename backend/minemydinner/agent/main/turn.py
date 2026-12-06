@@ -1,6 +1,7 @@
 """The main agent's turn middleware: the turn's record and fields at its start, the label
-context around every model and tool call, the context block, solo tools, and the end of the
-turn (the card on the final reply, the guarantee check and the fixed limit reply)."""
+context around every model and tool call, the context block, buttons run in code, solo tools,
+and the end of the turn (the card on the final reply, the guarantee check and the fixed limit
+reply)."""
 
 import dataclasses
 import uuid
@@ -23,12 +24,13 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.change_text import carried_overrides
-from minemydinner.agent.edits import _conflicts
+from minemydinner.agent.edits import _conflicts, locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
 from minemydinner.agent.main.state import merge_labels
-from minemydinner.agent.main.tools_plan import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
@@ -48,7 +50,17 @@ GUARANTEE_REPLY = {
     "en": "That change did not pass the checks, so the plan stays as it was.",
 }
 # Tools that raise interrupts: they run alone, so a resume never runs a sibling twice.
-SOLO_TOOLS = {"make_plan", "confirm_conflicts"}
+SOLO_TOOLS = {"make_plan", "confirm_conflicts", "change_diners", APPLY_BUTTON}
+# Tools that write the plan (`current_plan`, `plan_versions`, `turn_card`, which have no
+# reducer): one model message runs at most one of them.
+PLAN_WRITING_TOOLS = {
+    "make_plan",
+    "change_plan",
+    "confirm_conflicts",
+    "change_conditions",
+    "change_diners",
+    APPLY_BUTTON,
+}
 OMITTED_TOOL_RESULT = "[earlier tool result omitted]"
 # The thread's keys a failed guarantee check puts back. The reply cards stay (the turn's card
 # is never attached), and so does the label table, which only grows: numbers already sent to
@@ -84,14 +96,15 @@ def _labels(deps: GraphDeps, state: dict) -> tuple[LabelTable, LabelContext]:
 
 
 def _open_conflicts(session: Session, values: dict, ids: list[int]) -> set[tuple]:
-    """The keys of the plan's H2 conflicts no override of the plan covers (`Conflict.key()`),
-    for its dishes `ids` that are in the library."""
+    """The (recipe id, `Conflict.key()`) of the plan's H2 conflicts no override of the plan
+    covers, for its dishes `ids` that are in the library."""
     plan = values["current_plan"]
     ctx = load_planning_context(session, meal_constraints(values))
     result = validate_plan(
         session, ctx, PlanSpec.model_validate(plan["spec"]), ids, carried_overrides(plan, ids)
     )
-    return {c.key() for c in _conflicts(session, values, result.violations, _locale(values))}
+    found = _conflicts(session, values, result.violations, _locale(values))
+    return {(c.recipe_id, c.key()) for c in found}
 
 
 def _library_ids(session: Session, plan: dict | None) -> tuple[list[int], list[int]]:
@@ -106,9 +119,11 @@ def _library_ids(session: Session, plan: dict | None) -> tuple[list[int], list[i
 def check_guarantees(session: Session, values: dict, before: dict | None = None) -> list[str]:
     """The guarantees the current plan breaks: "not_in_library" when a dish is not a library
     recipe, "unconfirmed_rule" when a dish breaks a rule no override of the plan covers.
-    With `before` (the thread's keys at the turn's start), a conflict already open in the
-    plan then (a rule added after the plan was made) is not the turn's doing and does not
-    count."""
+    With `before` (the thread's keys at the turn's start) that has a plan, a conflict does not
+    count when (a) the same conflict of the same dish was open in the plan then (judged with
+    the keys of `before`), or (b) the dish was on that plan and is locked in this one (added
+    by hand or covered by an override): the turn kept it. Without a plan before, every dish
+    counts."""
     ids, live = _library_ids(session, values.get("current_plan"))
     if not ids:
         return []
@@ -118,9 +133,11 @@ def check_guarantees(session: Session, values: dict, before: dict | None = None)
     found = _open_conflicts(session, values, live)
     if found and before is not None and before.get("current_plan"):
         earlier = {**values, **before}
-        _, earlier_live = _library_ids(session, earlier["current_plan"])
+        earlier_ids, earlier_live = _library_ids(session, earlier["current_plan"])
         if earlier_live:
             found -= _open_conflicts(session, earlier, earlier_live)
+        kept = set(earlier_ids) & locked_ids(values["current_plan"])
+        found = {item for item in found if item[0] not in kept}
     if found:
         problems.append("unconfirmed_rule")
     return problems
@@ -259,8 +276,31 @@ class ContextMiddleware(AgentMiddleware):
         return handler(request.override(messages=[SystemMessage(block), *messages]))
 
 
+class ButtonMiddleware(AgentMiddleware):
+    """A plan card's button or "plan again" runs in code (`pressed`): while the turn has no
+    tool result yet, the model call is replaced by a call of `apply_button`, and no model is
+    called. The model is called after the tool, for the reply."""
+
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse:
+        state = request.state
+        turn = state["messages"][state.get("turn_start", 0) :]
+        if pressed(state) is None or any(isinstance(m, ToolMessage) for m in turn):
+            return handler(request)
+        call = {
+            "name": APPLY_BUTTON,
+            "args": {},
+            "id": f"{BUTTON_CALL_PREFIX}{state.get('turn_run_id')}",
+            "type": "tool_call",
+        }
+        return ModelResponse(result=[AIMessage("", tool_calls=[call])])
+
+
 class SoloToolMiddleware(AgentMiddleware):
-    """A tool in `SOLO_TOOLS` runs alone: the other calls of its model message are not run."""
+    """A tool in `SOLO_TOOLS` runs alone: the other calls of its model message are not run.
+    Of the calls in `PLAN_WRITING_TOOLS` in one model message only the first runs, so two
+    tools never write the plan in the same step."""
 
     def wrap_tool_call(
         self,
@@ -281,6 +321,21 @@ class SoloToolMiddleware(AgentMiddleware):
             if solo is not None and solo["id"] != call["id"]:
                 return ToolMessage(
                     f"Not run: {solo['name']} must be called alone. Call this again after it.",
+                    tool_call_id=call["id"],
+                    name=call["name"],
+                )
+            # A solo tool wins: it runs, and every other call is refused above.
+            writer = next(
+                (c for c in message.tool_calls if c["name"] in PLAN_WRITING_TOOLS), None
+            )
+            if (
+                solo is None
+                and writer is not None
+                and call["name"] in PLAN_WRITING_TOOLS
+                and writer["id"] != call["id"]
+            ):
+                return ToolMessage(
+                    f"Not run: call this after {writer['name']} has returned.",
                     tool_call_id=call["id"],
                     name=call["name"],
                 )

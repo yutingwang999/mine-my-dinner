@@ -547,6 +547,39 @@ def _button_card(state: ChatState) -> dict | None:
     return None if found is None else found[1]
 
 
+# The plan flow's `button` input on "plan again" (the main agent's `apply_button`): with the
+# fixed text as the last message, the flow's gate checks the request as the workflow's
+# "plan again" does. A typed message that equals the text, planned by `make_plan`, has no
+# `button` and is checked as any new request.
+REPLAN_BUTTON = "replan"
+
+
+def button_request(state: dict, card: dict, action: str) -> tuple[bool, dict]:
+    """A button's turn (spec 5.5): whether it revises the current plan, and the card's request
+    with the button's change, in code. On a revision card that kept the plan the turn revises
+    the current plan again; on any other card it plans from scratch. `card` is the card that
+    offered the button (`_button_card`)."""
+    # A card whose change was done only in part (plan 3b-2 spec 5.5) revises too: the
+    # button re-runs the unfinished parts against the version it shows.
+    unfinished = (card.get(UNFINISHED) or {}).get("reading")
+    revises = bool(card.get("plan_kept") or unfinished) and (
+        state.get("current_plan") is not None
+    )
+    base = card["request"]
+    if revises and action == "relax_split":
+        # Plan 3b-2 change fixes, fix 5: "any mix" keeps the total that turn asked
+        # for, the plan shown and the typed adds it could not make (shared with a
+        # typed any_mix, `any_mix_request`).
+        base = any_mix_request(base, state["current_plan"], card)
+    elif revises and not base.get("counts_stated_now"):
+        # The card's turn stated no count: the counts are the plan the user sees
+        # (3b-1 spec 5.2), so "one fewer" is one fewer than the dishes shown. A turn
+        # that stated counts (a failed "再加一道") keeps them.
+        base = on_plan_counts(base, state["current_plan"])
+    card_spec = relax_split_spec(card) if action == "relax_split" else card.get("spec")
+    return revises, apply_action(base, action, card_spec)
+
+
 # The card field that keeps a kept revision card's turn words, so a button
 # pressed on that card later, after turns without a card, still sees that turn's wish.
 WISH_WORDS = "wish_words"
@@ -837,7 +870,8 @@ PERSISTENT_KEYS: tuple[str, ...] = (
 @dataclass
 class WorkflowNodes:
     """Every node and router `build_graph` registers, under their own names, plus the checks
-    the plan flow's gate reuses (`diner_card_needed`) and the label wrapper (`with_labels`)."""
+    the plan flow's gate reuses (`diner_card_needed`, `friend_deleted_since`) and the label
+    wrapper (`with_labels`)."""
 
     route_intent: Callable
     read_follow_up: Callable
@@ -861,6 +895,7 @@ class WorkflowNodes:
     after_parse: Callable
     after_diners: Callable
     diner_card_needed: Callable
+    friend_deleted_since: Callable
     with_labels: Callable
 
 
@@ -908,32 +943,12 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             if card is None:
                 # No card to change: no route call; `choose` answers "unclear".
                 return {**fresh, "intent": "plan", "model_calls": []}
-            # Spec 5.5: the card's request with the button's change, in code. On a revision
-            # card that kept the plan the turn revises the current plan again; on any other
-            # card it plans from scratch.
             action = action_of(state["messages"][-1].content)
-            # A card whose change was done only in part (plan 3b-2 spec 5.5) revises too: the
-            # button re-runs the unfinished parts against the version it shows.
-            unfinished = (card.get(UNFINISHED) or {}).get("reading")
-            revises = bool(card.get("plan_kept") or unfinished) and (
-                state.get("current_plan") is not None
-            )
-            base = card["request"]
-            if revises and action == "relax_split":
-                # Plan 3b-2 change fixes, fix 5: "any mix" keeps the total that turn asked
-                # for, the plan shown and the typed adds it could not make (shared with a
-                # typed any_mix, `any_mix_request`).
-                base = any_mix_request(base, state["current_plan"], card)
-            elif revises and not base.get("counts_stated_now"):
-                # The card's turn stated no count: the counts are the plan the user sees
-                # (3b-1 spec 5.2), so "one fewer" is one fewer than the dishes shown. A turn
-                # that stated counts (a failed "再加一道") keeps them.
-                base = on_plan_counts(base, state["current_plan"])
-            card_spec = relax_split_spec(card) if action == "relax_split" else card.get("spec")
+            revises, request = button_request(state, card, action)
             return {
                 **fresh,
                 "intent": "revise" if revises else "plan",
-                "request": apply_action(base, action, card_spec),
+                "request": request,
                 "button": action,
                 "model_calls": [],
             }
@@ -3063,6 +3078,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         after_parse=after_parse,
         after_diners=after_diners,
         diner_card_needed=diner_card_needed,
+        friend_deleted_since=friend_deleted_since,
         with_labels=with_labels,
     )
 
@@ -3154,10 +3170,18 @@ def build_plan_flow(deps: GraphDeps) -> CompiledStateGraph:
     def plan_gate(state: ChatState) -> Command:
         """What the request still needs before planning: an answer to a count problem or to
         the ask-first fields ends the flow with a gate; the style question and the diner
-        card run as nodes. The flow always plans a new meal, so two exact sides below the
-        total are a problem."""
+        card run as nodes. The flow plans a new meal, so two exact sides below the total are
+        a problem. A button's request (`_button_turn`) and "plan again" (`_reuses_parse` with
+        `REPLAN_BUTTON`) are checked as the workflow checks them (`choose`, `after_parse`):
+        a button's request is complete (no count check, no question); "plan again" reuses
+        a stored request, whose exact sides may be below the total; on both the diner card
+        shows only when a settled friend was deleted since."""
         parsed = ParsedRequest.model_validate(state["request"])
-        problem = request_problem(parsed, exact_sides_below_total=True)
+        button = _button_turn(state)
+        replan = state.get("button") == REPLAN_BUTTON and _reuses_parse(state)
+        problem = None if button else request_problem(
+            parsed, exact_sides_below_total=not replan
+        )
         if problem:
             gate = {"kind": "needs_answers", "fields": ["composition"], "problem": problem}
             return Command(update={"plan_gate": gate}, goto=END)
@@ -3165,11 +3189,15 @@ def build_plan_flow(deps: GraphDeps) -> CompiledStateGraph:
             style = get_request_style(session)
         if style is None:
             return Command(update={"plan_gate": None}, goto="ask_style")
-        fields = needs_question(parsed, style)
+        fields = [] if button else needs_question(parsed, style)
         if fields and not state.get("asked_question"):
             gate = {"kind": "needs_answers", "fields": fields}
             return Command(update={"plan_gate": gate, "asked_question": True}, goto=END)
-        if nodes.diner_card_needed(state, parsed):
+        if button or replan:
+            card = nodes.friend_deleted_since(state)
+        else:
+            card = nodes.diner_card_needed(state, parsed)
+        if card:
             return Command(update={"plan_gate": None}, goto="select_diners")
         return Command(update={"plan_gate": None}, goto="load_context")
 
@@ -3200,4 +3228,21 @@ def build_plan_flow(deps: GraphDeps) -> CompiledStateGraph:
     builder.add_edge("load_context", "check_feasibility")
     builder.add_edge("planner", "validate_plan")
     builder.add_edge("present_plan", END)
+    return builder.compile()
+
+
+def build_diner_card_flow(deps: GraphDeps) -> CompiledStateGraph:
+    """The workflow's diner card as its own graph, for a change of who eats on the current
+    plan. Input: the conversation's messages, `locale`, `request` (a ParsedRequest dump with
+    the people facts), `parsed_headcount`, `reading` ({"kind": "people"}, so the card takes
+    its follow-up shape) and the thread's `PERSISTENT_KEYS`. A confirmed card sets
+    `settled_diners`; a skipped one sets `diners_skipped` and keeps the set.
+
+    Compiled with no checkpointer, as `build_plan_flow`: inside a parent's tool its interrupt
+    pauses and resumes through the parent."""
+    nodes = workflow_nodes(deps)
+    builder = StateGraph(ChatState)
+    builder.add_node("select_diners", nodes.with_labels(nodes.select_diners))
+    builder.add_edge(START, "select_diners")
+    builder.add_edge("select_diners", END)
     return builder.compile()

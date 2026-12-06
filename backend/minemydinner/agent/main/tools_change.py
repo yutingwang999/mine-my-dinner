@@ -2,11 +2,10 @@
 `confirm_conflicts` asks the user to confirm the conflicts of the dishes a change adds.
 Only the user's answer to that question grants an override; the agent can never grant one."""
 
-import json
 from typing import Any
 
 from langchain.tools import ToolRuntime
-from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command, interrupt
 from pydantic import ValidationError
@@ -20,14 +19,13 @@ from minemydinner.agent.main.changes import (
     ReplacePair,
     apply_agent_change,
 )
-from minemydinner.agent.main.context import label_table, rule_text
+from minemydinner.agent.main.context import conflict_code, rule_text
 from minemydinner.agent.main.state import MainDeps
+from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.models import Recipe
-from minemydinner.planning.context import MEAL_CODE, MEAL_KEY, load_planning_context
+from minemydinner.planning.context import load_planning_context
 
-# How an unknown-allergen conflict (diner key "*", every diner) is named to the model.
-EVERY_DINER_CODE = "all diners"
 # The key of the resume value that confirms conflicts: {"confirm": [Conflict dumps]}, the
 # conflicts the user saw and confirmed.
 CONFIRM = "confirm"
@@ -38,12 +36,6 @@ _ARGS_TEXT = (
     "quote: the user's own words from this message that ask to drop a locked dish; a "
     "locked dish is removed only with them."
 )
-
-
-def _tool_message(runtime: ToolRuntime, payload: dict[str, Any]) -> ToolMessage:
-    return ToolMessage(
-        json.dumps(payload, ensure_ascii=False), tool_call_id=runtime.tool_call_id
-    )
 
 
 def turn_words(state: dict) -> str:
@@ -59,12 +51,9 @@ def turn_words(state: dict) -> str:
 
 def _model_conflict(session: Session, state: dict, conflict: Conflict) -> dict:
     """A conflict as the model sees it: the diner's label, never a name."""
-    if conflict.diner_key == MEAL_KEY:
-        diner = MEAL_CODE
-    elif conflict.kind == "unknown_allergens":
-        diner = EVERY_DINER_CODE
-    else:
-        diner = label_table(session, state).label_for(conflict.diner_key)
+    diner = conflict_code(
+        session, state, conflict.diner_key, unknown=conflict.kind == "unknown_allergens"
+    )
     locale = state.get("locale") or "en"
     return {
         "recipe_id": conflict.recipe_id,
@@ -114,11 +103,11 @@ def _result(
             "conflicts": shown,
             "refused": outcome.refused,
         }
-        return Command(update={"messages": [_tool_message(runtime, payload)]})
+        return Command(update={"messages": [tool_message(runtime, payload)]})
     card = outcome.plan
     if card is None:
         payload = {"status": "unchanged", "refused": outcome.refused}
-        return Command(update={"messages": [_tool_message(runtime, payload)]})
+        return Command(update={"messages": [tool_message(runtime, payload)]})
     payload = {
         "status": "changed",
         "dishes": [
@@ -134,7 +123,7 @@ def _result(
             "current_plan": card,
             "plan_versions": versions,
             "turn_card": card,
-            "messages": [_tool_message(runtime, payload)],
+            "messages": [tool_message(runtime, payload)],
         }
     )
 
@@ -143,7 +132,7 @@ def _no_plan(runtime: ToolRuntime[MainDeps]) -> Command | None:
     plan = runtime.state.get("current_plan")
     if plan and plan.get("recipes"):
         return None
-    return Command(update={"messages": [_tool_message(runtime, {"status": "no_plan"})]})
+    return Command(update={"messages": [tool_message(runtime, {"status": "no_plan"})]})
 
 
 def _confirmed(answer: Any) -> list[Conflict] | None:
@@ -218,7 +207,7 @@ def confirm_conflicts_tool(
     confirmed = _confirmed(answer)
     if confirmed is None:
         return Command(
-            update={"messages": [_tool_message(runtime, {"status": "declined"})]}
+            update={"messages": [tool_message(runtime, {"status": "declined"})]}
         )
     # Only the conflicts the user saw and confirmed are granted, compared by key. On resume the
     # change is computed again; a conflict that appeared since the question (a rule added in

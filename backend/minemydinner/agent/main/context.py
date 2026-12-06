@@ -15,6 +15,8 @@ from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import get_request_style
 from minemydinner.models import Diner, Ingredient
 from minemydinner.planning.context import (
+    MEAL_CODE,
+    MEAL_KEY,
     MealConstraints,
     RuleRef,
     diner_codes,
@@ -34,6 +36,24 @@ def label_table(session: Session, values: dict) -> LabelTable:
     if active is not None:
         return active
     return LabelTable.from_state(values.get("diner_labels"), self_diner_id(session))
+
+
+# How an unknown-allergen conflict (diner key "*", every diner) is named to the model.
+EVERY_DINER_CODE = "all diners"
+
+
+def conflict_code(
+    session: Session, values: dict, diner_key: str | None, unknown: bool = False
+) -> str:
+    """Who a conflict belongs to, as the model sees it: "This meal" for this meal's own
+    avoidance, "all diners" for unknown allergens, else the diner's "Diner N" label, never a
+    name. The label comes from `label_table`: inside a tool call that is the active label
+    scope, so a label given out here is kept; outside one, a label new to the state is not."""
+    if diner_key == MEAL_KEY:
+        return MEAL_CODE
+    if unknown:
+        return EVERY_DINER_CODE
+    return label_table(session, values).label_for(diner_key)
 
 
 def eater_constraints(values: dict) -> MealConstraints | None:

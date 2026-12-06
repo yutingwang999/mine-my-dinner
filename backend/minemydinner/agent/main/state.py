@@ -66,3 +66,5 @@ class MainDeps:
     graph_deps: GraphDeps
     # The plan flow (`build_plan_flow`), run by the planning tool.
     plan_flow: CompiledStateGraph
+    # The diner card flow (`build_diner_card_flow`), run by `change_diners`.
+    diner_flow: CompiledStateGraph

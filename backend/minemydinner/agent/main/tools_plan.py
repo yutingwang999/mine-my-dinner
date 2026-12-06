@@ -1,32 +1,21 @@
 """The main agent's plan tools: `make_plan` runs the plan flow for a whole new meal, and
 `save_plan` saves the newest card as the save button does."""
 
-import json
 from typing import Any
 
 from langchain.tools import ToolRuntime
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command
 
 from minemydinner.agent.graph import PERSISTENT_KEYS
 from minemydinner.agent.main.state import MainDeps
-from minemydinner.agent.main.tools_change import CHANGE_TOOLS
-from minemydinner.agent.main.tools_read import READ_TOOLS
+from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.request import ParsedRequest
 from minemydinner.agent.saving_flow import save_newest
-from minemydinner.planning.tools import tools_version
 
 
 SAVE_PLAN = "save_plan"
-
-
-def _tool_message(
-    runtime: ToolRuntime, payload: dict[str, Any], name: str | None = None
-) -> ToolMessage:
-    return ToolMessage(
-        json.dumps(payload, ensure_ascii=False), tool_call_id=runtime.tool_call_id, name=name
-    )
 
 
 def conversation(messages: list) -> list:
@@ -58,6 +47,23 @@ def _plan_status(card: dict) -> str:
     ),
 )
 def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
+    # The diner card's total starts from the headcount this request states.
+    return plan_meal(runtime, request.model_dump(), request.headcount, brief=brief)
+
+
+def plan_meal(
+    runtime: ToolRuntime[MainDeps],
+    request: dict,
+    headcount: int | None,
+    *,
+    brief: str | None = None,
+    flow_extra: dict[str, Any] | None = None,
+    payload_extra: dict[str, Any] | None = None,
+) -> Command:
+    """Run the plan flow for a whole new meal from `request` (a ParsedRequest dump): the tool
+    body of `make_plan`, shared with `apply_button`. `headcount` is the one the request states
+    (the diner card's total starts from it); `brief` is recorded when given; `flow_extra` adds
+    to the flow's input and `payload_extra` to the result the model reads."""
     deps = runtime.context
     state = runtime.state
     flow_input = {
@@ -65,29 +71,31 @@ def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[Main
         **{key: state.get(key) for key in PERSISTENT_KEYS},
         "messages": conversation(state["messages"]),
         "locale": state.get("locale") or "en",
-        "request": request.model_dump(),
-        # The diner card's total starts from the headcount this request states.
-        "parsed_headcount": request.headcount,
+        "request": request,
+        "parsed_headcount": headcount,
+        **(flow_extra or {}),
     }
     # The flow's interrupts (style question, diner card) pause the turn here; on resume the
     # tool runs again from the start and the flow resumes from its own checkpoint.
     output = deps.plan_flow.invoke(flow_input)
     run_id = state.get("turn_run_id")
-    if run_id is not None:
+    if run_id is not None and brief is not None:
         # Recorded after the flow, so a resumed run records it once; the record keeps the
         # form sent to models (nicknames replaced).
         deps.recorder.add_event(run_id, {"kind": "brief", "text": deps.client.prepare_text(brief)})
+    extra = payload_extra or {}
     gate = output.get("plan_gate")
     if gate is not None:
         payload = {
             "status": "needs_answers",
             "fields": gate["fields"],
             "problem": gate.get("problem"),
+            **extra,
         }
         return Command(
             update={
                 "asked_question": output.get("asked_question"),
-                "messages": [_tool_message(runtime, payload)],
+                "messages": [tool_message(runtime, payload)],
             }
         )
     card = output["current_plan"]
@@ -108,13 +116,14 @@ def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[Main
         ],
         "missing": card.get("missing") or {},
         "defaults_used": output.get("defaults_used") or [],
+        **extra,
     }
     update = {key: output.get(key) for key in PERSISTENT_KEYS if key != "reply_plans"}
     # The question for this request is settled: the next new meal under "ask first" is asked
     # again.
     update["asked_question"] = False
     return Command(
-        update={**update, "turn_card": card, "messages": [_tool_message(runtime, payload)]}
+        update={**update, "turn_card": card, "messages": [tool_message(runtime, payload)]}
     )
 
 
@@ -134,7 +143,7 @@ def save_plan_tool(runtime: ToolRuntime[MainDeps]) -> Command:
         # The turn's new card reaches reply_plans only at the end of the turn: saving now
         # would save an older card. Only a plan the user has seen is saved.
         return Command(
-            update={"messages": [_tool_message(runtime, {"status": "not_shown_yet"})]}
+            update={"messages": [tool_message(runtime, {"status": "not_shown_yet"})]}
         )
     locale = state.get("locale") or "en"
     thread_id = runtime.config["configurable"]["thread_id"]
@@ -146,11 +155,9 @@ def save_plan_tool(runtime: ToolRuntime[MainDeps]) -> Command:
         update={
             **outcome.update,
             # Named, so the stream reports the save (`saved`, `card_updated`) from it.
-            "messages": [_tool_message(runtime, {"status": outcome.status}, SAVE_PLAN)],
+            "messages": [tool_message(runtime, {"status": outcome.status}, SAVE_PLAN)],
         }
     )
 
 
 PLAN_TOOLS: list[BaseTool] = [make_plan_tool, save_plan_tool]
-# The main agent's model-facing tool surface.
-MAIN_TOOLS_VERSION = tools_version(READ_TOOLS + PLAN_TOOLS + CHANGE_TOOLS, [])

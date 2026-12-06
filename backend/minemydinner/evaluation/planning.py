@@ -2532,7 +2532,7 @@ def agent_conditions(client: LLMClient) -> dict[str, Any]:
     """The main agent's model (the one named by --agent-model, else the configured default),
     prompt version and hash, tools version, and per-turn limits."""
     from minemydinner.agent.main import engine as main_engine
-    from minemydinner.agent.main.tools_plan import MAIN_TOOLS_VERSION
+    from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
     from minemydinner.agent.request import PROMPT_DIR
 
     task = client.config.tasks.get(AGENT_EVAL_TASK)
