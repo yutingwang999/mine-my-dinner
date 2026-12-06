@@ -104,7 +104,7 @@ The planner and the validation keep reading a `PlanSpec`; the spec's count field
 - `hand_add` / `hand_remove` (a dish type);
 - `headcount` (old and new headcount; moves only while `from_defaults`, using the user's default table).
 
-Every operation except `headcount` sets `from_defaults` to false. The function returns the new target; it never reads the dishes present. `revision_spec`, `on_plan_counts`, `moved_counts` and `count_owed` are no longer used on agent threads.
+Every operation except `headcount` sets `from_defaults` to false. The function returns the new target. It reads the plan's present counts only where a decision needs them (a hand edit meeting a gap or surplus, decision 11; "少做一道菜" taking the dish from the side with a gap; a side added or removed while the split is free); it never sets a count to the present one by itself. `revision_spec`, `on_plan_counts`, `moved_counts` and `count_owed` are no longer used on agent threads.
 
 ### Who calls it
 
