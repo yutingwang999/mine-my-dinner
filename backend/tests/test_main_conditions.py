@@ -559,7 +559,6 @@ def test_refill_then_a_rule_change_keeps_the_target(env, session, beef, meat, ve
     assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
 
 
-@pytest.mark.xfail(reason="Task 6: a dish added by hand raises the target", strict=True)
 def test_grown_plan_keeps_its_size(env, session, beef, meat, veg):
     values = plan_state(env, [beef, veg])
     ctx = load_planning_context(session, meal_constraints(values))
@@ -618,7 +617,6 @@ def test_hand_removal_keeps_the_gap_before(env, beef, meat, veg):
     assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
 
 
-@pytest.mark.xfail(reason="Task 6: a dish removed by hand lowers the target", strict=True)
 def test_hand_removal_on_the_card_keeps_the_gap_before(env, session, beef, meat, veg):
     short_thread(env, beef, meat, veg)
     values = dict(env.graph.get_state(env.config).values)

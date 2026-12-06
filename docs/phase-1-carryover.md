@@ -51,8 +51,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | From the main agent design | 1 | 0 | 0 | 0 |
 | Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
 | Deferred from the main agent plan 2a | 13 | 5 | 0 | 1 |
-| Deferred from the dish counts plan | 11 | 0 | 0 | 2 |
-| **Total** | **290** | **49** | **11** | **138** |
+| Deferred from the dish counts plan | 12 | 0 | 0 | 2 |
+| **Total** | **291** | **49** | **11** | **138** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1439,6 +1439,7 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **`test_main_prompt_names_every_tool` skips `change_counts` until `main_v3` (task 4 review) (→ Task 8).** The frozen `main_v2` prompt does not name the tool, so the test excludes it and asserts `main_v2` stays silent about it; Task 8 removes the exclusion when `main_v3` names the tool.
 - `Open` **A user removal on a free split binds that side; `apply_agent_change` is long (task 5 review) (→ Task 8 `main_v3`, and any later touch of `agent/main/changes.py`).** "去掉 X" on a free split (`HandRemove`) gives the side the dish came from an `at_most` bound, so the split counts as stated and a later swap back to that side is refused `breaks_split`. The `change_plan` tool text and the `main_v3` prompt should tell the agent so. `apply_agent_change` has grown to about 170 lines and could split into removal and target-check helpers.
 - `Open` **`change_counts` repeats the plan load of `change_conditions` (task 4 review) (→ any later touch of the tools).** The `no_plan` guard, `live_plan` and `count_categories` in `agent/main/tools_counts.py` repeat `agent/main/tools_conditions.py`, and `condition_change` loads the live plan again; a `set` or `relax_split` on a defaults target that keeps the counts returns `changed` (it ends `from_defaults`) with no test pinning it.
+- `Open` **Restore rebuilds `plan_request` from the thread's request; hand edits load the default table each time (task 6 review) (→ any later touch of `agent/edits.py`).** On an agent thread, Restore (and Keep on a model card whose conflict went away) writes `plan_request` as `planned_request(thread request, version target)`, not the version's own `request`: only the counts are aligned with the version. `_hand_target` calls `load_default_table(session)` on every Add and Remove, although only a `HeadcountChange` reads the table.
 
 <details>
 <summary>Closed items (2)</summary>

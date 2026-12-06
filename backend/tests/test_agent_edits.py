@@ -781,3 +781,15 @@ def test_recheck_model_card_is_restored(env):
     assert ids(card) == [env.veg.id, env.egg.id]
     # A model card is rewritten in place: no manual version is added.
     assert update["plan_versions"] == values["plan_versions"]
+
+
+def test_workflow_hand_edit_unchanged(env):
+    # A workflow thread has no meal target: a hand edit moves no count (dish counts design,
+    # "Who calls it").
+    values = model_state(env, [env.veg.id, env.egg.id])
+    for action in (Remove(recipe_id=env.egg.id), Add(recipe_id=env.meat.id), Restore()):
+        outcome, update, values = run(env, values, action)
+        assert set(update) == {"current_plan", "plan_versions", "reply_plans"}
+        assert "meal_target" not in outcome.plan
+        assert outcome.plan["spec"] == _spec()
+    assert values["spec"] == _spec()

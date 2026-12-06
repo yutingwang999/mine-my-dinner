@@ -92,7 +92,12 @@ def env(tmp_path, session, seeded):  # noqa: F811
     )
     deps = GraphDeps(factory, client, PlanningRecorder(factory))
     graph = build_main_graph(deps, InMemorySaver())
-    return MainEnv(graph, model, session, deps, {"configurable": {"thread_id": "main-1"}})
+    config = {"configurable": {"thread_id": "main-1"}}
+    # As `create_thread` seeds an agent thread: its checkpoint names its engine.
+    graph.update_state(
+        config, {"messages": [], "locale": "en", "engine": "agent"}, as_node="__start__"
+    )
+    return MainEnv(graph, model, session, deps, config)
 
 
 @pytest.fixture
