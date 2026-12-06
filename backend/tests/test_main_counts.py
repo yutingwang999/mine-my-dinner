@@ -154,8 +154,14 @@ def test_sides_never_pass_the_total():
     # The swapped-to side keeps its place; the other side is lowered first.
     out = apply(target(2), SwapSide(to="meat_dishes"), present(2, 1))
     assert out == target(2, 2, 0)
-    # A set naming both sides above its total: the vegetable side is lowered first.
-    assert apply(target(3), SetCounts(dishes=2, meat_dishes=2, vegetable_dishes=1)) == target(2, 2, 0)
+    # A set naming sides above its total is refused, not clipped (the user's numbers
+    # contradict).
+    with pytest.raises(CountProblem) as caught:
+        apply(target(3), SetCounts(dishes=2, meat_dishes=2, vegetable_dishes=1))
+    assert caught.value.code == "split_conflict"
+    with pytest.raises(CountProblem) as caught:
+        apply(target(3), SetCounts(dishes=2, meat_dishes=3))
+    assert caught.value.code == "split_conflict"
     # An added side keeps its count and the other side is lowered.
     out = apply(target(3, veg=3), AddCounts(category="meat_dishes"), present(1, 2))
     assert out == target(4, 2, 2, meat_bound="at_least")

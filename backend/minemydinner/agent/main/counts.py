@@ -133,7 +133,8 @@ CountOp = Annotated[
 
 class CountProblem(Exception):
     """A count change refused: `empty_meal`, `too_many`, `below_zero`, `no_split` or
-    `split_conflict` (a meat or vegetable range of the result is empty)."""
+    `split_conflict` (a meat or vegetable range of the result is empty, or a set's sides sum
+    above its total)."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -161,6 +162,11 @@ def _ranges(counts: dict) -> dict[str, tuple[int, int]]:
         counts["vegetable_dishes"],
         counts["vegetable_bound"],
     )
+
+
+def target_ranges(target: MealTarget) -> dict[str, tuple[int, int]]:
+    """The range [low, high] of each side of the target (`ranges_for`)."""
+    return _ranges(target.model_dump(exclude={"from_defaults"}))
 
 
 def _has_gap(counts: dict, category: str, present: dict[str, int]) -> bool:
@@ -191,6 +197,10 @@ def _free_start(counts: dict, side: str, present: dict[str, int]) -> int:
 
 
 def _set(counts: dict, op: SetCounts, from_defaults: bool) -> None:
+    sides = {side: getattr(op, side) for side in SPLIT_CATEGORIES if getattr(op, side) is not None}
+    if op.dishes is not None and sum(sides.values()) > op.dishes:
+        # Exact sides above the total they come with: the user's numbers contradict.
+        raise CountProblem("split_conflict")
     if from_defaults:
         # Decision 4: once a count is stated, every count not stated is 0.
         counts.update({name: 0 for name in _MEAL_CATEGORIES})
@@ -198,7 +208,6 @@ def _set(counts: dict, op: SetCounts, from_defaults: bool) -> None:
     for name in ("soups", "staples", "desserts", "snacks"):
         if getattr(op, name) is not None:
             counts[name] = getattr(op, name)
-    sides = {side: getattr(op, side) for side in SPLIT_CATEGORIES if getattr(op, side) is not None}
     if op.dishes is not None:
         counts["dishes"] = op.dishes
         _free_split(counts)
@@ -280,8 +289,9 @@ def apply_count_change(
 ) -> MealTarget:
     """The target after `op` (design "One function changes the target"). Every op but
     `HeadcountChange` ends `from_defaults`. Raises `CountProblem` when the meal would be empty
-    or above MAX_TOTAL_COUNT, a count below 0, a swap without a dish on the other side, or a
-    meat or vegetable range of the result empty."""
+    or above MAX_TOTAL_COUNT, a count below 0, a swap without a dish on the other side, a
+    `SetCounts` whose sides sum above the total it gives, or a meat or vegetable range of the
+    result empty."""
     if isinstance(op, HeadcountChange):
         if not target.from_defaults:
             return target

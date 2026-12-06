@@ -595,7 +595,6 @@ def test_stated_count_replaces_the_target(env, session, beef, meat, veg):
     assert values["meal_target"] == two.model_dump(mode="json")
 
 
-@pytest.mark.xfail(reason="Task 5: a removal the user asks for lowers the target", strict=True)
 def test_hand_removal_is_not_asked_for_again(env, beef, meat, veg):
     plan_state(env, [beef, meat, veg], meat_dishes=2, vegetable_dishes=1)
     removed = say(
@@ -607,7 +606,6 @@ def test_hand_removal_is_not_asked_for_again(env, beef, meat, veg):
     assert tool_result(out)["count_gaps"] == {}
 
 
-@pytest.mark.xfail(reason="Task 5: a removal the user asks for lowers the target", strict=True)
 def test_hand_removal_keeps_the_gap_before(env, beef, meat, veg):
     short_thread(env, beef, meat, veg)
     removed = say(
@@ -665,18 +663,22 @@ def test_stated_side_stays_with_the_total_met(env, session, beef, veg, greens):
     assert later.view["count_surplus"] == {"vegetable_dishes": 1}
 
 
-def test_missing_side_stays_after_a_dish_of_the_other_side(env, beef, meat, veg, greens):
+def test_missing_side_is_not_filled_from_the_other_side(env, beef, meat, veg, greens):
     short_thread(env, beef, meat, veg)
+    # The vegetable side the user stated is met: a second vegetable dish is past the target.
     filled = say(
         env, "add the garlic cabbage",
         [calls(call("change_plan", {"add": [greens.id]})), AIMessage("Ok.")],
     )
-    assert filled["current_plan"]["meal_target"] == SHORT_TARGET
+    refused = json.loads(tool_results(filled, "change_plan")[-1].content)["refused"]
+    assert refused == [{"id": greens.id, "reason": "past_target"}]
+    assert ids(filled["current_plan"]) == [meat.id, veg.id]
+    assert filled["meal_target"] == SHORT_TARGET
     later = say(env, "within two hours", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
     assert counts(later["current_plan"]["spec"]) == (3, 2, 1)
     payload = tool_result(later)
-    assert payload["count_gaps"] == {"meat_dishes": 1}
-    assert payload["count_surplus"] == {"vegetable_dishes": 1}
+    assert payload["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+    assert payload["count_surplus"] == {}
 
 
 def test_restore_keeps_the_target(env, session, beef, meat, veg):
@@ -700,15 +702,15 @@ def test_restore_keeps_the_target(env, session, beef, meat, veg):
 def test_confirmed_add_carries_the_target(env, session, beef, meat, veg):
     short_thread(env, beef, meat, veg)
     rule(session, self_diner(session).id, "allergy", allergen="crustaceans")
-    shrimp_greens = make_recipe(session, "海米白菜", "vegetable dish", [L("海米")])
+    shrimp = make_recipe(session, "白灼虾", "meat dish", [L("海米")])
     asked = say(
-        env, "add the shrimp cabbage anyway",
-        [calls(call("confirm_conflicts", {"add": [shrimp_greens.id]})), AIMessage("Added.")],
+        env, "add the shrimp anyway",
+        [calls(call("confirm_conflicts", {"add": [shrimp.id]})), AIMessage("Added.")],
     )
     (question,) = asked["__interrupt__"]
     out = resume(env, {"confirm": question.value["conflicts"]})
-    assert ids(out["current_plan"]) == [meat.id, veg.id, shrimp_greens.id]
-    # A vegetable dish fills the total, not the meat side missing since "no beef".
+    assert ids(out["current_plan"]) == [meat.id, veg.id, shrimp.id]
+    # The meat dish fills the gap since "no beef": the agent's add leaves the target as it is.
     assert out["current_plan"]["meal_target"] == SHORT_TARGET
     assert out["meal_target"] == SHORT_TARGET
 

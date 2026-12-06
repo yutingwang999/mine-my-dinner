@@ -51,8 +51,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | From the main agent design | 1 | 0 | 0 | 0 |
 | Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
 | Deferred from the main agent plan 2a | 13 | 5 | 0 | 1 |
-| Deferred from the dish counts plan | 12 | 0 | 0 | 0 |
-| **Total** | **291** | **49** | **11** | **136** |
+| Deferred from the dish counts plan | 11 | 0 | 0 | 2 |
+| **Total** | **290** | **49** | **11** | **138** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1433,10 +1433,20 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **The default-counts editor gives little feedback (task 1 review) (→ UI polish).** It shows no confirmation after a successful Save, and "Restore defaults" drops unsaved edits without asking.
 - `Open` **`change_diners` moves counts by the built-in table (task 1 review) (→ Task 7).** The agent engine's `change_diners` (`agent/main/tools_diners.py:144`) uses the built-in table until Task 7 removes that call.
 - `Open` **`FewerDishes` applies the gap rule only to exact side pairs (task 2 review) (→ a follow-up on `agent/main/counts.py`).** With two `at_least` sides above the new total, the clip lowers the vegetable side first, whatever the gaps.
-- `Open` **Exact sides below the total are stored in the target (task 2 review) (→ Task 5).** `SetCounts(dishes=4, meat_dishes=1, vegetable_dishes=1)` and a swap on a free split of a short plan keep exact sides that sum below `dishes`. `ranges_for` reads them as minimums, but `request_problem`'s default `exact_sides_below_total=True` reports them as `split_conflicts_total`, so a request built from `request_counts` must pass `False`.
 - `Open` **`SetCounts` with one side and no total can shrink the meal (task 2 review) (→ the `main_v3` prompt).** On a target whose other side is unset, the total becomes the one side (3 dishes → `SetCounts(meat_dishes=1)` → 1). The prompt must steer the agent to give the total with a side.
-- `Open` **`SetCounts` with exact sides above the total is clipped silently (task 2 review) (→ Task 5).** `SetCounts(dishes=2, meat_dishes=2, vegetable_dishes=1)` gives 2 = 2 + 0 instead of a refusal.
 - `Open` **Small duplications in `agent/main/counts.py` (task 2 review) (→ any later touch of the module).** `Category` repeats the `CountField` literal of `agent/request.py`, and `HeadcountChange.old` is not read by `apply_count_change` (only by callers' messages, if any).
 - `Open` **`change_diners` advises a remake from counts that never applied (task 3 review) (→ Task 7).** `agent/main/tools_diners.py` still computes `moved_counts` and passes it to `_remake_advised`, but `condition_change` takes its counts from the meal target and no longer moves them, so "remake advised" can count dishes the move would drop although the target did not change.
 - `Open` **`test_main_prompt_names_every_tool` skips `change_counts` until `main_v3` (task 4 review) (→ Task 8).** The frozen `main_v2` prompt does not name the tool, so the test excludes it and asserts `main_v2` stays silent about it; Task 8 removes the exclusion when `main_v3` names the tool.
+- `Open` **A user removal on a free split binds that side; `apply_agent_change` is long (task 5 review) (→ Task 8 `main_v3`, and any later touch of `agent/main/changes.py`).** "去掉 X" on a free split (`HandRemove`) gives the side the dish came from an `at_most` bound, so the split counts as stated and a later swap back to that side is refused `breaks_split`. The `change_plan` tool text and the `main_v3` prompt should tell the agent so. `apply_agent_change` has grown to about 170 lines and could split into removal and target-check helpers.
 - `Open` **`change_counts` repeats the plan load of `change_conditions` (task 4 review) (→ any later touch of the tools).** The `no_plan` guard, `live_plan` and `count_categories` in `agent/main/tools_counts.py` repeat `agent/main/tools_conditions.py`, and `condition_change` loads the live plan again; a `set` or `relax_split` on a defaults target that keeps the counts returns `changed` (it ends `from_defaults`) with no test pinning it.
+
+<details>
+<summary>Closed items (2)</summary>
+
+- `Done` **Exact sides below the total are stored in the target (task 2 review) (→ Task 5).** `SetCounts(dishes=4, meat_dishes=1, vegetable_dishes=1)` and a swap on a free split of a short plan keep exact sides that sum below `dishes`. `ranges_for` reads them as minimums, but `request_problem`'s default `exact_sides_below_total=True` reports them as `split_conflicts_total`, so a request built from `request_counts` must pass `False`.
+  - Status (2026-12-06): done in Task 5. The requests built from a target that were found write exact sides below the total as `at_least`. Most use `planned_request` (`agent/main/counts.py`): `make_plan`'s held target (`tools_plan.py`), `condition_change` (change_conditions, change_counts and the buttons that revise, after `request_problem` with `exact_sides_below_total=False`), and the card request of a `change_plan` whose user removal changed the target (`changes.py`). `with_meal_counts` in `agent/main/tools_diners.py` does the same rewrite itself (until Task 7 changes that tool).
+
+- `Done` **`SetCounts` with exact sides above the total is clipped silently (task 2 review) (→ Task 5).** `SetCounts(dishes=2, meat_dishes=2, vegetable_dishes=1)` gives 2 = 2 + 0 instead of a refusal.
+  - Status (2026-12-06): done in Task 5. `apply_count_change` raises `CountProblem("split_conflict")` when a `SetCounts` gives a total and sides that sum above it (`_set`, `agent/main/counts.py`); `test_sides_never_pass_the_total` pins the refusal.
+
+</details>

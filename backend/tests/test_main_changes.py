@@ -11,6 +11,7 @@ from tests.planningfakes import L, make_recipe, rule, self_diner, stock
 from tests.recipefakes import by_zh, seeded  # noqa: F401
 from minemydinner.agent.diners import SettledDiners
 from minemydinner.agent.main import turn
+from tests.test_main_conditions import beef, greens, plan_state  # noqa: F401
 from tests.test_main_engine import (  # noqa: F401
     call,
     calls,
@@ -25,10 +26,15 @@ from tests.test_main_engine import (  # noqa: F401
 )
 
 
-def planned(env, dish) -> dict:
-    """A one-dish plan for the user, made through `make_plan`."""
+def planned(env, dish, dishes: int = 2) -> dict:
+    """A one-dish plan for the user, made through `make_plan`; then the user asks for
+    `dishes` dishes (`change_counts`), so the change tools may add dishes within the target."""
     replies = [make_plan_call(), final_proposal([dish.id]), AIMessage("Here.")]
-    return say(env, "one dish for me", replies)
+    out = say(env, "one dish for me", replies)
+    if dishes == 1:
+        return out
+    counts = calls(call("change_counts", {"changes": [{"op": "set", "dishes": dishes}]}))
+    return say(env, f"make it {dishes} dishes", [counts, AIMessage("Which ones?")])
 
 
 def change(**args) -> AIMessage:
@@ -82,6 +88,10 @@ def test_blocked_add_needs_confirmation_and_changes_nothing(env, session, veg):
     out = say(env, "add the crab", [change(add=[crab.id]), AIMessage("It needs your OK.")])
     payload = result(out, "change_plan")
     assert payload["status"] == "needs_confirmation"
+    # The counts of the plan as it is: nothing changed.
+    assert payload["target"] == {"dishes": 2}
+    assert payload["present"] == {"dishes": 1, "vegetable_dishes": 1}
+    assert payload["count_gaps"] == {"dishes": 1}
     (conflict,) = payload["conflicts"]
     assert conflict["recipe_id"] == crab.id
     assert conflict["kind"] == "allergen" and conflict["allergen"] == "crustaceans"
@@ -93,11 +103,11 @@ def test_blocked_add_needs_confirmation_and_changes_nothing(env, session, veg):
     assert out["turn_card"] is None
 
 
-def _crab_setup(env, session, veg):
+def _crab_setup(env, session, veg, dishes: int = 2):
     me = self_diner(session)
     rule(session, me.id, "allergy", allergen="crustaceans")
     crab = make_recipe(session, "葱姜炒河蟹", "meat dish", [L("海米")])
-    return me, crab, planned(env, veg)
+    return me, crab, planned(env, veg, dishes)
 
 
 def test_confirm_conflicts_confirm_records_override(env, session, veg):
@@ -230,7 +240,8 @@ def test_confirm_grants_only_the_conflicts_the_user_saw(env, session, veg):
 
 
 def test_confirm_one_of_two_blocked_dishes_adds_nothing(env, session, veg):
-    me, crab, first = _crab_setup(env, session, veg)
+    # Room for both dishes in the target.
+    me, crab, first = _crab_setup(env, session, veg, dishes=3)
     shrimp = make_recipe(session, "白灼虾", "meat dish", [L("海米")])
     paused = say(
         env, "add both", [confirm(add=[crab.id, shrimp.id]), AIMessage("Not yet.")]
@@ -299,8 +310,8 @@ def _with_friend(session, out: dict, kind: str, **fields) -> dict:
     return {**out, "constraints": {**out["constraints"], "diner_ids": diner_ids}}
 
 
-def _crab_confirmed(env, session, veg):
-    _, crab, _ = _crab_setup(env, session, veg)
+def _crab_confirmed(env, session, veg, dishes: int = 2):
+    _, crab, _ = _crab_setup(env, session, veg, dishes)
     out = accept(env, say(env, "add the crab anyway", [confirm(add=[crab.id]), AIMessage("Ok.")]))
     assert crab.id in ids(out["current_plan"])
     return crab, out
@@ -416,11 +427,12 @@ def test_change_plan_card_has_request_and_actions(env, session, veg):
 def test_change_card_actions_leave_out_conflicts(env, session, veg, meat):
     # A confirmed conflict: the crab is in stock, so only its rule could offer a button.
     stock(session, "海米", level="plenty")
-    crab, out = _crab_confirmed(env, session, veg)
+    # A target of three dishes: room for the crab and then the stew.
+    crab, out = _crab_confirmed(env, session, veg, dishes=3)
     card = out["current_plan"]
     assert card["plan_kept"] is True and card["spec"]["mode"] == "fridge_only"
-    # Only the extra dish's count rule (H4) offers a button; no shopping switch.
-    assert card["next_actions"] == ["import_recipes"]
+    # Only the missing dish's count rule (H4) offers buttons; no shopping switch.
+    assert card["next_actions"] == ["fewer_dishes", "import_recipes"]
     # An open conflict of a dish kept from before (H2) offers no button either.
     rule(session, self_diner(session).id, "dietary restriction", ingredient="小白菜")
     out = say(env, "add the stew", [change(add=[meat.id]), AIMessage("Added.")])
@@ -428,3 +440,251 @@ def test_change_card_actions_leave_out_conflicts(env, session, veg, meat):
     assert out["current_plan"]["edit"]["conflicts"]
     assert "switch_to_shopping" not in out["current_plan"]["next_actions"]
     assert "fewer_dishes" not in out["current_plan"]["next_actions"]
+
+
+# The meal target (dish counts design, decisions 6, 10, 11 and 12): the agent's own change
+# stays within it; a removal the user asked for counts as one dish fewer.
+
+
+def target_of(out: dict) -> dict:
+    return out["meal_target"]
+
+
+def test_add_past_the_target_is_refused(env, beef, meat, veg, greens):
+    first = plan_state(env, [beef, meat, veg])
+    out = say(env, "add the garlic cabbage", [change(add=[greens.id]), AIMessage("Ask first.")])
+    payload = result(out, "change_plan")
+    assert payload["status"] == "unchanged"
+    assert payload["refused"] == [{"id": greens.id, "reason": "past_target"}]
+    assert payload["target"] == {"dishes": 3}
+    assert payload["count_surplus"] == {}
+    assert out["current_plan"] == first["current_plan"]
+    assert out["plan_versions"] == first["plan_versions"]
+
+
+def test_fill_a_gap_is_allowed(env, beef, meat, veg, greens):
+    plan_state(env, [beef, meat, veg])
+    out = say(env, "drop the beef", [change(remove=[beef.id]), AIMessage("Dropped.")])
+    assert result(out, "change_plan")["count_gaps"] == {"dishes": 1}
+    out = say(env, "fill it", [change(add=[greens.id]), AIMessage("Filled.")])
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed" and payload["refused"] == []
+    assert ids(out["current_plan"]) == [meat.id, veg.id, greens.id]
+    assert payload["count_gaps"] == {} and payload["count_surplus"] == {}
+    # A removal and an add in one change keep the total: also within the target.
+    out = say(
+        env,
+        "swap the stew for the beef",
+        [change(remove=[meat.id], add=[beef.id]), AIMessage("Done.")],
+    )
+    assert result(out, "change_plan")["refused"] == []
+    assert ids(out["current_plan"]) == [veg.id, greens.id, beef.id]
+
+
+def test_swap_across_a_stated_split_is_refused(env, beef, meat, veg, greens):
+    first = plan_state(env, [beef, meat, veg], meat_dishes=2, vegetable_dishes=1)
+    out = say(
+        env,
+        "something lighter instead of the stew",
+        [change(replace=[{"out": meat.id, "in": greens.id}]), AIMessage("Ask first.")],
+    )
+    payload = result(out, "change_plan")
+    assert payload["status"] == "unchanged"
+    assert payload["refused"] == [{"id": greens.id, "reason": "breaks_split"}]
+    assert out["current_plan"] == first["current_plan"]
+
+
+def test_swap_across_a_default_split_is_allowed(env, veg, meat):
+    # No count stated: the target comes from the defaults (one dish for one), sides free.
+    args = {"brief": "Dinner for one, as the user asked.", "request": {}}
+    replies = [make_plan_call(args), final_proposal([veg.id]), AIMessage("Here.")]
+    first = say(env, "dinner", replies)
+    assert first["meal_target"]["from_defaults"] is True
+    out = say(
+        env,
+        "meat instead",
+        [change(replace=[{"out": veg.id, "in": meat.id}]), AIMessage("Swapped.")],
+    )
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed" and payload["refused"] == []
+    assert ids(out["current_plan"]) == [meat.id]
+    assert payload["target_from_defaults"] is True
+
+
+def test_user_removal_lowers_the_target(env, beef, meat, veg):
+    plan_state(env, [beef, meat, veg])
+    out = say(
+        env,
+        "去掉牛肉",
+        [change(remove=[beef.id], user_removes=[beef.id]), AIMessage("Dropped.")],
+        locale="zh",
+    )
+    payload = result(out, "change_plan")
+    assert ids(out["current_plan"]) == [meat.id, veg.id]
+    # One dish fewer; the free side the dish came from is bound by the removal (`HandRemove`).
+    assert payload["target"] == {"dishes": 2, "meat_dishes": 1, "meat_bound": "at_most"}
+    assert payload["count_gaps"] == {}
+    assert target_of(out)["dishes"] == 2 and target_of(out)["from_defaults"] is False
+    assert out["current_plan"]["meal_target"] == target_of(out)
+    assert out["current_plan"]["spec"]["dishes"] == 2
+    # The state's spec and request follow the new target, as the card's do.
+    assert out["spec"] == out["current_plan"]["spec"]
+    assert out["plan_request"] == out["current_plan"]["request"]
+    assert out["plan_request"]["dishes"] == 2
+
+
+def test_user_removal_alone_also_removes(env, beef, meat, veg):
+    # An id in user_removes but not in remove is removed too.
+    plan_state(env, [beef, meat, veg])
+    out = say(env, "去掉牛肉", [change(user_removes=[beef.id]), AIMessage("Dropped.")])
+    assert ids(out["current_plan"]) == [meat.id, veg.id]
+    assert target_of(out)["dishes"] == 2
+
+
+def test_agent_removal_leaves_a_gap(env, beef, meat, veg):
+    plan_state(env, [beef, meat, veg])
+    out = say(env, "the beef is off", [change(remove=[beef.id]), AIMessage("Dropped.")])
+    payload = result(out, "change_plan")
+    assert ids(out["current_plan"]) == [meat.id, veg.id]
+    assert payload["target"] == {"dishes": 3}
+    assert payload["count_gaps"] == {"dishes": 1}
+    assert target_of(out)["dishes"] == 3
+
+
+def test_user_removal_of_a_surplus_keeps_the_target(env, beef, meat, veg):
+    plan_state(env, [beef, meat, veg])
+    counts = calls(call("change_counts", {"changes": [{"op": "set", "dishes": 2}]}))
+    out = say(env, "only two dishes", [counts, AIMessage("Which one goes?")])
+    assert target_of(out)["dishes"] == 2
+    out = say(
+        env,
+        "去掉牛肉",
+        [change(remove=[beef.id], user_removes=[beef.id]), AIMessage("Dropped.")],
+    )
+    payload = result(out, "change_plan")
+    # Decision 11: the removal takes the surplus first; the target stays.
+    assert target_of(out)["dishes"] == 2
+    assert payload["count_gaps"] == {} and payload["count_surplus"] == {}
+
+
+def test_change_plan_reports_counts(env, beef, meat, veg, greens):
+    plan_state(env, [beef, meat, veg], meat_dishes=2, vegetable_dishes=1)
+    out = say(
+        env,
+        "beef for the stew",
+        [change(replace=[{"out": meat.id, "in": beef.id}]), AIMessage("Hm.")],
+    )
+    # Refused (already in the plan): nothing changed, and the counts are still shown.
+    payload = result(out, "change_plan")
+    assert payload["status"] == "unchanged"
+    assert payload["target"] == {
+        "dishes": 3,
+        "meat_dishes": 2,
+        "meat_bound": "exact",
+        "vegetable_dishes": 1,
+        "vegetable_bound": "exact",
+    }
+    out = say(env, "drop the cabbage", [change(remove=[veg.id]), AIMessage("Dropped.")])
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed"
+    assert payload["target_from_defaults"] is False
+    assert payload["present"] == {"dishes": 2, "meat_dishes": 2}
+    assert payload["count_gaps"] == {"dishes": 1, "vegetable_dishes": 1}
+    assert payload["count_surplus"] == {}
+
+
+def test_removing_a_replacements_new_dish_is_refused(env, beef, meat, veg, greens):
+    plan_state(env, [beef, meat, veg], meat_dishes=2, vegetable_dishes=1)
+    args = {
+        "replace": [{"out": meat.id, "in": greens.id}],
+        "remove": [greens.id, beef.id],
+    }
+    out = say(env, "drop the beef", [change(**args), AIMessage("Ok.")])
+    payload = result(out, "change_plan")
+    # The new dish of a replacement was never on the plan: its removal is refused, and the
+    # replacement itself breaks the stated split. The beef's removal stands.
+    assert payload["refused"] == [
+        {"id": greens.id, "reason": "not_in_plan"},
+        {"id": greens.id, "reason": "breaks_split"},
+    ]
+    assert ids(out["current_plan"]) == [meat.id, veg.id]
+    assert payload["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+
+
+def test_user_removal_of_a_replaced_dish_is_shown_refused(env, beef, meat, veg, greens):
+    plan_state(env, [beef, meat, veg])
+    args = {"replace": [{"out": veg.id, "in": greens.id}], "user_removes": [veg.id]}
+    out = say(env, "去掉白菜", [change(**args), AIMessage("Ok.")])
+    payload = result(out, "change_plan")
+    assert payload["refused"] == [{"id": veg.id, "reason": "not_in_plan"}]
+    assert ids(out["current_plan"]) == [beef.id, meat.id, greens.id]
+    assert target_of(out)["dishes"] == 3
+
+
+def test_a_change_may_keep_an_existing_surplus(env, beef, meat, veg, greens):
+    plan_state(env, [beef, meat, veg])
+    counts = calls(call("change_counts", {"changes": [{"op": "set", "dishes": 2}]}))
+    out = say(env, "only two dishes", [counts, AIMessage("Which one goes?")])
+    assert result(out, "change_counts")["count_surplus"] == {"dishes": 1}
+    out = say(
+        env,
+        "the garlic cabbage instead of the beef",
+        [change(remove=[beef.id], add=[greens.id]), AIMessage("Done.")],
+    )
+    payload = result(out, "change_plan")
+    assert payload["refused"] == []
+    assert ids(out["current_plan"]) == [meat.id, veg.id, greens.id]
+    assert payload["count_surplus"] == {"dishes": 1}
+
+
+def test_replacement_into_a_category_not_asked_for_is_refused(env, session, beef, meat, veg):
+    soup = make_recipe(session, "白菜汤", "soup", [L("小白菜")])
+    first = plan_state(env, [beef, meat, veg])
+    out = say(
+        env,
+        "a soup instead of the stew",
+        [change(replace=[{"out": meat.id, "in": soup.id}]), AIMessage("Ask first.")],
+    )
+    payload = result(out, "change_plan")
+    assert payload["status"] == "unchanged"
+    assert payload["refused"] == [{"id": soup.id, "reason": "past_target"}]
+    assert out["current_plan"] == first["current_plan"]
+
+
+def test_add_after_a_user_removal_is_refused(env, beef, meat, veg, greens):
+    plan_state(env, [beef, meat, veg])
+    args = {"user_removes": [beef.id], "add": [greens.id]}
+    out = say(env, "去掉牛肉", [change(**args), AIMessage("Dropped.")])
+    payload = result(out, "change_plan")
+    # The user's removal lowered the target: an add in the same call is past it.
+    assert payload["refused"] == [{"id": greens.id, "reason": "past_target"}]
+    assert ids(out["current_plan"]) == [meat.id, veg.id]
+    assert target_of(out)["dishes"] == 2
+
+
+def test_user_removal_of_the_last_dish_keeps_the_target(env, veg):
+    planned(env, veg, dishes=1)
+    out = say(env, "去掉白菜", [change(user_removes=[veg.id]), AIMessage("Dropped.")])
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed"
+    assert ids(out["current_plan"]) == []
+    # A meal is never below one dish: the target stays and the card shows a gap.
+    assert target_of(out)["dishes"] == 1
+    assert payload["count_gaps"] == {"dishes": 1}
+
+
+def test_a_refused_hand_removal_keeps_the_target(env, beef, meat, veg, monkeypatch):
+    # The `CountProblem` path: the dish still goes, the target stays and the card shows a gap.
+    from minemydinner.agent.main import changes
+    from minemydinner.agent.main.counts import CountProblem
+
+    def refuse(*_):
+        raise CountProblem("empty_meal")
+
+    plan_state(env, [beef, meat, veg])
+    monkeypatch.setattr(changes, "apply_count_change", refuse)
+    out = say(env, "去掉牛肉", [change(user_removes=[beef.id]), AIMessage("Dropped.")])
+    payload = result(out, "change_plan")
+    assert ids(out["current_plan"]) == [meat.id, veg.id]
+    assert target_of(out)["dishes"] == 3
+    assert payload["count_gaps"] == {"dishes": 1}

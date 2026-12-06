@@ -179,16 +179,17 @@ def test_agent_thread_reload_shows_pending_diner_card(
 
 
 def _ask_to_add_crab(client, session, model, tid: str, veg) -> tuple[Any, dict]:  # noqa: F811
-    """A plan of the cabbage, then a turn that asks to add a crab dish the user is allergic
-    to: the turn waits on the `confirm_conflicts` question."""
+    """A plan of the cabbage, then a turn that asks to swap it for a crab dish the user is
+    allergic to (a swap stays within the one-dish target): the turn waits on the
+    `confirm_conflicts` question."""
     rule(session, self_diner(session).id, "allergy", allergen="crustaceans")
     crab = make_recipe(session, "葱姜炒河蟹", "meat dish", [L("海米")])
     plan_turn(client, model, tid, [veg])
     model.replies = [
-        calls(call("confirm_conflicts", {"add": [crab.id]})),
+        calls(call("confirm_conflicts", {"replace": [{"out": veg.id, "in": crab.id}]})),
         AIMessage("Done."),
     ]
-    events = sse(post_message(client, tid, "add the crab anyway", "en"))
+    events = sse(post_message(client, tid, "swap in the crab anyway", "en"))
     (asked,) = of(events, "interrupt")
     assert asked["kind"] == "confirm_conflicts"
     return crab, asked
@@ -214,17 +215,17 @@ def test_confirm_conflicts_resume_confirm_and_decline(
     shown = thread(client, agent_thread)
     assert shown["pending"] is None
     assert dish_ids(shown["current_plan"]) == [veg.id]
-    # Asked again and confirmed with the conflicts shown: the dish is added.
+    # Asked again and confirmed with the conflicts shown: the dish replaces the cabbage.
     model.replies = [
-        calls(call("confirm_conflicts", {"add": [crab.id]})),
+        calls(call("confirm_conflicts", {"replace": [{"out": veg.id, "in": crab.id}]})),
         AIMessage("Added."),
     ]
-    events = sse(post_message(client, agent_thread, "add the crab anyway", "en"))
+    events = sse(post_message(client, agent_thread, "swap in the crab anyway", "en"))
     (asked,) = of(events, "interrupt")
     events = sse(post_resume(client, agent_thread, {"confirm": asked["conflicts"]}))
     (plan,) = of(events, "plan")
-    assert dish_ids(plan) == [veg.id, crab.id]
-    assert dish_ids(thread(client, agent_thread)["current_plan"]) == [veg.id, crab.id]
+    assert dish_ids(plan) == [crab.id]
+    assert dish_ids(thread(client, agent_thread)["current_plan"]) == [crab.id]
 
 
 def test_hand_edit_on_agent_thread(client, model, agent_thread, veg, meat):  # noqa: F811
