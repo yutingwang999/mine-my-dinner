@@ -51,8 +51,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | From the main agent design | 1 | 0 | 0 | 0 |
 | Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
 | Deferred from the main agent plan 2a | 13 | 5 | 0 | 1 |
-| Deferred from the dish counts plan | 10 | 0 | 0 | 0 |
-| **Total** | **289** | **49** | **11** | **136** |
+| Deferred from the dish counts plan | 12 | 0 | 0 | 0 |
+| **Total** | **291** | **49** | **11** | **136** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1438,3 +1438,5 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **`SetCounts` with exact sides above the total is clipped silently (task 2 review) (→ Task 5).** `SetCounts(dishes=2, meat_dishes=2, vegetable_dishes=1)` gives 2 = 2 + 0 instead of a refusal.
 - `Open` **Small duplications in `agent/main/counts.py` (task 2 review) (→ any later touch of the module).** `Category` repeats the `CountField` literal of `agent/request.py`, and `HeadcountChange.old` is not read by `apply_count_change` (only by callers' messages, if any).
 - `Open` **`change_diners` advises a remake from counts that never applied (task 3 review) (→ Task 7).** `agent/main/tools_diners.py` still computes `moved_counts` and passes it to `_remake_advised`, but `condition_change` takes its counts from the meal target and no longer moves them, so "remake advised" can count dishes the move would drop although the target did not change.
+- `Open` **`test_main_prompt_names_every_tool` skips `change_counts` until `main_v3` (task 4 review) (→ Task 8).** The frozen `main_v2` prompt does not name the tool, so the test excludes it and asserts `main_v2` stays silent about it; Task 8 removes the exclusion when `main_v3` names the tool.
+- `Open` **`change_counts` repeats the plan load of `change_conditions` (task 4 review) (→ any later touch of the tools).** The `no_plan` guard, `live_plan` and `count_categories` in `agent/main/tools_counts.py` repeat `agent/main/tools_conditions.py`, and `condition_change` loads the live plan again; a `set` or `relax_split` on a defaults target that keeps the counts returns `changed` (it ends `from_defaults`) with no test pinning it.
