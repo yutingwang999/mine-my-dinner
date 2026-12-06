@@ -3236,6 +3236,20 @@ def test_seeded_first_plan_keeps_the_request(revise_env):
     assert out["request"] == apply_action(first["request"], "switch_to_shopping")
 
 
+def test_seeded_first_plan_on_a_workflow_thread_has_no_target(revise_env):
+    # Workflow threads have no meal target: the seeded card and the state carry none.
+    from minemydinner.evaluation.revise_eval import replace_first_plan
+
+    env = revise_env
+    first_meal(env)
+    factory = rollback_session_factory(env.session)
+    replace_first_plan(env.graph, factory, env.config, ["青椒炒肉", "清炒小白菜", "紫菜蛋花汤"], "zh")
+    values = env.graph.get_state(env.config).values
+    assert "meal_target" not in values["current_plan"]
+    assert "meal_target" not in values["plan_versions"][-1]
+    assert values.get("meal_target") is None
+
+
 def test_button_on_a_new_plan_card_plans_from_scratch(revise_env):
     env = revise_env
     for name in ("小白菜", "豆角", "辣椒"):

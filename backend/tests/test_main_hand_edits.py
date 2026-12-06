@@ -194,6 +194,39 @@ def test_count_problem_keeps_the_target(env, monkeypatch, beef, meat, veg):
     assert "plan_request" not in update
 
 
+def test_seeded_first_plan_carries_the_thread_target(env, beef, meat, veg):
+    # The planning evaluation's fixed first plan (`replace_first_plan`) on an agent thread: the
+    # seeded card keeps the thread's target (the user's request, not the dishes shown), so a
+    # hand edit, Restore and a condition change after it work as on a planned card.
+    from minemydinner.evaluation.planning import AgentRunner
+    from minemydinner.evaluation.revise_eval import replace_first_plan
+    from minemydinner.agent.main.engine import main_context
+    from tests.planningfakes import rollback_session_factory
+
+    values = plan_state(env, [beef, meat, veg])
+    target = values["meal_target"]
+    runner = AgentRunner(env.graph, main_context(env.deps))
+    factory = rollback_session_factory(env.session)
+    # Two dishes seeded for a three-dish request: the card shows the gap, the target stays.
+    replace_first_plan(runner, factory, env.config, [beef.title, veg.title], "en")
+    seeded_values = dict(env.graph.get_state(env.config).values)
+    card = seeded_values["current_plan"]
+    assert ids(card) == [beef.id, veg.id]
+    assert card["meal_target"] == target == seeded_values["meal_target"]
+    assert seeded_values["plan_versions"][-1]["meal_target"] == target
+    reply_id = edits.newest_reply_id(seeded_values)
+    assert seeded_values["reply_plans"][reply_id]["meal_target"] == target
+    assert gaps(seeded_values) == {"dishes": 1}
+    update, after = edit(env, seeded_values, Remove(recipe_id=veg.id))
+    assert ids(after["current_plan"]) == [beef.id]
+    assert update["meal_target"] == after["current_plan"]["meal_target"]
+    assert update["meal_target"]["dishes"] == 2
+    # Restore brings back the seeded card's target.
+    update, _ = edit(env, after, Restore())
+    assert update["meal_target"] == target
+    assert update["current_plan"]["meal_target"] == target
+
+
 def test_uncounted_dish_only_ends_the_defaults(env, veg):
     values = plan_state(env, [veg])
     rice = make_recipe(env.session, "白米饭", "staple food", [L("小白菜")])

@@ -257,6 +257,11 @@ def replace_first_plan(
     # The first turn's request, as present_plan keeps it on the card, so a next-action button
     # right after the seeded plan changes it in code (plan 3b-1b spec 5.5).
     card["request"] = values.get("request")
+    if values.get("meal_target") is not None:
+        # An agent thread: the card carries the thread's target, as `make_plan` writes it.
+        # The target is the user's request, not the dishes shown, so the seeded dishes do not
+        # move it; the card shows their gap or surplus. Workflow threads have no target.
+        card["meal_target"] = values["meal_target"]
     versions = list(values.get("plan_versions") or [])
     if versions:
         versions[-1] = card

@@ -384,6 +384,39 @@ def test_make_plan_passes_the_stated_headcount(env, veg):
     ]
 
 
+class StaleVersionFlow:
+    """The real plan flow, with the version `present_plan` appended changed after the run, so
+    the card it returns is no longer the newest version."""
+
+    def __init__(self, flow) -> None:
+        self.flow = flow
+
+    def invoke(self, value: dict) -> dict:
+        output = self.flow.invoke(value)
+        versions = list(output["plan_versions"])
+        versions[-1] = {**versions[-1], "passed": not versions[-1]["passed"]}
+        return {**output, "plan_versions": versions}
+
+
+def test_make_plan_puts_the_target_on_the_presented_version(env, veg):
+    out = say(env, "dinner", [make_plan_call(), final_proposal([veg.id]), AIMessage("Here.")])
+    target = out["meal_target"]
+    assert out["current_plan"]["meal_target"] == target
+    assert out["plan_versions"][-1] == out["current_plan"]
+
+
+def test_make_plan_refuses_a_card_that_is_not_the_newest_version(env, veg):
+    # The flow's card is always the version present_plan appended; a mismatch is a bug and
+    # stops the turn, instead of a version left without the target.
+    context = main_context(env.deps)
+    context.plan_flow = StaleVersionFlow(context.plan_flow)
+    env.model.replies = [make_plan_call(), final_proposal([veg.id]), AIMessage("Here.")]
+    with pytest.raises(RuntimeError, match="newest version"):
+        env.graph.invoke(
+            {"messages": [HumanMessage("dinner")], "locale": "en"}, env.config, context=context
+        )
+
+
 def test_typed_replan_keeps_a_stated_target(env, veg):
     flow = RecordingFlow()
     context = main_context(env.deps)

@@ -136,9 +136,12 @@ def plan_meal(
     target = held or target_from_spec(spec, from_defaults=not stated)
     target_dump = target.model_dump(mode="json")
     versions = list(output.get("plan_versions") or [])
-    if versions and versions[-1] == card:
-        versions[-1] = {**card, "meal_target": target_dump}
+    # Every flow run that ends without a gate ends in `present_plan`, which appends its card
+    # as the newest version: the card and that version carry the same target.
+    if not versions or versions[-1] != card:
+        raise RuntimeError("plan flow: the presented card is not the newest version")
     card = {**card, "meal_target": target_dump}
+    versions[-1] = card
     dish_types = [r["dish_type"] for r in card.get("recipes") or []]
     note = next((m for m in reversed(output["messages"]) if isinstance(m, AIMessage)), None)
     payload = {
