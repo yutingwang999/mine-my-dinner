@@ -1323,3 +1323,386 @@ def test_old_cases_score_unchanged():
                     "action_judged"):
             assert scored[key] == record[key], (record["case"], key)
     assert sum(r["passed"] for r in records) == 194
+
+
+# ---- plan 2b Task 8: the agent engine (scripted agent, no paid call) ----
+
+
+AGENT_PLAN_ARGS = {"brief": "Dinner.", "request": {"dishes": 1, "soups": 0}}
+RECENT_ZH = [
+    {"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-12-02"},
+    {"recipe_id": 3, "title": "辣子鸡", "saved_on": "2026-11-30"},
+]
+
+
+def agent_call(name, args):
+    return {"name": name, "args": args, "id": "x"}
+
+
+def agent_says(*items, content=""):
+    """One scripted model message with the given tool calls."""
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(content=content, tool_calls=list(items))
+
+
+def agent_reply(text="记下了。"):
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(text)
+
+
+def agent_client(tmp_path, factory, model):
+    """A real LLMClient whose agent (chat_agent_eval) and planner (planning_eval) tasks run
+    on the scripted model."""
+    from decimal import Decimal
+
+    from minemydinner.agent.labels import replace_nicknames, restore_labels
+    from minemydinner.evaluation.planning import AGENT_EVAL_TASK
+    from minemydinner.evaluation.planning import EVAL_TASK as PLANNING_TASK
+    from minemydinner.llm.client import LLMClient
+    from minemydinner.llm.config import load_llm_config
+
+    make_llm_client(tmp_path, factory, model)  # registers the fakes and writes the config
+    path = tmp_path / "models.yaml"
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for task in (AGENT_EVAL_TASK, PLANNING_TASK):
+        document["tasks"][task] = {"primary": "deepseek", "essential": False,
+                                   "timeout_seconds": 30}
+    path.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    return LLMClient(load_llm_config(path), factory, Decimal("20"),
+                     pre_hooks=(replace_nicknames,), post_hooks=(restore_labels,))
+
+
+def agent_run(tmp_path, session, raw_case, replies):
+    """One case through the agent engine; the record and the scripted model."""
+    from langgraph.store.memory import InMemoryStore
+
+    from minemydinner.evaluation.memory import agent_engine, run_agent_case
+    from tests.test_main_engine import serialized
+
+    model = ScriptedChatModel(replies=replies)
+    factory = serialized(rollback_session_factory(session))
+    client = agent_client(tmp_path, factory, model)
+    graph, deps = agent_engine(factory, client)
+    record = run_agent_case(graph, deps, factory, InMemoryStore(), cases(raw_case)[0], 1)
+    return record, model
+
+
+def block_of(model) -> str:
+    """The context block the agent's first model call was sent."""
+    return model.sent[0][1].content
+
+
+def test_agent_case_scores_a_rating(tmp_path, session, seeded):
+    one = case(id="r", message="辣子鸡太好吃了", recent=RECENT_ZH, only_memory=True,
+               expect=[{"type": "rating", "recipe_id": 3, "score": [4, 5]}])
+    record, model = agent_run(
+        tmp_path, session, one,
+        [agent_says(agent_call("save_rating", {"recipe_id": 3, "score": 5})), agent_reply()],
+    )
+    assert record["passed"], record["failures"]
+    (got,) = record["got"]
+    assert (got["type"], got["score"], got["resolution"]) == (
+        "rating", 5, {"kind": "one", "recipe_id": 3})
+    assert record["gate"]["expected"] is True and record["gate"]["got"] is True
+    # The same keys as a record of the extraction engine.
+    extraction_keys = set(_one_record(tmp_path, session))
+    assert set(record) == extraction_keys
+    # The case's date and its saved dishes, as the agent saw them.
+    block = block_of(model)
+    assert "Today: 2026-12-04" in block
+    assert "- 1 糖醋排骨 (saved 2026-12-02)" in block
+    assert "- 3 辣子鸡 (saved 2026-11-30)" in block
+    summary = summarize_run([record])
+    assert summary["items"]["rating"]["precision"] == 1.0
+    assert summary["gate"]["false_gates"] == 0 and summary["gate"]["false_gate_cases"] == 1
+
+
+def test_agent_case_false_memory(tmp_path, session, seeded):
+    one = case(id="none", message="谢谢", only_memory=False, expect=[])
+    preference = {"text": "喜欢清淡", "action": "add", "target": None}
+    record, _ = agent_run(
+        tmp_path, session, one,
+        [agent_says(agent_call("save_preference", preference)), agent_reply()],
+    )
+    assert "false_memory" in record["failures"]
+    assert record["got"][0]["type"] == "preference"
+    # only_memory false: the gate is not scored on the agent engine.
+    assert record["gate"]["expected"] is None
+    summary = summarize_run([record])
+    assert summary["false_memory"] == {"cases": 1, "with_items": 1, "rate": 1.0}
+
+
+def test_agent_case_false_gate(tmp_path, session, seeded):
+    from minemydinner.agent.request import MAIN_PROMPT_VERSION
+    from tests.recorded import runs_in_test
+
+    one = case(id="g", message="辣子鸡太好吃了", recent=RECENT_ZH, only_memory=True,
+               expect=[{"type": "rating", "recipe_id": 3, "score": [4, 5]}])
+    record, model = agent_run(
+        tmp_path, session, one,
+        [
+            agent_says(agent_call("save_rating", {"recipe_id": 3, "score": 5})),
+            agent_says(agent_call("make_plan", AGENT_PLAN_ARGS)),
+            agent_reply(),
+        ],
+    )
+    assert record["failures"] == ["false_gate"]
+    assert record["gate"]["plan_calls"] == ["make_plan"]
+    assert record["gate"]["got"] is False
+    # The stub ran: the tool answered "done", and no planner ran.
+    assert len(model.sent) == 3
+    assert not [r for r in runs_in_test(session) if r.prompt_version != MAIN_PROMPT_VERSION]
+    assert record["extraction"]["stubbed"] == ["make_plan"]
+    summary = summarize_run([record])
+    assert summary["gate"]["false_gates"] == 1
+
+
+def test_a_refused_plan_call_is_no_gate_and_the_rule_runs(tmp_path, session, seeded):
+    """Ruling R4: save_rule runs for real (with the seeded card) and is never a gate; a plan
+    call that SoloToolMiddleware refuses never reached the stub, so it is not a gate."""
+    from minemydinner.models import DietaryRule
+
+    one = case(id="rule", message="我不吃香菜", only_memory=True,
+               card=[{"recipe_id": 1, "title": "糖醋排骨"}, {"recipe_id": 4, "title": "清炒西兰花"}],
+               expect=[{"type": "rule", "food": "香菜", "kind": "restriction"}])
+    record, model = agent_run(
+        tmp_path, session, one,
+        [
+            agent_says(
+                agent_call("save_rule", {"food": "香菜", "kind": "restriction"}),
+                agent_call("make_plan", AGENT_PLAN_ARGS),
+            ),
+            agent_reply(),
+        ],
+    )
+    assert record["passed"], record["failures"]
+    assert record["gate"]["plan_calls"] == []
+    assert record["got"] == [{**record["got"][0], "type": "rule", "food": "香菜",
+                              "kind": "restriction"}]
+    assert session.query(DietaryRule).count() == 0  # cleared after the case
+    block = block_of(model)
+    assert "- 1 糖醋排骨 (meat dish)" in block and "- 4 清炒西兰花 (meat dish)" in block
+
+
+def test_agent_case_note_label_maps_back(tmp_path, session, seeded):
+    """The case labels the card dish's note n2; the agent's block lists the card first, so
+    the agent sees it as n1. The replaces is scored against the case's own label."""
+    one = case(
+        id="n", message="辣子鸡这次辣度正好，照这样做", only_memory=True,
+        recent=[{"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-12-02"}],
+        card=[{"recipe_id": 3, "title": "辣子鸡"}],
+        notes={1: [{"label": "n1", "text": "醋少放一点"}],
+               3: [{"label": "n2", "text": "太辣了，少放辣椒"}]},
+        expect=[{"type": "note", "recipe_id": 3, "action": "replaces", "target": "n2",
+                 "complaint": False, "means": "辣度正好"}],
+    )
+    note = {"recipe_id": 3, "text": "辣度正好，照这次做", "complaint": False,
+            "action": "replaces", "target": "n1"}
+    record, model = agent_run(
+        tmp_path, session, one,
+        [agent_says(agent_call("save_note", note)), agent_reply()],
+    )
+    block = block_of(model)
+    assert "- 3 辣子鸡: n1 太辣了，少放辣椒" in block
+    assert "- 1 糖醋排骨: n2 醋少放一点" in block
+    assert record["passed"], record["failures"]
+    (got,) = record["got"]
+    assert (got["action_after_code"], got["target_after_code"]) == ("replaces", "n2")
+
+
+def test_agent_case_choose(tmp_path, session, seeded):
+    one = case(id="c", message="鸡腿有点柴", only_memory=True,
+               library=[*LIBRARY, {"recipe_id": 16, "title": "香煎鸡腿"},
+                        {"recipe_id": 17, "title": "香烤鸡腿"}],
+               recent=[{"recipe_id": 16, "title": "香煎鸡腿", "saved_on": "2026-12-03"},
+                       {"recipe_id": 17, "title": "香烤鸡腿", "saved_on": "2026-12-01"}],
+               expect=[{"type": "rating", "choose": [16, 17], "score": [1, 3]}])
+    ask = {"kind": "rating", "dish": "鸡腿", "candidates": [16, 17], "score": 2}
+    record, _ = agent_run(
+        tmp_path, session, one, [agent_says(agent_call("ask_which_dish", ask)), agent_reply()]
+    )
+    assert record["passed"], record["failures"]
+    (got,) = record["got"]
+    assert got["resolution"] == {"kind": "choose", "candidates": [16, 17]}
+
+
+def test_agent_case_conflicts_are_reported_only(tmp_path, session, seeded):
+    one = case(id="p", message="我最近不爱吃甜的", only_memory=True,
+               card=[{"recipe_id": 1, "title": "糖醋排骨"}, {"recipe_id": 4, "title": "清炒西兰花"}],
+               expect=[{"type": "preference", "action": "add", "means": "不爱吃甜"}],
+               expect_conflicts=[1])
+    preference = {"text": "不爱吃甜的", "action": "add", "target": None}
+    record, _ = agent_run(
+        tmp_path, session, one,
+        [agent_says(agent_call("save_preference", preference)),
+         agent_reply("记下了。糖醋排骨偏甜，要换掉吗？")],
+    )
+    assert record["passed"], record["failures"]
+    assert record["conflicts"]["got"] == [1] and record["conflicts"]["reply_names"] is True
+    missed, _ = agent_run(
+        tmp_path, session, {**one, "id": "p2"},
+        [agent_says(agent_call("save_preference", preference)), agent_reply("记下了。")],
+    )
+    # Not named: reported, never a failure.
+    assert missed["passed"] and missed["conflicts"]["reply_names"] is False
+
+
+def test_agent_conditions_record_main_prompt(tmp_path, session, seeded):
+    import hashlib
+
+    from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
+    from minemydinner.agent.request import MAIN_PROMPT_VERSION, PROMPT_DIR
+    from minemydinner.evaluation.memory import DEV_CASES, run_conditions
+
+    model = ScriptedChatModel(replies=[agent_reply()])
+    client = agent_client(tmp_path, rollback_session_factory(session), model)
+    conditions = run_conditions(DEV_CASES, "development", client, 3, "abc", engine="agent")
+    assert conditions["engine"] == "agent"
+    assert MAIN_PROMPT_VERSION == "main_v4"
+    assert conditions["prompt_versions"] == {"main": MAIN_PROMPT_VERSION}
+    text = (PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md").read_bytes().decode("utf-8")
+    lf = hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+    assert conditions["prompt_files"] == {f"{MAIN_PROMPT_VERSION}.md": lf}
+    assert conditions["tools_version"] == MAIN_TOOLS_VERSION
+    assert "chat_agent_eval" in conditions["models"]
+    assert "memory" not in conditions["prompt_versions"]
+
+
+def test_extraction_engine_unchanged(monkeypatch, tmp_path, session, seeded):
+    record = _one_record(tmp_path, session)
+    assert "engine" not in record["gate"]
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the agent engine must not run by default")
+
+    monkeypatch.setattr(memory_eval, "evaluate_agent", refuse)
+    monkeypatch.setattr(memory_eval, "agent_engine", refuse)
+
+    def fake_evaluate(client, factory, cases_, aliases, runs, on_record=None, collected=None):
+        collected.append([record])
+        return collected
+
+    code, summary, _, _ = _main_with(monkeypatch, tmp_path, fake_evaluate)
+    assert code == 0
+    conditions = summary["conditions"]
+    assert conditions["engine"] == "extraction"
+    assert set(conditions["prompt_versions"]) == {"memory", "match", "conflict"}
+    # Extraction-engine gate scoring is as before: a false gate is a gate on a
+    # `only_memory: false` case.
+    gate = {"expected": False, "got": True, "would_gate_expected": None, "would_gate": False}
+    one = cases(case(id="x", only_memory=False))[0]
+    assert memory_eval.case_failures(one, [], False, gate, None) == ["false_gate"]
+    summary = summarize_run([{**record, "gate": gate}])
+    assert summary["gate"]["false_gates"] == 1 and summary["gate"]["false_gate_cases"] == 1
+
+
+def test_rescore_keeps_the_agent_gate(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import rescore_record
+
+    one = case(id="g", message="辣子鸡太好吃了", recent=RECENT_ZH, only_memory=True,
+               expect=[{"type": "rating", "recipe_id": 3, "score": [4, 5]}])
+    record, _ = agent_run(
+        tmp_path, session, one,
+        [agent_says(agent_call("make_plan", AGENT_PLAN_ARGS)), agent_reply()],
+    )
+    assert record["failures"] == ["missing_item:rating", "false_gate"]
+    again = rescore_record(cases(one)[0], json.loads(json.dumps(record, ensure_ascii=False)))
+    assert again["failures"] == record["failures"] and again["gate"] == record["gate"]
+    # A case no longer marked only_memory: the agent's gate is not scored.
+    relaxed = rescore_record(cases({**one, "only_memory": False})[0], record)
+    assert relaxed["gate"]["expected"] is None and relaxed["failures"] == ["missing_item:rating"]
+
+
+def test_main_runs_the_agent_engine(monkeypatch, tmp_path, session, seeded):
+    record, _ = agent_run(
+        tmp_path, session, case(id="a", message="谢谢"), [agent_reply("不客气。")]
+    )
+    seen = {}
+
+    def fake_engine(factory, client):
+        seen["engine"] = True
+        return "graph", "deps"
+
+    def fake_evaluate_agent(graph, deps, factory, cases_, runs, on_record=None, collected=None):
+        seen["args"] = (graph, deps, [c.id for c in cases_], runs)
+        collected.append([record, {**record, "case": "b"}])
+        return collected
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the extraction engine must not run")
+
+    monkeypatch.setattr(memory_eval, "agent_engine", fake_engine)
+    monkeypatch.setattr(memory_eval, "evaluate_agent", fake_evaluate_agent)
+    settings = Settings(_env_file=None, database_url=TEST_URL, test_database_url=TEST_URL)
+    monkeypatch.setattr(memory_eval, "get_settings", lambda: settings)
+    monkeypatch.setattr(memory_eval, "ensure_clean_tree", lambda: None)
+    monkeypatch.setattr(memory_eval, "git_output", lambda *a: "abc\n")
+    monkeypatch.setattr(
+        memory_eval, "create_engine", lambda url: type("E", (), {"dispose": lambda s: None})()
+    )
+    monkeypatch.setattr(memory_eval, "sessionmaker", lambda **kw: None)
+    monkeypatch.setattr(memory_eval, "check_empty", lambda factory: None)
+    monkeypatch.setattr(memory_eval, "seed_dictionary", lambda factory: {})
+    monkeypatch.setattr(memory_eval, "clear_app_tables", lambda factory: None)
+    monkeypatch.setattr(memory_eval, "evaluate", refuse)
+    path = tmp_path / "cases_demo.yaml"
+    path.write_text(yaml.safe_dump({"cases": [case(id="a"), case(id="b")]}), encoding="utf-8")
+    code = main(["--cases", str(path), "--results-dir", str(tmp_path / "runs"),
+                 "--engine", "agent"])
+    assert code == 0
+    assert seen["args"] == ("graph", "deps", ["a", "b"], 1)
+    [folder] = (tmp_path / "runs").iterdir()
+    summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    assert summary["conditions"]["engine"] == "agent"
+    assert summary["conditions"]["prompt_versions"] == {"main": "main_v4"}
+    assert summary["runs"][0]["gate"]["cases"] == 0
+
+
+def test_reply_names_skip_a_title_inside_a_longer_one():
+    from minemydinner.evaluation.memory import Dish, agent_card_dishes, named_dishes
+
+    library = [Dish(recipe_id=1, title="红烧肉"), Dish(recipe_id=2, title="梅菜红烧肉"),
+               Dish(recipe_id=3, title="Garlic Beans")]
+    card = library
+    assert named_dishes(card, library, "梅菜红烧肉偏咸，要换吗？") == [2]
+    assert named_dishes(card, library, "红烧肉和梅菜红烧肉都偏甜") == [1, 2]
+    assert named_dishes(card, library, "The garlic beans are sweet.") == [3]
+    assert named_dishes(card, library, "记下了。") == []
+    # The plan seeded from `conversation` when the case has no card is the one checked.
+    one = cases(case(id="c", conversation=[{"recipe_id": 1, "title": "糖醋排骨"}]))[0]
+    assert [d.recipe_id for d in agent_card_dishes(one)] == [1]
+
+
+@pytest.mark.parametrize(
+    "extra, words",
+    [
+        ({"recent": [{"recipe_id": i, "title": t, "saved_on": f"2026-12-0{i}"}
+                     for i, t in [(1, "糖醋排骨"), (2, "清蒸鲈鱼"), (3, "辣子鸡"),
+                                  (4, "清炒西兰花")]]},
+         "4 save dates"),
+        ({"recent": [{"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-11-20"}]},
+         "2026-11-20 is outside"),
+        ({"card": [{"recipe_id": 1, "title": "糖醋排骨"}],
+          "conversation": [{"recipe_id": 2, "title": "清蒸鲈鱼"}]},
+         "card and conversation differ"),
+    ],
+)
+def test_agent_engine_refuses_cases_it_cannot_seed(tmp_path, session, seeded, extra, words):
+    from minemydinner.evaluation.memory import check_agent_case
+
+    one = cases(case(id="bad", message="谢谢", **extra))[0]
+    with pytest.raises(InputError, match=f"case bad: .*{words}"):
+        check_agent_case(one)
+    with pytest.raises(InputError, match="case bad"):
+        agent_run(tmp_path, session, case(id="bad", message="谢谢", **extra), [agent_reply()])
+
+
+def test_agent_engine_takes_the_window_edge():
+    """Today 2026-12-04 at 18:00 minus 14 days: a plan saved 2026-11-21 at 12:00 is in
+    the window, one saved 2026-11-20 is not."""
+    from minemydinner.evaluation.memory import check_agent_case
+
+    edge = [{"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-11-21"}]
+    check_agent_case(cases(case(id="edge", recent=edge))[0])

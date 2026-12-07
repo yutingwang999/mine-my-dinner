@@ -10,6 +10,8 @@ Run it from `backend/`, with `DATABASE_URL` set to the empty test database and a
 python -m minemydinner.evaluation.memory --cases eval_data/memory/cases_dev.yaml --runs 3
 ```
 
+`--engine agent` runs the same cases on the main agent instead (each case one agent turn, task `chat_agent_eval`, plan-writing tools stubbed); how the case fields map to it is in the module docstring and in `docs/local-development.md` ("Memory evaluation").
+
 Each run writes `backend/eval_data/memory/runs/<UTC stamp>-<set name>/` with `summary.json` (conditions, each run's metrics, and their average; `complete` and `stop_reason` when the run stopped early: the monthly cap, an interruption or an error, with only the finished cases scored; `cases`, per case id and run, whether it passed, its failure categories, calls, cost and latency) and `results.jsonl` (one line per case per run, with the messages, the model's output and the note and preference texts for the human spot check). As for the planning evaluation, `summary.json` is committed with the round that records it, and `results.jsonl` is git-ignored: it holds message and model-written text, which `summary.json` never does (case ids only). `summary.json`'s conditions name the prompt versions and the sha256 of each prompt file (`prompt_files`); the prompts are not copied. The runner's clean-tree check ignores the run folders.
 
 To score a finished run again after the expectations change (for example an `or_choose` or `optional` added after reading a round), without a model call, the database or a clean tree:
@@ -35,7 +37,7 @@ Every case file under `backend/eval_data/memory/`, with its role. Each file stat
 ## How to add a round
 
 1. Run the evaluation on a clean, committed tree, so each run belongs to one commit.
-2. Add a row to the comparison table below for every run made, in run order.
+2. Add a row to the comparison table below for every run made, in run order. The **Engine** column names the engine the run used (`conditions.engine` in `summary.json`): `extraction` (the workflow's memory extraction, the default) or `agent` (one main-agent turn per case, `--engine agent`). Runs before the agent engine existed are `extraction`. On an `agent` row, **Prompts** is the main prompt version (`main_v4`, ...), **Gate acc. / false gates** counts only the `only_memory: true` cases (a false gate is a plan-writing call there), **Would-gate** is `-`, and **Conflicts** gives how many cases' final replies named every expected dish (reported, not a threshold).
 3. Add a section under "Rounds": the commit, what changed since the previous round (code, prompts, data), the run ids, what came out, and any decision taken because of it.
 4. If a change is later reverted, keep its round and say so; mark which round holds the results of record.
 
@@ -64,26 +66,26 @@ The thresholds agreed with the user after round 1 (2026-12-04), against the base
 
 ## Comparison: development set (`cases_dev.yaml`)
 
-| Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | `20261204T043559Z-dev` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000098 | 3605 ms |
-| 2 | `20261204T125525Z-dev` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000100 | 3845 ms |
-| **3** | `20261205T045754Z-dev` (3 runs, average; 84 cases) | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 0.98 / 0.98 | 1.00 / 1.00 | 1.00 / 1.00 | 0.99 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000121 | 3283 ms |
+| Round | Run | Engine | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `20261204T043559Z-dev` (3 runs, average) | extraction | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000098 | 3605 ms |
+| 2 | `20261204T125525Z-dev` (3 runs, average) | extraction | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000100 | 3845 ms |
+| **3** | `20261205T045754Z-dev` (3 runs, average; 84 cases) | extraction | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 0.98 / 0.98 | 1.00 / 1.00 | 1.00 / 1.00 | 0.99 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000121 | 3283 ms |
 
 ## Comparison: held-out set (`memory_heldout.yaml`)
 
-| Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 (as reported) | `20261204T044302Z-memory_heldout` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.92 / 1.00 | 0.67 / 1.00 | 1.00 / 0.80 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 0.96 / 0 | 0.96 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
-| 1, rescored | same run, `rescored_summary.json` | `memory_v2+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
-| **4** | `20261205T055655Z-memory_heldout` (3 runs, average) | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000122 | 4301 ms |
+| Round | Run | Engine | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 (as reported) | `20261204T044302Z-memory_heldout` (3 runs, average) | extraction | `memory_v2+match_v1+conflict_v1` | 0.92 / 1.00 | 0.67 / 1.00 | 1.00 / 0.80 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 0.96 / 0 | 0.96 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
+| 1, rescored | same run, `rescored_summary.json` | extraction | `memory_v2+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
+| **4** | `20261205T055655Z-memory_heldout` (3 runs, average) | extraction | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000122 | 4301 ms |
 
 
 ## Comparison: held-out set 2 (`memory_heldout2.yaml`)
 
-| Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **4** | `20261205T055947Z-memory_heldout2` (3 runs, average) | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 0.90 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | none in the set | $0.000133 | 3891 ms |
+| Round | Run | Engine | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **4** | `20261205T055947Z-memory_heldout2` (3 runs, average) | extraction | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 0.90 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | none in the set | $0.000133 | 3891 ms |
 ## Rounds
 
 Bold rounds in the tables hold the results of record for the current code.

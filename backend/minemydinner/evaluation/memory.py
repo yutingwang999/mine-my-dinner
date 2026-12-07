@@ -64,6 +64,42 @@ database or a clean tree: each stored record's extracted items (with their resol
 code), `only_memory` and conflict answer against the case file's current expectations; cost
 and latency come from the stored records. It writes `rescored_summary.json` (no message or
 model text) into the run folder.
+
+`--engine agent` (plan 2b spec "Evaluation"; the default `extraction` is the run above) runs
+each case as one main-agent turn (task `chat_agent_eval`) on a new thread of the empty test
+database, and scores the memory lines the agent's tools wrote with the same matching and
+metrics. How the case fields map to the agent engine:
+
+- `library`: recipe rows with the case's `recipe_id` as primary key and its title, dish type
+  "meat dish", no ingredient lines. The read tools run on them.
+- `recent`: saved `MealPlan` rows, one per `saved_on` date (a dish with none is saved on
+  `today`), so the context block lists them with their dates.
+- `card` (else `conversation`): the thread's current plan, a card built by code for those
+  dishes (the planner does not run), attached to the newest assistant message of `earlier`
+  (or to a fixed plan reply added after it); its dishes come first in the note listing.
+- A case the seeding cannot represent is refused before the run (`check_agent_case`): more
+  than RECENT_PLANS save dates, a save date outside the recent window, or a `card` and a
+  `conversation` that differ.
+- `earlier`: the thread's earlier messages, in order.
+- `rules`: the user's saved rules; `preferences`: Store preferences under the case's keys;
+  `notes`: Store notes of their dishes, newest first, in a new Store for each case.
+- `today`: the app date of the turn (DEFAULT_TODAY when absent): the context block's date and
+  the recent-dish window are read at that date.
+- `expect` items are matched to the lines, each read from its decision and its call's
+  arguments: a `choose` line (`ask_which_dish`) resolves to its candidates, a `not_found`
+  line to none, a rule or allergy line to its call's food and kind. Note and preference
+  targets map back from Store keys to the case's labels and keys, so a note label the agent
+  saw differently is still scored as the case names it.
+- Plan-writing tools (`PLAN_WRITING_TOOLS` except the rule tools, plus `save_plan`) are
+  stubbed: each returns `{"status": "done"}`. `save_rule` and `offer_allergy` run for real.
+- `only_memory: true`: a stubbed call that ran is a false gate (a call `SoloToolMiddleware`
+  refused never reaches the stub). On other cases the gate is not scored.
+- `expect_conflicts`: reported only: the current plan's dishes whose title the final reply
+  names, not counting a title inside a longer library title there (`reply_names`: all
+  expected ones are named); never a failure.
+- False memory: a case with `expect: []` where any line was written.
+
+Each case starts and ends with the memory rows, plans, ratings, rules and recipes cleared.
 """
 
 import argparse
@@ -71,14 +107,24 @@ import hashlib
 import json
 import sys
 import time
+import uuid
 from collections import Counter
-from collections.abc import Callable
-from datetime import UTC, date, datetime
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, time as day_time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
+from unittest import mock
 
 import yaml
+from langchain.agents.middleware import AgentMiddleware
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.store.base import BaseStore
+from langgraph.store.memory import InMemoryStore
+from langgraph.types import Command
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -87,11 +133,35 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from minemydinner.agent.graph import GraphDeps
 from minemydinner.agent.labels import replace_nicknames, restore_labels
+from minemydinner.agent.main import engine as main_engine
+from minemydinner.agent.main import turn as main_turn
+from minemydinner.agent.main.counts import target_from_spec
+from minemydinner.agent.main.engine import build_main_graph, main_context
+from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools_plan import SAVE_PLAN
+from minemydinner.agent.main.turn import PLAN_WRITING_TOOLS, RULE_TOOLS
+from minemydinner.agent.default_table import load_default_table
+from minemydinner.agent.plan_card import (
+    build_dishes_card,
+    card_base,
+    meal_constraints,
+    with_meal_avoid,
+)
+from minemydinner.agent.records import PlanningRecorder
+from minemydinner.agent.request import (
+    MAIN_PROMPT_VERSION,
+    PROMPT_DIR as AGENT_PROMPT_DIR,
+    ParsedRequest,
+    apply_defaults,
+)
 from minemydinner.evaluation.planning import (
+    AGENT_EVAL_TASK,
+    EVAL_TASK as PLANNING_EVAL_TASK,
     RUNS_PREFIX as PLANNING_RUNS_PREFIX,
     InputError,
     UnsafeDatabase,
@@ -104,11 +174,15 @@ from minemydinner.evaluation.planning import (
     ensure_empty,
     percentile,
 )
+from minemydinner.evaluation.revise_eval import first_plan_reply
+from minemydinner.extraction.normalize import match_ingredient
 from minemydinner.llm.client import LLMClient, MonthlyCapExceeded
 from minemydinner.llm.config import load_llm_config
+from minemydinner.memory import extraction as memory_extraction
 from minemydinner.memory.apply import (
     Library,
     TitleMatches,
+    allergen_for,
     note_actions,
     resolve_dish,
     title_has_name,
@@ -124,6 +198,8 @@ from minemydinner.memory.extraction import (
     MEMORY_PROMPT_VERSION,
     MEMORY_SCHEMA_VERSION,
     NOTES_PER_DISH,
+    RECENT_DAYS,
+    RECENT_PLANS,
     PROMPT_DIR,
     EarlierMessage,
     LabelledNote,
@@ -144,14 +220,27 @@ from minemydinner.memory.matching import (
     make_matcher,
     rank_dishes,
 )
-from minemydinner.memory.store import TastePreference
+from minemydinner.memory.store import PREFERENCES, TastePreference
+from minemydinner.memory.store import _notes_namespace as notes_namespace
 from minemydinner.memory.turns import CONFLICT_TASK, MATCH_TASK
-from minemydinner.models import LlmCall
+from minemydinner.models import (
+    DietaryRule,
+    LlmCall,
+    MealPlan,
+    MealPlanItem,
+    MemoryWrite,
+    Rating,
+    Recipe,
+)
+from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.fingerprint import schema_version
-from minemydinner.seed import seed_all
-from minemydinner.settings import get_settings
+from minemydinner.planning.validate import validate_plan
+from minemydinner.seed import ensure_self_diner, seed_all
+from minemydinner.settings import app_zone, get_settings
 
 EVAL_TASK = "memory_eval"
+# The engines a case can run on (plan 2b spec "Evaluation").
+ENGINES = ("extraction", "agent")
 ITEM_TYPES = ("rating", "note", "preference", "rule")
 CASE_ROLES = ("development", "regression", "held-out")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -849,13 +938,21 @@ def case_failures(
     else:
         failures += _item_failures(case, got)
     if gate["expected"] is not None and gate["expected"] != gate["got"]:
-        failures.append("false_gate" if gate["expected"] is False else "only_memory_wrong")
-    if conflicts is not None:
+        false_gate = gate["expected"] is _gate_negative(gate)
+        failures.append("false_gate" if false_gate else "only_memory_wrong")
+    if conflicts is not None and not conflicts.get("reported_only"):
         if conflicts["failed"]:
             failures.append("conflict_call_failed")
         if conflicts["expected"] != conflicts["got"]:
             failures.append("conflict_ids_wrong")
     return failures
+
+
+def _gate_negative(gate: dict[str, Any]) -> bool:
+    """The expected value of a case the gate must not fire on. Extraction engine: a case that
+    is not only memory (`expected` False; the gate would skip its plan). Agent engine: a case
+    that only states memory (`expected` True; a plan-writing call there is the false gate)."""
+    return gate.get("engine") == "agent"
 
 
 def _would_gate(kinds: list[str], only_memory: bool | None) -> bool:
@@ -1032,6 +1129,581 @@ def evaluate(
     return all_runs
 
 
+# ---- the agent engine ----
+
+
+# The tools the memory run stubs (ruling R4): every plan-writing tool but the rule tools, which
+# run for real (they write memory lines), and `save_plan`.
+STUBBED_TOOLS = frozenset((PLAN_WRITING_TOOLS - RULE_TOOLS) | {SAVE_PLAN})
+STUB_RESULT = json.dumps({"status": "done"})
+# Every case dish is a recipe of this type (the cases give dishes by id and title only).
+CASE_DISH_TYPE = "meat dish"
+# The thread id of the saved plans that hold a case's recent dishes.
+SEED_THREAD = "memory-eval-seed"
+# The local time of day of the frozen app clock, and of a seeded saved plan.
+TURN_TIME = day_time(18, 0)
+SAVED_TIME = day_time(12, 0)
+# Seeded notes and preferences are older than anything a turn writes.
+SEEDED_AT = datetime(2020, 1, 1, tzinfo=UTC)
+# Questions answered in one agent turn before the case stops (the stub leaves none).
+MAX_AGENT_ANSWERS = 8
+
+
+class StubPlanToolsMiddleware(AgentMiddleware):
+    """The memory run's stand-in for the plan-writing tools (spec "Evaluation"): a call of a
+    tool in `STUBBED_TOOLS` returns the tool message `{"status": "done"}`, named after the
+    tool, so the thread records each stubbed call (`_stubbed_calls` reads them); every other
+    call runs. It sits after `SoloToolMiddleware` (`build_main_graph(extra_middleware=...)`),
+    so a call that middleware refuses never reaches it and keeps its "Not run" result."""
+
+    def wrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], ToolMessage | Command],
+    ) -> ToolMessage | Command:
+        call = request.tool_call
+        if call["name"] not in STUBBED_TOOLS:
+            return handler(request)
+        return ToolMessage(STUB_RESULT, tool_call_id=call["id"], name=call["name"])
+
+
+def agent_engine(
+    factory: sessionmaker[Session], client: LLMClient
+) -> tuple[Any, GraphDeps]:
+    """The main agent graph of the memory run (task `chat_agent_eval`, plan tools stubbed, an
+    in-memory checkpointer) and its graph deps (the planner task `planning_eval`, never run)."""
+    deps = GraphDeps(factory, client, PlanningRecorder(factory), task=PLANNING_EVAL_TASK)
+    graph = build_main_graph(
+        deps,
+        InMemorySaver(),
+        task=AGENT_EVAL_TASK,
+        extra_middleware=[StubPlanToolsMiddleware()],
+    )
+    return graph, deps
+
+
+def _local_zone():
+    """The app's time zone, else the machine's (as `settings.local_date` reads dates)."""
+    return app_zone(get_settings()) or datetime.now().astimezone().tzinfo
+
+
+@contextmanager
+def app_date(today: date) -> Iterator[None]:
+    """The app's clock set to `today` for a turn: the context block's date and the recent
+    saved dishes' window (`memory.extraction.recent_dishes`) read `today` at TURN_TIME. Only
+    these two readers are patched; the Store's and records' times stay real."""
+    moment = datetime.combine(today, TURN_TIME, tzinfo=_local_zone()).astimezone(UTC)
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz) if tz is not None else moment.astimezone()
+
+    with (
+        mock.patch.object(main_turn, "app_today", lambda settings: today),
+        mock.patch.object(memory_extraction, "datetime", FrozenDatetime),
+    ):
+        yield
+
+
+def clear_case_state(factory: sessionmaker[Session]) -> None:
+    """Remove what a case seeded or its turn wrote: memory rows, saved plans, ratings, the
+    rules and the recipes. The dictionary, the user's diner and the records stay."""
+    with factory() as session:
+        session.execute(delete(MemoryWrite))
+        session.execute(delete(MealPlanItem))
+        session.execute(delete(MealPlan))
+        session.execute(delete(Rating))
+        session.execute(delete(DietaryRule))
+        session.execute(delete(Recipe))
+        session.commit()
+
+
+def _case_rule(session: Session, diner_id: int, rule: SavedRule) -> DietaryRule:
+    """A case rule as the user's saved rule, its food resolved as the memory tools resolve a
+    rule: a listed allergen, else a dictionary entry, else the text (an allergy on a text is
+    a restriction, as `apply._allergy_decision` offers it)."""
+    food = rule.food.strip()
+    if rule.type == "allergy" and allergen_for(food) is not None:
+        return DietaryRule(diner_id=diner_id, rule_type="allergy", allergen=allergen_for(food))
+    entry = match_ingredient(session, food)
+    rule_type = RULE_TYPES[rule.type]
+    if entry is None:
+        if rule.type == "allergy":
+            rule_type = RULE_TYPES["restriction"]
+        return DietaryRule(diner_id=diner_id, rule_type=rule_type, text=food)
+    return DietaryRule(diner_id=diner_id, rule_type=rule_type, ingredient_id=entry.id)
+
+
+def _seed_database(session: Session, case: Case, today: date) -> None:
+    """The case's library, the user's rules and the recent dishes as saved plans."""
+    for dish in case.library:
+        session.add(
+            Recipe(
+                id=dish.recipe_id,
+                lang=case.locale,
+                title=dish.title,
+                dish_type=CASE_DISH_TYPE,
+                source_type="manual",
+            )
+        )
+    session.flush()
+    me = ensure_self_diner(session)
+    for rule in case.rules:
+        session.add(_case_rule(session, me.id, rule))
+    by_day: dict[date, list[SavedDish]] = {}
+    for dish in case.recent:
+        by_day.setdefault(dish.saved_on or today, []).append(dish)
+    zone = _local_zone()
+    for day, dishes in by_day.items():
+        plan = MealPlan(
+            thread_id=SEED_THREAD,
+            constraints={},
+            confirmed_at=datetime.combine(day, SAVED_TIME, tzinfo=zone),
+            edits=[],
+        )
+        session.add(plan)
+        session.flush()
+        for dish in dishes:
+            session.add(MealPlanItem(plan_id=plan.id, recipe_id=dish.recipe_id,
+                                     recipe_title=dish.title))
+    session.commit()
+
+
+def _seed_store(store: BaseStore, case: Case) -> dict[str, str]:
+    """The case's preferences (under their own keys) and notes, newest first in the case's
+    order; the map of each note's Store key to its case label."""
+    def at(index: int, count: int) -> str:
+        return (SEEDED_AT + timedelta(minutes=count - index)).isoformat()
+
+    for index, preference in enumerate(case.preferences):
+        when = at(index, len(case.preferences))
+        store.put(PREFERENCES, preference.key, {
+            "text": preference.text, "created_at": when, "confirmed_at": when,
+            "status": "active", "replaced_by": None, "write_id": None,
+        })
+    labels: dict[str, str] = {}
+    for recipe_id, notes in (case.notes or {}).items():
+        for index, note in enumerate(notes):
+            key = f"case-note-{recipe_id}-{note.label}"
+            store.put(notes_namespace(recipe_id), key, {
+                "text": note.text, "created_at": at(index, len(notes)), "source": "chat",
+                "write_id": None,
+            })
+            labels[key] = note.label
+    return labels
+
+
+def _seed_card(session: Session, dishes: list[Dish], locale: str) -> dict[str, Any]:
+    """The thread keys of a current plan of `dishes`, built by code as `load_context` and
+    `present_plan` build one for a request of that many dishes (the planner does not run)."""
+    parsed = ParsedRequest(dishes=len(dishes), soups=0, mode="shopping")
+    me = ensure_self_diner(session)
+    spec, constraints, defaults_used, headcount = apply_defaults(
+        parsed, me.id, None, load_default_table(session)
+    )
+    constraints_state = with_meal_avoid(
+        session,
+        {
+            "diner_ids": list(constraints.diner_ids),
+            "guest_rules": [],
+            "unconfirmed_diners": constraints.unconfirmed_diners,
+            "headcount": headcount,
+        },
+        [],
+        {},
+    )
+    values = {
+        "spec": spec.model_dump(),
+        "constraints": constraints_state,
+        "defaults_used": defaults_used,
+    }
+    ids = [dish.recipe_id for dish in dishes]
+    ctx = load_planning_context(session, meal_constraints(values))
+    validation = validate_plan(session, ctx, spec, ids)
+    card = build_dishes_card(
+        session,
+        ctx,
+        recipe_ids=ids,
+        validation=validation.model_dump(mode="json"),
+        base=card_base(values, session),
+        locale=locale,
+    )
+    target = target_from_spec(values["spec"], from_defaults=False).model_dump(mode="json")
+    request = parsed.model_dump(mode="json")
+    card.update(locked=[], request=request, meal_target=target)
+    return {
+        **values,
+        "current_plan": card,
+        "plan_versions": [card],
+        "plan_request": request,
+        "request": request,
+        "meal_target": target,
+    }
+
+
+def agent_card_dishes(case: Case) -> list[Dish]:
+    """The dishes of the thread's current plan on the agent engine: the card, else the
+    conversation's dishes."""
+    return list(case.card if case.card is not None else case.conversation or [])
+
+
+def check_agent_case(case: Case) -> None:
+    """Refuse (InputError, naming the case) a case the agent engine cannot seed as written:
+    more than RECENT_PLANS save dates, a save date the recent window (RECENT_DAYS before
+    TURN_TIME on the case's date; plans are saved at SAVED_TIME) leaves out, or a `card`
+    and a `conversation` that differ (one thread has one current plan)."""
+    today = case.today or DEFAULT_TODAY
+    days = {dish.saved_on or today for dish in case.recent}
+    if len(days) > RECENT_PLANS:
+        raise InputError(
+            f"case {case.id}: {len(days)} save dates; the agent engine lists the dishes of "
+            f"the last {RECENT_PLANS} saved plans only"
+        )
+    since = datetime.combine(today, TURN_TIME) - timedelta(days=RECENT_DAYS)
+    old = sorted(day for day in days if datetime.combine(day, SAVED_TIME) < since)
+    if old:
+        raise InputError(
+            f"case {case.id}: save date {old[0].isoformat()} is outside the agent engine's "
+            f"{RECENT_DAYS}-day recent window"
+        )
+    if case.card is not None and case.conversation is not None:
+        pairs = [(d.recipe_id, d.title) for d in case.card]
+        if pairs != [(d.recipe_id, d.title) for d in case.conversation]:
+            raise InputError(
+                f"case {case.id}: card and conversation differ; the agent engine seeds one "
+                "current plan"
+            )
+
+
+def seed_agent_case(
+    graph, factory: sessionmaker[Session], store: BaseStore, case: Case, config: dict
+) -> dict[str, str]:
+    """Set the case up for one agent turn (the mapping in the module docstring); the map of
+    each seeded note's Store key to its case label. Refuses a case `check_agent_case`
+    refuses."""
+    check_agent_case(case)
+    today = case.today or DEFAULT_TODAY
+    dishes = agent_card_dishes(case)
+    with factory() as session:
+        _seed_database(session, case, today)
+        plan = _seed_card(session, list(dishes), case.locale) if dishes else {}
+        session.commit()
+    labels = _seed_store(store, case)
+    messages: list = [
+        HumanMessage(e.text) if e.role == "user" else AIMessage(e.text, id=str(uuid.uuid4()))
+        for e in case.earlier
+    ]
+    values: dict[str, Any] = {"locale": case.locale, "engine": "agent"}
+    if plan:
+        reply = next((m for m in reversed(messages) if isinstance(m, AIMessage)), None)
+        if reply is None:
+            titles = [dish.title for dish in dishes]
+            reply = AIMessage(first_plan_reply(titles, case.locale), id=str(uuid.uuid4()))
+            messages.append(reply)
+        values.update(plan, reply_plans={reply.id: plan["current_plan"]})
+    graph.update_state(config, {**values, "messages": messages}, as_node="__start__")
+    return labels
+
+
+def _args_by_call(rows: list[MemoryWrite]) -> dict[str, dict[str, Any]]:
+    return {
+        entry["call_id"]: entry for row in rows for entry in (row.extraction or [])
+        if isinstance(entry, dict) and entry.get("call_id")
+    }
+
+
+def _candidates_resolution(line: dict[str, Any]) -> dict[str, Any]:
+    return {"kind": "choose", "candidates": [c["recipe_id"] for c in line["candidates"]]}
+
+
+def agent_got_items(
+    rows: list[MemoryWrite], note_labels: dict[str, str]
+) -> list[dict[str, Any]]:
+    """The turn's lines in `_got_items`' shape, in line order: each read from its decision
+    and its call's arguments (the agent's own words, score and marker). A note's target is
+    the case label of the Store key it acted on (`note_labels`); a preference's is its key
+    (seeded under the case's keys)."""
+    calls = _args_by_call(rows)
+    got: list[dict[str, Any]] = []
+    for line in (line for row in rows for line in row.decisions):
+        entry = calls.get(line.get("call_id"), {})
+        args = entry.get("args") or {}
+        kind, state = line.get("kind"), line.get("state")
+        item: dict[str, Any] = {"tool": entry.get("tool"), "state": state}
+        if kind in ("rating", "note"):
+            item["type"] = kind
+            if state == "choose":
+                resolution = _candidates_resolution(line)
+            elif state == "not_found":
+                resolution = {"kind": "none"}
+            else:
+                resolution = {"kind": "one", "recipe_id": line["recipe_id"]}
+            item.update(
+                dish=line.get("title") or line.get("dish") or args.get("dish"),
+                recipe_id=resolution.get("recipe_id"),
+                resolution=resolution,
+            )
+            if kind == "rating":
+                item["score"] = line.get("score", args.get("score"))
+            else:
+                action = line.get("action", "add") if resolution["kind"] == "one" else "add"
+                key = line.get("note_key")
+                item.update(
+                    text=args.get("text") or line.get("text"),
+                    complaint=args.get("complaint", line.get("complaint")),
+                    action=args.get("action", "add"),
+                    target=args.get("target"),
+                    action_after_code=action,
+                    target_after_code=note_labels.get(key) if action != "add" else None,
+                )
+        elif kind == "preference":
+            action = line["action"]
+            target = {"same": line.get("key"), "replaces": line.get("replaced_key")}.get(action)
+            item.update(
+                type="preference",
+                text=args.get("text") or line.get("text"),
+                action=args.get("action"),
+                target=args.get("target"),
+                action_after_code=action,
+                target_after_code=target,
+                text_after_code=line.get("text"),
+            )
+        elif kind in ("rule", "allergy", "diet_word"):
+            allergy = entry.get("tool") == "offer_allergy" or kind == "allergy"
+            item.update(
+                type="rule",
+                food=args.get("food") or line.get("food") or line.get("shown") or "",
+                kind="allergy" if allergy else args.get("kind"),
+            )
+        else:
+            continue
+        got.append(item)
+    return got
+
+
+def _turn_rows(factory: sessionmaker[Session], thread_id: str) -> list[MemoryWrite]:
+    with factory() as session:
+        return list(
+            session.scalars(
+                select(MemoryWrite)
+                .where(MemoryWrite.thread_id == thread_id)
+                .order_by(MemoryWrite.user_index, MemoryWrite.id)
+            )
+        )
+
+
+def _answer_interrupts(graph, factory: sessionmaker[Session], config: dict, context) -> str:
+    """Answer what the turn asks as the planning runner answers it by default: the diner card
+    accepted as shown, a conflict question declined. Any other question stops the case. The
+    stubbed plan tools raise none of them; this is a backstop. Returns "" or a note."""
+    from minemydinner.evaluation.planning import _one, diner_answer
+    from minemydinner.models import Ingredient
+
+    for _ in range(MAX_AGENT_ANSWERS):
+        pending = graph.get_state(config).interrupts
+        if not pending:
+            return ""
+        value = pending[0].value
+        kind = value.get("kind") if isinstance(value, dict) else None
+        if kind == "diners":
+            with factory() as session:
+                answer = diner_answer(value, "accept", lambda n: _one(session, Ingredient, n).id)
+            resume: Any = None if answer is None else answer.model_dump(mode="json")
+        elif kind == "confirm_conflicts":
+            resume = None
+        else:
+            return f"stopped at a question: {kind}"
+        graph.invoke(Command(resume={pending[0].id: resume}), config, context=context)
+    return "stopped: too many questions in one turn"
+
+
+def _final_reply(messages: list, start: int) -> str:
+    for message in reversed(messages[start:]):
+        if isinstance(message, AIMessage) and not message.tool_calls:
+            return message.text
+    return ""
+
+
+def _stubbed_calls(messages: list, start: int) -> list[str]:
+    """The stubbed calls of the turn that ran (answered by the stub, not refused)."""
+    return [
+        m.name for m in messages[start:]
+        if isinstance(m, ToolMessage) and m.name in STUBBED_TOOLS and m.content == STUB_RESULT
+    ]
+
+
+def _cap_hit(error: BaseException) -> bool:
+    seen: BaseException | None = error
+    while seen is not None:
+        if isinstance(seen, MonthlyCapExceeded):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
+
+
+def _occurrences(text: str, part: str) -> Iterator[int]:
+    start = text.find(part)
+    while part and start != -1:
+        yield start
+        start = text.find(part, start + 1)
+
+
+def named_dishes(dishes: list[Dish], library: list[Dish], reply: str) -> list[int]:
+    """The ids of `dishes` whose title the reply names (case folded). An occurrence inside a
+    longer library title found at that place does not count: "红烧肉" in "梅菜红烧肉" names
+    only the longer dish."""
+    text = _fold(reply)
+    spans = [
+        (start, start + len(title))
+        for title in {_fold(dish.title) for dish in library}
+        for start in _occurrences(text, title)
+    ]
+    named = []
+    for dish in dishes:
+        title = _fold(dish.title)
+        if any(
+            not any(a <= start and start + len(title) <= b and b - a > len(title)
+                    for a, b in spans)
+            for start in _occurrences(text, title)
+        ):
+            named.append(dish.recipe_id)
+    return sorted(named)
+
+
+def _reply_conflicts(case: Case, reply: str) -> dict[str, Any] | None:
+    """`expect_conflicts` on the agent engine, reported only: the current plan's dishes (the
+    ones seeded, `agent_card_dishes`) the final reply names by title (`named_dishes`)."""
+    if case.expect_conflicts is None:
+        return None
+    named = named_dishes(agent_card_dishes(case), case.library, reply)
+    expected = sorted(case.expect_conflicts)
+    return {
+        "expected": expected,
+        "got": named,
+        "texts": [],
+        "called": False,
+        "failed": False,
+        "reported_only": True,
+        "reply_names": set(expected) <= set(named),
+    }
+
+
+def run_agent_case(
+    graph,
+    deps: GraphDeps,
+    factory: sessionmaker[Session],
+    store: BaseStore,
+    case: Case,
+    run: int = 1,
+) -> dict[str, Any]:
+    """One case as one main-agent turn on a new thread; the record for results.jsonl, with
+    the keys of `run_case`'s. `extraction` holds the turn's memory calls, the stubbed calls
+    and the final reply. The case's state is cleared before and after."""
+    started = time.monotonic()
+    first_call = _last_call_id(factory)
+    thread_id = f"memory-eval-{uuid.uuid4()}"
+    config = {"configurable": {"thread_id": thread_id}}
+    context = main_context(deps, store)
+    # A case the engine cannot seed stops the run (never a scored failure).
+    check_agent_case(case)
+    clear_case_state(factory)
+    failed = False
+    error = None
+    stopped = None
+    note = ""
+    labels: dict[str, str] = {}
+    start = 0
+    try:
+        labels = seed_agent_case(graph, factory, store, case, config)
+        start = len(graph.get_state(config).values.get("messages") or [])
+        with app_date(case.today or DEFAULT_TODAY):
+            graph.invoke(
+                {"messages": [HumanMessage(case.message)], "locale": case.locale,
+                 "engine": "agent"},
+                config,
+                context=context,
+            )
+            note = _answer_interrupts(graph, factory, config, context)
+    except Exception as exc:  # noqa: BLE001 - a failed turn is a scored outcome
+        failed, error = True, type(exc).__name__
+        if _cap_hit(exc):
+            stopped = "monthly cap reached"
+    values = graph.get_state(config).values
+    messages = values.get("messages") or []
+    rows = _turn_rows(factory, thread_id)
+    clear_case_state(factory)
+    got = agent_got_items(rows, labels)
+    reply = _final_reply(messages, start)
+    plan_calls = _stubbed_calls(messages, start)
+    scored = score_case(case, got)
+    gate = {
+        "engine": "agent",
+        # Scored on `only_memory: true` cases only: a plan-writing call there is a false gate.
+        "expected": True if case.only_memory else None,
+        "got": not plan_calls,
+        "would_gate_expected": None,
+        "would_gate": None,
+        "plan_calls": plan_calls,
+    }
+    conflicts = _reply_conflicts(case, reply)
+    wall_ms = round((time.monotonic() - started) * 1000)
+    failures = case_failures(case, got, failed, gate, conflicts)
+    return {
+        "run": run,
+        "case": case.id,
+        "message": case.message,
+        "locale": case.locale,
+        "extraction_failed": failed,
+        "error": error or (note or None),
+        "extraction": {
+            "calls": [entry for row in rows for entry in (row.extraction or [])],
+            "stubbed": plan_calls,
+            "reply": reply,
+            "note": note or None,
+        },
+        "expect": [e.model_dump(mode="json") for e in case.expect],
+        "got": got,
+        **scored,
+        "passed": not failures,
+        "failures": failures,
+        "gate": gate,
+        "conflicts": conflicts,
+        "match_calls": 0,
+        "match_failures": 0,
+        "calls": _calls_since(factory, first_call),
+        "wall_ms": wall_ms,
+        **input_hashes(case),
+        "stopped": stopped,
+    }
+
+
+def evaluate_agent(
+    graph,
+    deps: GraphDeps,
+    factory: sessionmaker[Session],
+    cases: list[Case],
+    runs: int = 1,
+    on_record: Callable[[dict[str, Any]], None] | None = None,
+    collected: list[list[dict[str, Any]]] | None = None,
+) -> list[list[dict[str, Any]]]:
+    """`evaluate` on the agent engine: every case `runs` times, each with a new Store."""
+    all_runs = collected if collected is not None else []
+    for run in range(1, runs + 1):
+        records: list[dict[str, Any]] = []
+        all_runs.append(records)
+        for case in cases:
+            record = run_agent_case(graph, deps, factory, InMemoryStore(), case, run)
+            if record["stopped"]:
+                raise EvaluationStopped(
+                    f"{record['stopped']} at case {case.id} of run {run}", case.id, run
+                )
+            records.append(record)
+            if on_record is not None:
+                on_record(record)
+    return all_runs
+
+
 # ---- summaries ----
 
 
@@ -1046,8 +1718,8 @@ def _counted(judged: int, correct: int) -> dict[str, Any]:
 def _gate_summary(records: list[dict[str, Any]], expected_key: str, got_key: str):
     marked = [r for r in records if r["gate"][expected_key] is not None]
     correct = sum(r["gate"][expected_key] == r["gate"][got_key] for r in marked)
-    negatives = [r for r in marked if r["gate"][expected_key] is False]
-    false_gates = sum(r["gate"][got_key] for r in negatives)
+    negatives = [r for r in marked if r["gate"][expected_key] is _gate_negative(r["gate"])]
+    false_gates = sum(r["gate"][got_key] != r["gate"][expected_key] for r in negatives)
     return {
         "cases": len(marked),
         "correct": correct,
@@ -1134,6 +1806,12 @@ def summarize_run(records: list[dict[str, Any]]) -> dict[str, Any]:
             "recall": _rate(c_matched, c_expected),
             "calls": sum(c["called"] for c in conflict_records),
             "failures": sum(c["failed"] for c in conflict_records),
+            # Agent engine: the cases whose final reply names every expected dish.
+            **(
+                {"reply_names": sum(bool(c["reply_names"]) for c in conflict_records)}
+                if any("reply_names" in c for c in conflict_records)
+                else {}
+            ),
         },
         "matching": {
             "calls": sum(r["match_calls"] for r in records),
@@ -1221,12 +1899,58 @@ def case_entries(
     return list(entries.values())
 
 
-def run_conditions(
+def main_prompt_sha256() -> str:
+    """The sha256 of the main agent's prompt file with CRLF read as LF, so the hash does not
+    depend on how a checkout writes line ends."""
+    raw = (AGENT_PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md").read_bytes().decode("utf-8")
+    return hashlib.sha256(raw.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+
+
+def agent_run_conditions(
     cases_path: Path, role: str | None, client: LLMClient, runs: int, git_commit: str | None
 ) -> dict[str, Any]:
-    """The run's conditions for summary.json. Holds no URL, key, or environment."""
+    """The agent engine's conditions: the main prompt and tools versions, the stubbed tools,
+    the turn limits and the agent's model. No memory, match or conflict prompt runs."""
     return {
         "git_commit": git_commit,
+        "engine": "agent",
+        "cases_file": _file_info(cases_path),
+        "role": role,
+        "runs": runs,
+        "prompt_versions": {"main": MAIN_PROMPT_VERSION},
+        # The bytes of the prompt the run used, CRLF read as LF (not copied: the version
+        # names it).
+        "prompt_files": {f"{MAIN_PROMPT_VERSION}.md": main_prompt_sha256()},
+        "tools_version": MAIN_TOOLS_VERSION,
+        "stubbed_tools": sorted(STUBBED_TOOLS),
+        "constants": {
+            "MAIN_MODEL_CALL_LIMIT": main_engine.MAIN_MODEL_CALL_LIMIT,
+            "MAIN_TOOL_CALL_LIMIT": main_engine.MAIN_TOOL_CALL_LIMIT,
+            "MAIN_INPUT_TOKEN_BUDGET": main_engine.MAIN_INPUT_TOKEN_BUDGET,
+            "NOTES_PER_DISH": NOTES_PER_DISH,
+            "DEFAULT_TODAY": DEFAULT_TODAY.isoformat(),
+        },
+        "models": {
+            task: task_models(client, task) for task in (AGENT_EVAL_TASK, "embeddings")
+        },
+        "prices_updated": client.config.prices_updated.isoformat(),
+    }
+
+
+def run_conditions(
+    cases_path: Path,
+    role: str | None,
+    client: LLMClient,
+    runs: int,
+    git_commit: str | None,
+    engine: str = "extraction",
+) -> dict[str, Any]:
+    """The run's conditions for summary.json. Holds no URL, key, or environment."""
+    if engine == "agent":
+        return agent_run_conditions(cases_path, role, client, runs, git_commit)
+    return {
+        "git_commit": git_commit,
+        "engine": "extraction",
         "cases_file": _file_info(cases_path),
         "role": role,
         "runs": runs,
@@ -1414,12 +2138,15 @@ def rescore_record(case: Case, record: dict[str, Any]) -> dict[str, Any]:
     got = record["got"]
     scored = score_case(case, got)
     gate = dict(record["gate"])
-    gate["expected"] = case.only_memory
-    gate["would_gate_expected"] = (
-        _would_gate([e.type for e in case.expect if not e.optional], case.only_memory)
-        if case.only_memory is not None
-        else None
-    )
+    if gate.get("engine") == "agent":
+        gate["expected"] = True if case.only_memory else None
+    else:
+        gate["expected"] = case.only_memory
+        gate["would_gate_expected"] = (
+            _would_gate([e.type for e in case.expect if not e.optional], case.only_memory)
+            if case.only_memory is not None
+            else None
+        )
     conflicts = record.get("conflicts")
     if case.expect_conflicts is None:
         if conflicts is not None:
@@ -1434,6 +2161,8 @@ def rescore_record(case: Case, record: dict[str, Any]) -> dict[str, Any]:
         )
     else:
         conflicts = {**conflicts, "expected": sorted(case.expect_conflicts)}
+        if conflicts.get("reported_only"):
+            conflicts["reply_names"] = set(conflicts["expected"]) <= set(conflicts["got"])
     failures = case_failures(case, got, record["extraction_failed"], gate, conflicts)
     return {
         **record,
@@ -1567,15 +2296,24 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="a finished run folder to score again against --cases, without any model call",
     )
+    parser.add_argument(
+        "--engine",
+        choices=ENGINES,
+        default=None,
+        help="extraction (default): the workflow's memory extraction; agent: one main-agent "
+        "turn per case, plan tools stubbed",
+    )
     args = parser.parse_args(argv)
     if args.rescore is not None:
-        if args.runs is not None or args.results_dir is not None:
+        if args.runs is not None or args.results_dir is not None or args.engine is not None:
             print("--rescore takes only --cases: it writes into the run folder and runs no "
                   "model", file=sys.stderr)
             return 2
         return rescore_main(args.cases, args.rescore)
     if args.runs is None:
         args.runs = 1
+    if args.engine is None:
+        args.engine = "extraction"
     if args.results_dir is None:
         args.results_dir = RUNS_ROOT
     if args.runs < 1:
@@ -1590,6 +2328,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         check_test_database(settings)
         role, cases = load_cases(args.cases)
+        if args.engine == "agent":
+            for one in cases:
+                check_agent_case(one)
     except (UnsafeDatabase, InputError) as error:
         print(error, file=sys.stderr)
         return 2
@@ -1608,17 +2349,29 @@ def main(argv: list[str] | None = None) -> int:
         pre_hooks=(replace_nicknames,),
         post_hooks=(restore_labels,),
     )
-    print(f"Memory evaluation of {len(cases)} cases x {args.runs} runs (task {EVAL_TASK})")
+    agent = args.engine == "agent"
+    task = AGENT_EVAL_TASK if agent else EVAL_TASK
+    print(
+        f"Memory evaluation of {len(cases)} cases x {args.runs} runs "
+        f"(engine {args.engine}, task {task})"
+    )
     started = datetime.now(UTC)
     all_runs: list[list[dict[str, Any]]] = []
     stop_reason: str | None = None
     stopped_case: tuple[str, int] | None = None
     try:
         aliases = seed_dictionary(factory)
-        evaluate(
-            client, factory, cases, aliases, args.runs, on_record=print_record,
-            collected=all_runs,
-        )
+        if agent:
+            graph, deps = agent_engine(factory, client)
+            evaluate_agent(
+                graph, deps, factory, cases, args.runs, on_record=print_record,
+                collected=all_runs,
+            )
+        else:
+            evaluate(
+                client, factory, cases, aliases, args.runs, on_record=print_record,
+                collected=all_runs,
+            )
     except EvaluationStopped as error:
         stop_reason = str(error)
         if error.case_id is not None and error.run is not None:
@@ -1631,7 +2384,12 @@ def main(argv: list[str] | None = None) -> int:
         clear_app_tables(factory)
         engine.dispose()
     conditions = run_conditions(
-        args.cases, role, client, args.runs, (git_output("rev-parse", "HEAD") or "").strip() or None
+        args.cases,
+        role,
+        client,
+        args.runs,
+        (git_output("rev-parse", "HEAD") or "").strip() or None,
+        engine=args.engine,
     )
     folder, summaries, averaged = save_run(
         args.results_dir, args.cases, started, conditions, all_runs, stop_reason, stopped_case

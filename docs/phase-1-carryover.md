@@ -52,8 +52,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| Deferred from the main agent memory plan | 6 | 1 | 0 | 0 |
-| **Total** | **309** | **48** | **11** | **147** |
+| Deferred from the main agent memory plan | 8 | 1 | 0 | 0 |
+| **Total** | **311** | **48** | **11** | **147** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1515,3 +1515,5 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Note` **A Store write is not atomic with its memory line (task 2 review).** A note or preference is written to the Store before the line's database commit; if that commit fails, the Store entry stays without a line. The workflow's memory job has the same property.
 - `Open` **A newly offered allergy keeps the old exemption for unknown-allergen dishes (task 3 review) (→ a follow-up on `check_guarantees`).** An `unknown_allergens` conflict has no rule target, so `new_rules` never lifts its "open before the turn" exemption: an unlocked dish whose allergens are unknown, open before the turn, stays unflagged after the user offers an allergy in the turn. No test covers it.
 - `Open` **The request schema still invites the user's own rules into the plan tools (task 7 review) (→ the next request schema version, with plan 4's tool revision).** `agent/request.py` says "我不吃肉 goes to self_rules" and `StatedRules` still takes the user's own allergies, while `main_v4` sends the user's lasting rules and allergies to the memory tools. A double write is harmless (the diner card marks rules this turn's memory lines hold), but the model sees two opposite instructions. Changing the field descriptions changes the tool schema, so it waits for a schema version.
+- `Open` **The agent memory run scores a `replaces` onto an equal text as an add (task 8 review) (→ a follow-up on `evaluation/memory.py` `agent_got_items`).** When the new note text equals another note of the dish, `apply_note` writes `state: known, action: add`, and the agent engine scores that decision. The extraction engine scores the `note_actions` result before the write (`replaces`). In that rare case an agent round shows `note_action_other` where `memory_v3` would pass: a scoring difference, not an agent fault. Read such failures by hand.
+- `Open` **The memory runner imports private helpers (task 8 review) (→ any later touch of `evaluation/memory.py`).** It imports `_notes_namespace` from the memory Store module and, inside a function, `evaluation.planning._one`; make them public or move them into shared helpers.
