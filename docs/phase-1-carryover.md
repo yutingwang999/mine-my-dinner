@@ -52,8 +52,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| Deferred from the main agent memory plan | 8 | 1 | 0 | 1 |
-| **Total** | **311** | **48** | **11** | **148** |
+| Deferred from the main agent memory plan | 9 | 1 | 0 | 1 |
+| **Total** | **312** | **48** | **11** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1516,6 +1516,8 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **The request schema still invites the user's own rules into the plan tools (task 7 review) (→ the next request schema version, with plan 4's tool revision).** `agent/request.py` says "我不吃肉 goes to self_rules" and `StatedRules` still takes the user's own allergies, while `main_v4` sends the user's lasting rules and allergies to the memory tools. A double write is harmless (the diner card marks rules this turn's memory lines hold), but the model sees two opposite instructions. Changing the field descriptions changes the tool schema, so it waits for a schema version.
 - `Open` **The agent memory run scores a `replaces` onto an equal text as an add (task 8 review) (→ a follow-up on `evaluation/memory.py` `agent_got_items`).** When the new note text equals another note of the dish, `apply_note` writes `state: known, action: add`, and the agent engine scores that decision. The extraction engine scores the `note_actions` result before the write (`replaces`). In that rare case an agent round shows `note_action_other` where `memory_v3` would pass: a scoring difference, not an agent fault. Read such failures by hand.
 - `Open` **The memory runner imports private helpers (task 8 review) (→ any later touch of `evaluation/memory.py`).** It imports `_notes_namespace` from the memory Store module and, inside a function, `evaluation.planning._one`; make them public or move them into shared helpers.
+- `Open` **`agent/main/conditions.py` imports the private `_conflicts` of `agent/edits.py` (R8 fix review) (→ any later touch of `agent/edits.py`).** The rule tools' marking of kept locked breakers reuses `edits._conflicts`; give it a public name.
+- `Open` **A guarantee rollback after a rule fix puts the removed breakers back (final review) (→ a follow-up on `FinishTurnMiddleware` and `check_guarantees`).** When a later call of the same turn fails the guarantee check, `TURN_SNAPSHOT_KEYS` restores the plan from before the turn, while the rule line the turn wrote stays saved. The restored breaker then counts as "open before the turn" in later turns, so only the recheck at save time catches it. Rare: a later call in the same turn must fail the check.
 
 <details>
 <summary>Closed items (1)</summary>
@@ -1524,4 +1526,3 @@ Decisions and minor findings deferred during the task reviews of the main agent 
   - Status (2026-12-07): done in Task 9 of this plan. On the agent engine the runner opens `offered_scope(thread_id)` around the graders' `load_planning_context` calls (`final_rule_breaks`, `_diner_failures`), and the final plan's rule check (`_final_rule_failures`) now runs on every agent turn, not only on a follow-up diner card, so an offered allergy counts in `must_failures`. Workflow grading is unchanged. The setup helpers that build a fixed first plan or apply hand edits (`replace_first_plan`, `apply_edits`) still load the context without the scope.
 
 </details>
-- `Open` **`agent/main/conditions.py` imports the private `_conflicts` of `agent/edits.py` (R8 fix review) (→ any later touch of `agent/edits.py`).** The rule tools' marking of kept locked breakers reuses `edits._conflicts`; give it a public name.

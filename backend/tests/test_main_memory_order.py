@@ -19,7 +19,7 @@ from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.tools_memory import save_note
 from minemydinner.agent.main.turn import MEMORY_FIRST_REPLY, PLAN_WRITING_TOOLS, RULE_TOOLS
 from minemydinner.memory.store import list_notes, list_taste_preferences
-from minemydinner.models import Rating
+from minemydinner.models import MealPlanItem, Rating
 from tests.agentfakes import final_proposal
 from tests.planningfakes import L, make_recipe, rule, self_diner, stock
 from tests.recipefakes import seeded  # noqa: F401
@@ -261,3 +261,33 @@ def test_resume_after_confirm_conflicts(env, session, veg):
     assert ids(out["current_plan"]) == [veg.id, crab.id]
     _one_note_line(env, session, out, veg, ["note"])
 
+
+
+def test_rule_call_beside_save_plan(env, session, veg, meat):
+    planned(env, veg)
+    say(env, "add the stew", [calls(call("change_plan", {"add": [meat.id]})), AIMessage("Added.")])
+    both = calls(
+        call("save_plan", {}),
+        call("save_rule", {"food": "猪肉", "kind": "restriction"}),
+    )
+    out = say(
+        env,
+        "我不吃猪肉，就这个保存吧",
+        [both, calls(call("save_plan", {})), AIMessage("No pork, then.")],
+    )
+    final(out)
+    assert [d["recipe_id"] for d in payload(out, "save_rule")["removed"]] == [meat.id]
+    refused, again = tool_results(out, "save_plan")
+    assert refused.content == NOT_RUN
+    # The next message's save_plan sees the fixed plan: a version the user has not seen yet.
+    assert json.loads(again.content) == {"status": "not_shown_yet"}
+    assert out.get("saved_plan_id") is None
+    assert ids(out["current_plan"]) == [veg.id]
+    # Once shown, the plan saved holds no pork dish.
+    out = say(env, "保存吧", [calls(call("save_plan", {})), AIMessage("Saved.")])
+    assert payload(out, "save_plan") == {"status": "saved"}
+    session.expire_all()
+    saved = session.scalars(
+        select(MealPlanItem.recipe_id).where(MealPlanItem.plan_id == out["saved_plan_id"])
+    ).all()
+    assert list(saved) == [veg.id]

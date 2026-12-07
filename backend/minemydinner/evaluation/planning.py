@@ -1427,8 +1427,9 @@ def final_rule_breaks(
     titles = {r["id"]: r["title"] for r in plan["recipes"]}
     # An agent turn keeps a locked dish that breaks a new rule as an open conflict, shown on
     # the card with the question to the user: that dish is not a failure. Only the dishes the
-    # card shows as open conflicts are exempt; any other breaker still counts.
-    exempt = open_conflict_ids(plan) if thread_id else set()
+    # card shows as open conflicts, and that are locked, are exempt; any other breaker (an
+    # unlocked dish marked as an open conflict included) still counts.
+    exempt = open_conflict_ids(plan) & set(plan.get("locked") or []) if thread_id else set()
     return tuple(
         dict.fromkeys(
             titles[f.recipe_id]

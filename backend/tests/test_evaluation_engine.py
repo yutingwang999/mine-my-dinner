@@ -313,7 +313,9 @@ def test_agent_grading_exempts_only_open_conflict_dishes(session, seeded):  # no
     _offer(session, "thread-1", "peanut")
     plan = state["current_plan"]
     dish_id = plan["recipes"][0]["id"]
-    # (b) an unlocked breaker is a failure.
+    # (b) an unlocked breaker is a failure, even when the card marks it as an open conflict.
+    assert final_rule_breaks(session, state, "thread-1") == ("油炸花生",)
+    plan["edit"] = {"conflicts": [{"recipe_id": dish_id}], "overrides": []}
     assert final_rule_breaks(session, state, "thread-1") == ("油炸花生",)
     # (a) locked and an open conflict: exempt.
     plan["locked"] = [dish_id]

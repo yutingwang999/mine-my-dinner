@@ -12,7 +12,7 @@ from langgraph.types import Command
 
 from minemydinner.agent.change_text import open_conflict_ids
 from minemydinner.agent.labels import labels_scope
-from minemydinner.agent.main import turn
+from minemydinner.agent.main import tools_memory, turn
 from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.tools_memory import save_rule
 from minemydinner.memory.lines import undo_line
@@ -227,3 +227,20 @@ def test_turn_rule_targets_are_the_turns_new_rules(env, session, seeded):  # noq
     # A rule already known is not new to the turn.
     out = remember(env, "我不吃猪肉", call("save_rule", RESTRICT_PORK))
     assert turn.turn_rule_targets(session, "main-1", out["messages"]) == set()
+
+
+def test_problem_reaches_the_agent(env, veg, meat, monkeypatch):
+    first = plan_turn(env, veg, meat)
+    real = tools_memory.condition_change
+
+    def contradictory(*args, **kwargs):
+        # The plan's request cannot be run again as it stands.
+        change = real(*args, **kwargs)
+        return change.model_copy(update={"problem": "too_many", "card": None, "removed": []})
+
+    monkeypatch.setattr(tools_memory, "condition_change", contradictory)
+    out = remember(env, "我不吃猪肉", call("save_rule", RESTRICT_PORK))
+    payload = result(out, "save_rule")
+    assert payload["line"]["state"] == "applied"
+    assert payload["problem"] == "too_many"
+    assert out["plan_versions"] == first["plan_versions"]

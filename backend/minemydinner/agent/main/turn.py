@@ -33,6 +33,7 @@ from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
 from minemydinner.agent.main.tools_memory import MEMORY_TOOL_NAMES, user_index
+from minemydinner.agent.main.tools_plan import SAVE_PLAN
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
@@ -72,7 +73,11 @@ PLAN_WRITING_TOOLS = {
     APPLY_BUTTON,
     *RULE_TOOLS,
 }
-# The result of a plan-writing or solo call beside a rule call: the agent calls it again in
+# The calls a rule call refuses in its model message: they write or save the plan, so they
+# must see the plan the rule fixed. `save_plan` writes the plan too when its recheck finds a
+# conflict, and must never save a dish the rule removes.
+WAITS_FOR_RULE = frozenset({*PLAN_WRITING_TOOLS, *SOLO_TOOLS, SAVE_PLAN})
+# The result of a call in `WAITS_FOR_RULE` beside a rule call: the agent calls it again in
 # its next message, when the rule counts.
 MEMORY_FIRST_REPLY = "Not run: call this after the memory tools have returned."
 OMITTED_TOOL_RESULT = "[earlier tool result omitted]"
@@ -393,8 +398,9 @@ class SoloToolMiddleware(AgentMiddleware):
     """The order of one model message's calls, which run in parallel on one state snapshot.
 
     - A rule call (`RULE_TOOLS`) goes first: the message's first rule call runs, and its other
-      plan-writing and solo calls (other rule calls included) are not run, so a plan is never
-      made or changed on a snapshot the rule has not fixed.
+      plan-writing, solo and `save_plan` calls (other rule calls included; `WAITS_FOR_RULE`)
+      are not run, so a plan is never made, changed or saved on a snapshot the rule has not
+      fixed.
     - Otherwise, a tool in `SOLO_TOOLS` runs alone among the non-memory calls: the message's
       other non-memory calls are not run. Of the calls in `PLAN_WRITING_TOOLS` only the first
       runs, so two tools never write the plan in the same step.
@@ -418,9 +424,7 @@ class SoloToolMiddleware(AgentMiddleware):
         if message is not None and len(message.tool_calls) > 1:
             rule = next((c for c in message.tool_calls if c["name"] in RULE_TOOLS), None)
             if rule is not None:
-                if rule["id"] != call["id"] and (
-                    call["name"] in PLAN_WRITING_TOOLS or call["name"] in SOLO_TOOLS
-                ):
+                if rule["id"] != call["id"] and call["name"] in WAITS_FOR_RULE:
                     return ToolMessage(
                         MEMORY_FIRST_REPLY, tool_call_id=call["id"], name=call["name"]
                     )

@@ -480,6 +480,10 @@ def _fix_plan(runtime: ToolRuntime[MainDeps], result: dict) -> dict | Command:
             locale=state.get("locale") or "en",
             mark_kept=True,
         )
+    if change.problem is not None:
+        # The plan's request cannot be run again as it stands (a `request_problem` code):
+        # the plan is not fixed, and the agent acts on the problem or asks the user.
+        return {**result, "problem": change.problem}
     # A card with nothing removed or kept (a dish left the library) is not written: the
     # guarantee check catches not_in_library.
     if change.card is None or not (change.removed or change.kept_conflicts):
@@ -514,7 +518,8 @@ def _rule_line(
         "dishes that break the rule, code removes them (removed, with count_gaps and "
         "count_surplus as change_conditions returns them; fill the gaps with change_plan) "
         "and keeps dishes the user added or kept (kept_conflicts, each with the rule it "
-        "breaks; say so and ask whether to swap them)."
+        "breaks; say so and ask whether to swap them). With problem (a code as "
+        "change_conditions names it), the plan was not fixed: fix the request or ask the user."
     ),
 )
 def save_rule(runtime: ToolRuntime[MainDeps], food: str, kind: str) -> dict | Command:
