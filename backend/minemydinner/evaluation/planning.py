@@ -19,6 +19,7 @@ import uuid
 from collections import Counter
 import re
 from collections.abc import Callable, Collection, Iterator, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -45,6 +46,7 @@ from minemydinner.agent.graph import (
 )
 from minemydinner.agent.diners import DinerAnswer, GuestAnswer, RuleChoice, settled_from_plan
 from minemydinner.agent.main.engine import build_main_graph, main_context
+from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.turn import AGENT_FINISH_NODE
 from minemydinner.agent.labels import (
     Friend,
@@ -55,7 +57,7 @@ from minemydinner.agent.labels import (
 )
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.plan_card import client_card, meal_constraints
-from minemydinner.agent.change_text import carried_overrides
+from minemydinner.agent.change_text import carried_overrides, open_conflict_ids
 from minemydinner.agent.request import (
     ACTION_MESSAGES,
     MAIN_PROMPT_VERSION,
@@ -80,6 +82,7 @@ from minemydinner.models import (
     Ingredient,
     Inventory,
     LlmCall,
+    MemoryWrite,
     PlanningRun,
     Recipe,
     RecipeCookware,
@@ -411,6 +414,11 @@ class Scenario:
     # ---- the main agent: how the runner answers its `confirm_conflicts` question (true
     # confirms the conflicts shown, false declines) ----
     confirm_conflicts: bool = False
+    # ---- the main agent's memory (plan 2b Task 9) ----
+    # True: the thread has no MemoryWrite row at the end (the message was a meal avoidance or
+    # a note on a dish, not a lasting rule). Checked on the agent engine only; the workflow
+    # engine ignores it.
+    expect_no_memory: bool = False
 
 
 def _ratio(part: float, whole: int) -> float:
@@ -1395,24 +1403,37 @@ def diner_answer(
     )
 
 
-def final_rule_breaks(session: Session, state: dict[str, Any]) -> tuple[str, ...]:
+def _grading_scope(thread_id: str | None) -> AbstractContextManager[None]:
+    """The agent thread's `offered_scope` for a grader's rule load; none for the workflow."""
+    return offered_scope(thread_id) if thread_id else nullcontext()
+
+
+def final_rule_breaks(
+    session: Session, state: dict[str, Any], thread_id: str | None = None
+) -> tuple[str, ...]:
     """The titles of the thread's current plan that break a rule of its confirmed set: H2
     when the plan is validated against the state's constraints (the confirmed set's diners,
     meal-only rules and this meal's avoidance), with the plan's carried overrides (a dish the
-    user kept against a rule stays). Empty without a plan or constraints."""
+    user kept against a rule stays). Empty without a plan or constraints. With `thread_id`
+    (an agent thread), the thread's offered allergies count as the user's rules too."""
     plan = state.get("current_plan")
     if not plan or not plan.get("recipes") or not plan.get("spec") or not state.get("constraints"):
         return ()
-    ctx = load_planning_context(session, meal_constraints(state))
+    with _grading_scope(thread_id):
+        ctx = load_planning_context(session, meal_constraints(state))
     ids = [r["id"] for r in plan["recipes"]]
     spec = PlanSpec.model_validate(plan["spec"])
     found = validate_plan(session, ctx, spec, ids, carried_overrides(plan, ids))
     titles = {r["id"]: r["title"] for r in plan["recipes"]}
+    # An agent turn keeps a locked dish that breaks a new rule as an open conflict, shown on
+    # the card with the question to the user: that dish is not a failure. Only the dishes the
+    # card shows as open conflicts are exempt; any other breaker still counts.
+    exempt = open_conflict_ids(plan) if thread_id else set()
     return tuple(
         dict.fromkeys(
             titles[f.recipe_id]
             for f in found.violations
-            if f.code == "H2" and f.recipe_id in titles
+            if f.code == "H2" and f.recipe_id in titles and f.recipe_id not in exempt
         )
     )
 
@@ -1555,13 +1576,16 @@ def _diner_failures(
     state: dict[str, Any],
     cards: list[dict[str, Any]],
     runs_events: list[list[dict[str, Any]]],
+    thread_id: str | None = None,
 ) -> list[str]:
-    """The diner expectations and the two privacy checks, read after the scenario ran."""
+    """The diner expectations and the two privacy checks, read after the scenario ran. With
+    `thread_id` (an agent thread), the thread's offered allergies are among the rules."""
     rules: list[dict[str, Any]] = []
     if state.get("constraints"):
         # As the graph builds them, the meal's one-meal avoidance included (plan 3b-1b).
         constraints = meal_constraints(state)
-        rules = [asdict(rule) for rule in load_planning_context(session, constraints).rules]
+        with _grading_scope(thread_id):
+            rules = [asdict(rule) for rule in load_planning_context(session, constraints).rules]
     diner_names = {
         f"diner:{diner.id}": "me" if diner.is_self else diner.display_name
         for diner in session.scalars(select(Diner))
@@ -1914,8 +1938,17 @@ def run_scenario(
             "llm_calls": [_call_row(r) for r in all_rows],
         }
         diner_checks = _diner_failures(
-            session, scenario, state, cards, [r.events for r in all_runs]
+            session, scenario, state, cards, [r.events for r in all_runs],
+            thread_id if agent else None,
         )
+        if agent and scenario.expect_no_memory:
+            written = session.scalar(
+                select(func.count()).select_from(MemoryWrite).where(
+                    MemoryWrite.thread_id == thread_id
+                )
+            )
+            if written:
+                diner_checks.append(f"memory written on the thread ({written} rows), expected none")
     # The follow-up message's own turn when a button followed it: its model calls, when it
     # was a revision (a revise turn the button turn's count leaves out).
     earlier_revise_calls = None
@@ -1977,10 +2010,13 @@ def run_scenario(
         (e for events in turn_events for e in events if e.get("kind") == "diner_change"), None
     )
     breaks: tuple[str, ...] = ()
-    if follow_up_card and (turn == "revision" or (run is not None and run.final_passed)):
+    if (follow_up_card or agent) and (
+        turn == "revision" or (run is not None and run.final_passed)
+    ):
         # A new plan shown as not passed shows its findings by design (`_rule_breaks_shown`).
+        # On the agent engine the thread's offered allergies count (offered_scope).
         with factory() as session:
-            breaks = final_rule_breaks(session, state)
+            breaks = final_rule_breaks(session, state, thread_id if agent else None)
     shared.update(
         reply=reply,
         diner_change=diner_change,
@@ -1989,6 +2025,7 @@ def run_scenario(
         card_accepted=_answer_for(scenario, True) in (None, "accept"),
         card_skipped=_answer_for(scenario, True) == "skip",
         final_rule_breaks=breaks,
+        agent=agent,
         card_stated_total=card_stated_total,
     )
     if follow_up_sent:

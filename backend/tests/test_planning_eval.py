@@ -4400,3 +4400,36 @@ def test_run_summary_counts_parse_reasks(capsys):
     assert {s["name"]: s["parse_reasks"] for s in summary["scenarios"]} == {"a": 3, "b": 0}
     print_summary(outcomes)
     assert "parse re-asks" in capsys.readouterr().out
+
+
+def test_own_rules_scenarios_load(session):
+    """scenarios_own_rules.yaml loads against library_own_rules.yaml, every named title is a
+    library dish, its stock, cookware and rules exist in the dictionary, and the set keeps
+    the shape the plan asks for (the user's own rules, one meal avoidance with no memory)."""
+    from minemydinner.evaluation.planning import read_library, reset_scenario_state
+
+    library = read_library(EVAL_DIR / "library_own_rules.yaml")
+    titles = {dish["title"] for dish in library}
+    scenarios = load_scenarios(EVAL_DIR / "scenarios_own_rules.yaml", library_titles=titles)
+    assert len({s.name for s in scenarios}) == len(scenarios)
+    assert len(scenarios) == 9
+    assert {s.role for s in scenarios} == {"development"}
+    seed_all(session)
+    session.flush()
+    load_library(session, library)
+    for scenario in scenarios:
+        assert scenario.max_model_calls is not None, scenario.name
+        reset_scenario_state(session, scenario)
+        named = [
+            *scenario.expect_titles_none, *scenario.expect_titles_include,
+            *scenario.expect_titles_exact, *scenario.expect_titles_any,
+            *scenario.first_plan, *scenario.expect_removed,
+        ]
+        assert set(named) <= titles, scenario.name
+    # Only the meal avoidance expects no memory line.
+    assert [s.name for s in scenarios if s.expect_no_memory] == ["own_meal_avoid_no_spice"]
+    sentences = {s.follow_up or s.request for s in scenarios}
+    for words in ("我对花生过敏，帮我做个晚饭", "我不吃猪肉，今晚两个菜", "对了，我对虾过敏",
+                  "我最近不吃牛肉了", "今晚不要辣", "I'm allergic to sesame, plan dinner",
+                  "这道宫保鸡丁太咸了", "我吃素，帮我做个晚饭"):
+        assert any(text.startswith(words) for text in sentences), words

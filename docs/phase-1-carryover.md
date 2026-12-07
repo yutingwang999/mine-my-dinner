@@ -52,8 +52,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| Deferred from the main agent memory plan | 8 | 1 | 0 | 0 |
-| **Total** | **311** | **48** | **11** | **147** |
+| Deferred from the main agent memory plan | 7 | 1 | 0 | 1 |
+| **Total** | **310** | **48** | **11** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1510,10 +1510,17 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 
 - `Open` **An offer whose dictionary ingredient was deleted still counts (task 1 review) (→ any later touch of `agent/main/offered.py`).** `offered_rules` builds a `RuleRef` with the deleted `ingredient_id`, while `_offered_rule` in `memory/lines.py` returns 404 for the same line. Nothing matches the id, so no dish is blocked, but the two paths disagree.
 - `Open` **Hand edits read the checkpointer twice on agent threads (task 1 review) (→ any later touch of `api/plan_edits.py`).** `_offered` calls `thread_engine` after `_editable` and `card_writer` have already loaded the thread's state: one extra read on every hand edit, save and hand search.
-- `Open` **The planning graders check rules outside the offered scope (task 1 review) (→ Task 9 of this plan, or the next planning-runner change).** `evaluation/planning.py` calls `load_planning_context` for its checks without `offered_scope`, so a scenario whose user offers an allergy is graded without it. The planner and tools count it; only the grader does not.
 - `Open` **The memory tools' write lock is per process (task 2 review) (→ before running more than one backend process).** `_thread_lock` in `agent/main/tools_memory.py` serializes one thread's memory writes inside one process; its map never shrinks. Two processes could each create the turn's first `MemoryWrite` row, since the table has no unique constraint on `(thread_id, user_index)`.
 - `Note` **A Store write is not atomic with its memory line (task 2 review).** A note or preference is written to the Store before the line's database commit; if that commit fails, the Store entry stays without a line. The workflow's memory job has the same property.
 - `Open` **A newly offered allergy keeps the old exemption for unknown-allergen dishes (task 3 review) (→ a follow-up on `check_guarantees`).** An `unknown_allergens` conflict has no rule target, so `new_rules` never lifts its "open before the turn" exemption: an unlocked dish whose allergens are unknown, open before the turn, stays unflagged after the user offers an allergy in the turn. No test covers it.
 - `Open` **The request schema still invites the user's own rules into the plan tools (task 7 review) (→ the next request schema version, with plan 4's tool revision).** `agent/request.py` says "我不吃肉 goes to self_rules" and `StatedRules` still takes the user's own allergies, while `main_v4` sends the user's lasting rules and allergies to the memory tools. A double write is harmless (the diner card marks rules this turn's memory lines hold), but the model sees two opposite instructions. Changing the field descriptions changes the tool schema, so it waits for a schema version.
 - `Open` **The agent memory run scores a `replaces` onto an equal text as an add (task 8 review) (→ a follow-up on `evaluation/memory.py` `agent_got_items`).** When the new note text equals another note of the dish, `apply_note` writes `state: known, action: add`, and the agent engine scores that decision. The extraction engine scores the `note_actions` result before the write (`replaces`). In that rare case an agent round shows `note_action_other` where `memory_v3` would pass: a scoring difference, not an agent fault. Read such failures by hand.
 - `Open` **The memory runner imports private helpers (task 8 review) (→ any later touch of `evaluation/memory.py`).** It imports `_notes_namespace` from the memory Store module and, inside a function, `evaluation.planning._one`; make them public or move them into shared helpers.
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **The planning graders check rules outside the offered scope (task 1 review).** `evaluation/planning.py` called `load_planning_context` for its checks without `offered_scope`, so a scenario whose user offers an allergy was graded without it.
+  - Status (2026-12-07): done in Task 9 of this plan. On the agent engine the runner opens `offered_scope(thread_id)` around the graders' `load_planning_context` calls (`final_rule_breaks`, `_diner_failures`), and the final plan's rule check (`_final_rule_failures`) now runs on every agent turn, not only on a follow-up diner card, so an offered allergy counts in `must_failures`. Workflow grading is unchanged. The setup helpers that build a fixed first plan or apply hand edits (`replace_first_plan`, `apply_edits`) still load the context without the scope.
+
+</details>

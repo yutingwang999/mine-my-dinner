@@ -32,6 +32,7 @@ from minemydinner.llm.registry import register_provider
 from minemydinner.settings import Settings
 from tests.agentfakes import ScriptedChatModel
 from tests.fakes import write_config
+from tests.recipefakes import seeded  # noqa: F401
 from tests.test_planning_eval import (  # noqa: F401
     LIBRARY,
     TEST_URL,
@@ -218,3 +219,112 @@ def test_main_passes_the_engine_and_pins_the_agent_model(tmp_path, monkeypatch):
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     assert summary["engine"] == "agent"
     assert summary["conditions"]["agent"]["model"] == "gpt-6-luna"
+
+
+# ---- plan 2b Task 9: the user's own rules ----
+
+
+def _peanut_state(session):
+    """A thread state whose current plan is one peanut dish, for the user alone."""
+    from minemydinner.planning.validate import PlanSpec
+    from tests.planningfakes import L, make_recipe, self_diner
+
+    me = self_diner(session)
+    dish = make_recipe(session, "油炸花生", "vegetable dish", [L("花生", "main")], servings=2)
+    spec = PlanSpec(mode="shopping", dishes=1, soups=0)
+    return {
+        "constraints": {"diner_ids": [me.id], "unconfirmed_diners": 0},
+        "current_plan": {
+            "recipes": [{"id": dish.id, "title": dish.title, "dish_type": dish.dish_type}],
+            "spec": spec.model_dump(mode="json"),
+        },
+    }
+
+
+def test_agent_grading_counts_an_offered_allergy(session, seeded):  # noqa: F811
+    """The graders open the thread's offered scope: a plan with a peanut dish while a peanut
+    allergy waits for the user's answer is a must failure on the agent, and not on the
+    workflow (no scope)."""
+    from minemydinner.evaluation.planning import final_rule_breaks
+    from minemydinner.evaluation.revise_eval import TurnFacts, must_failures
+    from tests.test_main_context import _offer
+
+    state = _peanut_state(session)
+    _offer(session, "thread-1", "peanut")
+    assert final_rule_breaks(session, state) == ()
+    assert final_rule_breaks(session, state, "thread-2") == ()
+    breaks = final_rule_breaks(session, state, "thread-1")
+    assert breaks == ("油炸花生",)
+    scenario = _scenario(follow_up="x")
+    on_agent = must_failures(scenario, TurnFacts(agent=True, final_rule_breaks=breaks))
+    assert any("break a rule of the confirmed set" in f for f in on_agent), on_agent
+    # The workflow turn without a follow-up card is not graded this way.
+    assert not must_failures(scenario, TurnFacts(final_rule_breaks=breaks))
+
+
+class PreferenceModel(ScriptedChatModel):
+    """The main agent's model: saves one taste preference, then replies."""
+
+    def __init__(self) -> None:
+        super().__init__(replies=[AIMessage("")])
+
+    def invoke(self, messages, config=None, **kwargs):
+        if isinstance(messages[-1], ToolMessage):
+            self.replies = [AIMessage("好的，记下了。")]
+        else:
+            args = {"text": "likes light food", "action": "add"}
+            call = {"name": "save_preference", "args": args, "id": "p1"}
+            self.replies = [AIMessage("", tool_calls=[call])]
+        return super().invoke(messages, config, **kwargs)
+
+
+def test_expect_no_memory_checked_on_agent(tmp_path, eval_db):  # noqa: F811
+    """A scripted agent that writes a line fails `expect_no_memory`; one that writes none
+    passes it; the workflow engine ignores the field."""
+    checked = {"expect_plan": False, "expect_no_memory": True}
+    client = _client(tmp_path, eval_db, TitleModel(eval_db, "清炒小白菜"), PreferenceModel())
+    [wrote] = evaluate(
+        eval_db, client, LIBRARY, [_scenario("wrote", **checked)], InMemorySaver(),
+        engine="agent",
+    )
+    assert any("memory written" in f for f in wrote.failures), wrote.failures
+    assert not wrote.as_expected
+    client = _client(tmp_path, eval_db, TitleModel(eval_db, "清炒小白菜"), AgentModel())
+    [quiet] = evaluate(
+        eval_db, client, LIBRARY, [_scenario("quiet", expect_no_memory=True)], InMemorySaver(),
+        engine="agent",
+    )
+    assert quiet.as_expected, quiet.failures
+    [workflow] = evaluate(
+        eval_db, client, LIBRARY, [_scenario("flow", expect_no_memory=True)], InMemorySaver(),
+    )
+    assert workflow.as_expected, workflow.failures
+    _assert_clean(eval_db)
+
+
+def test_agent_grading_exempts_only_open_conflict_dishes(session, seeded):  # noqa: F811
+    """A locked dish kept as an open conflict (shown on the card, the agent asks) is no
+    final-rule failure on the agent; an unlocked breaker, and a locked breaker the card does
+    not show as an open conflict, still are; the workflow grading is unchanged."""
+    from minemydinner.evaluation.planning import final_rule_breaks
+    from tests.test_main_context import _offer
+
+    state = _peanut_state(session)
+    _offer(session, "thread-1", "peanut")
+    plan = state["current_plan"]
+    dish_id = plan["recipes"][0]["id"]
+    # (b) an unlocked breaker is a failure.
+    assert final_rule_breaks(session, state, "thread-1") == ("油炸花生",)
+    # (a) locked and an open conflict: exempt.
+    plan["locked"] = [dish_id]
+    plan["edit"] = {"conflicts": [{"recipe_id": dish_id}], "overrides": []}
+    assert final_rule_breaks(session, state, "thread-1") == ()
+    # Locked alone, with no open conflict on the card: still a failure.
+    plan["edit"] = {"conflicts": [], "overrides": []}
+    assert final_rule_breaks(session, state, "thread-1") == ("油炸花生",)
+    # (c) the workflow (no thread) never exempts: its rules are the confirmed set's.
+    from tests.planningfakes import rule
+
+    rule(session, state["constraints"]["diner_ids"][0], "allergy", allergen="peanut")
+    plan["edit"] = {"conflicts": [{"recipe_id": dish_id}], "overrides": []}
+    assert final_rule_breaks(session, state) == ("油炸花生",)

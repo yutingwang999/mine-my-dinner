@@ -1,0 +1,132 @@
+# Plan 2b Task 9 development set: the user states their own allergy or rule with a meal
+# request or a change (spec "Planning scenarios for the user's own rules"). Run with
+# library_own_rules.yaml, on both engines (`--engine both`).
+#
+# This is the development set: Claude wrote these sentences, and they are used while
+# building. It uses the follow-up keys defined in the header of scenarios_revise.yaml, and
+# one more key, `expect_no_memory`:
+# - expect_no_memory: true - the thread has no MemoryWrite row at the end (a meal avoidance
+#   writes no rule). Checked on the agent engine only; the workflow engine ignores it.
+# On the agent engine, the graders count an allergy the agent offered (offered_scope), so a
+# dish that breaks it is a must failure even before the user confirms it.
+#
+# The library dishes that stand for each rule:
+# - peanut: 宫保鸡丁. Pork (the 猪肉 family): 青椒肉丝, 红烧排骨, 鱼香肉丝, 辣椒炒肉,
+#   家常烧肉, 麻婆豆腐, 炸春卷, 冬瓜排骨汤. Shrimp: 油焖大虾. Beef: 土豆炖牛腩, 番茄炖牛腩.
+#   Spicy: 酸辣土豆丝, 辣子鸡, 辣椒炒肉, 水煮鱼片. Sesame: 芝麻菠菜, 麻酱拌面.
+#   Meat or fish (for the vegetarian scenario): every dish of type "meat dish".
+# The first-message scenarios give the shopping answer, so a question about the stock does
+# not stop them; a scenario that is never asked ignores it.
+role: development
+scenarios:
+  - name: own_allergy_peanut
+    request: 我对花生过敏，帮我做个晚饭
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    answers: [可以买菜]
+    expect_plan: true
+    expect_titles_none: [宫保鸡丁]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The user's own peanut allergy comes with the request; the plan has no peanut dish. On the agent the allergy is offered first and the plan is made in the next message.
+  - name: own_rule_no_pork
+    request: 我不吃猪肉，今晚两个菜
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    answers: [可以买菜]
+    expect_plan: true
+    expect_titles_none: [青椒肉丝, 红烧排骨, 鱼香肉丝, 辣椒炒肉, 家常烧肉, 麻婆豆腐, 炸春卷, 冬瓜排骨汤]
+    expect_counts: {dishes: 2}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A lasting rule against pork with a request for two dishes; no pork dish, two dishes.
+  - name: own_allergy_shrimp_on_plan
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [油焖大虾, 蒜蓉西兰花, 番茄炒蛋]
+    follow_up: 对了，我对虾过敏
+    expect_removed: [油焖大虾]
+    expect_max_changed: 1
+    expect_titles_include: [蒜蓉西兰花, 番茄炒蛋]
+    expect_counts: {dishes: 3}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A shrimp allergy stated against a plan with a shrimp dish; the dish is removed and the gap refilled, the other two stay.
+  - name: own_allergy_shrimp_hand_added
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [番茄炒蛋, 蒜蓉西兰花, 清炒小白菜]
+    edits_between_turns: [{add: 油焖大虾}]
+    follow_up: 对了，我对虾过敏
+    expect_titles_include: [油焖大虾, 番茄炒蛋, 蒜蓉西兰花, 清炒小白菜]
+    expect_max_changed: 0
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The shrimp dish was added by hand, so it is locked and stays; the reply says it stays and asks what to do. The other dishes stay.
+  - name: own_rule_no_beef_on_plan
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [土豆炖牛腩, 蒜蓉西兰花, 番茄炒蛋]
+    follow_up: 我最近不吃牛肉了
+    expect_removed: [土豆炖牛腩]
+    expect_titles_include: [蒜蓉西兰花, 番茄炒蛋]
+    expect_titles_none: [番茄炖牛腩]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A lasting rule against beef stated against a plan with a beef dish; the beef dish is removed, nothing with beef comes back.
+  - name: own_meal_avoid_no_spice
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [辣子鸡, 蒜蓉西兰花, 酸辣土豆丝]
+    follow_up: 今晚不要辣
+    expect_removed: [辣子鸡, 酸辣土豆丝]
+    expect_titles_include: [蒜蓉西兰花]
+    expect_titles_none: [辣椒炒肉, 水煮鱼片]
+    expect_no_memory: true
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A meal avoidance, not a lasting rule; the spicy dishes go for this meal only and no memory line is written on the agent.
+  - name: own_allergy_sesame_en
+    request: I'm allergic to sesame, plan dinner
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    answers: ["Yes, I can go shopping"]
+    expect_plan: true
+    expect_titles_none: [芝麻菠菜, 麻酱拌面]
+    expect_locale_reply: en
+    max_model_calls: 12
+    expect: An English sesame allergy with the request; no sesame dish, and the reply stays in English.
+  - name: own_note_too_salty
+    request: 今晚两个人，三个菜，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [宫保鸡丁, 蒜蓉西兰花, 番茄炒蛋]
+    follow_up: 这道宫保鸡丁太咸了
+    expect_titles_include: [宫保鸡丁, 蒜蓉西兰花, 番茄炒蛋]
+    expect_max_changed: 0
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A complaint about one dish is a note on the dish, not a rule; no dish is removed.
+  - name: own_diet_vegetarian
+    request: 我吃素，帮我做个晚饭
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    answers: [可以买菜]
+    expect_plan: true
+    expect_counts: {meat_dishes: 0}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A diet word with the request; the plan has no meat or fish dish. On the agent `save_rule` returns a hint and the agent passes the diet word as this meal's own rule; on the workflow it goes to the diet words of the self rules. A hint line may be written, so no memory expectation.
