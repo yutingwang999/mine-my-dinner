@@ -1352,9 +1352,9 @@ def agent_reply(text="记下了。"):
     return AIMessage(text)
 
 
-def agent_client(tmp_path, factory, model):
+def agent_client(tmp_path, factory, model, embeddings=None):
     """A real LLMClient whose agent (chat_agent_eval) and planner (planning_eval) tasks run
-    on the scripted model."""
+    on the scripted model, and whose embeddings are `embeddings` (a fake)."""
     from decimal import Decimal
 
     from minemydinner.agent.labels import replace_nicknames, restore_labels
@@ -1363,7 +1363,8 @@ def agent_client(tmp_path, factory, model):
     from minemydinner.llm.client import LLMClient
     from minemydinner.llm.config import load_llm_config
 
-    make_llm_client(tmp_path, factory, model)  # registers the fakes and writes the config
+    # Registers the fakes and writes the config.
+    make_llm_client(tmp_path, factory, model, embeddings=embeddings)
     path = tmp_path / "models.yaml"
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
     for task in (AGENT_EVAL_TASK, PLANNING_TASK):
@@ -1625,8 +1626,10 @@ def test_main_runs_the_agent_engine(monkeypatch, tmp_path, session, seeded):
         seen["engine"] = True
         return "graph", "deps"
 
-    def fake_evaluate_agent(graph, deps, factory, cases_, runs, on_record=None, collected=None):
+    def fake_evaluate_agent(graph, deps, factory, cases_, runs, on_record=None, collected=None,
+                            with_embeddings=False, stats=None):
         seen["args"] = (graph, deps, [c.id for c in cases_], runs)
+        seen["with_embeddings"] = with_embeddings
         collected.append([record, {**record, "case": "b"}])
         return collected
 
@@ -1658,6 +1661,8 @@ def test_main_runs_the_agent_engine(monkeypatch, tmp_path, session, seeded):
     assert summary["conditions"]["engine"] == "agent"
     assert summary["conditions"]["prompt_versions"] == {"main": "main_v4"}
     assert summary["runs"][0]["gate"]["cases"] == 0
+    assert seen["with_embeddings"] is False
+    assert summary["conditions"]["flags"] == {"with_embeddings": False}
 
 
 def test_reply_names_skip_a_title_inside_a_longer_one():
@@ -1706,3 +1711,89 @@ def test_agent_engine_takes_the_window_edge():
 
     edge = [{"recipe_id": 1, "title": "糖醋排骨", "saved_on": "2026-11-21"}]
     check_agent_case(cases(case(id="edge", recent=edge))[0])
+
+
+# ---- the agent engine with embeddings ----
+
+
+def test_seeded_recipes_get_vectors_with_the_flag(tmp_path, session, seeded):
+    from langgraph.store.memory import InMemoryStore
+    from sqlalchemy import select
+
+    from minemydinner.evaluation.memory import (
+        RecipeVectors,
+        agent_engine,
+        clear_case_state,
+        seed_agent_case,
+    )
+    from minemydinner.models import Recipe
+    from tests.agentfakes import FakeEmbeddings
+    from tests.test_main_engine import serialized
+
+    embedder = FakeEmbeddings()
+    factory = serialized(rollback_session_factory(session))
+    client = agent_client(tmp_path, factory, ScriptedChatModel(replies=[agent_reply()]),
+                          embeddings=embedder)
+    graph, _ = agent_engine(factory, client)
+
+    def seed(case_id, vectors):
+        one = cases(case(id=case_id, message="谢谢"))[0]
+        config = {"configurable": {"thread_id": f"seed-{case_id}"}}
+        clear_case_state(factory)
+        seed_agent_case(graph, factory, InMemoryStore(), one, config, vectors)
+        session.expire_all()
+        return [r.embedding for r in session.scalars(select(Recipe).order_by(Recipe.id))]
+
+    assert all(vector is None for vector in seed("plain", None))
+    assert embedder.embedded == []
+    vectors = RecipeVectors(client)
+    first = seed("a", vectors)
+    assert len(first) == len(LIBRARY) and all(vector is not None for vector in first)
+    # A second case with the same library reuses the vectors: no new embedding call.
+    second = seed("b", vectors)
+    assert all(vector is not None for vector in second)
+    assert len(embedder.embedded) == len(LIBRARY)
+    assert (vectors.calls, vectors.failures) == (len(LIBRARY), 0)
+    clear_case_state(factory)
+
+
+def test_agent_run_with_embeddings_counts_its_calls(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import agent_engine, evaluate_agent
+    from tests.agentfakes import FakeEmbeddings
+    from tests.test_main_engine import serialized
+
+    embedder = FakeEmbeddings()
+    factory = serialized(rollback_session_factory(session))
+    model = ScriptedChatModel(replies=[agent_reply()])
+    # The client logs its calls with the plain factory (`LLMClient` opens `.begin()`), so the
+    # records' `calls` hold them; the turn's own sessions stay serialized.
+    client = agent_client(tmp_path, rollback_session_factory(session), model,
+                          embeddings=embedder)
+    graph, deps = agent_engine(factory, client)
+    stats: dict = {}
+    two = cases(case(id="a", message="谢谢"), case(id="b", message="好的"))
+    [records] = evaluate_agent(graph, deps, factory, two, 1, with_embeddings=True, stats=stats)
+    assert [r["case"] for r in records] == ["a", "b"]
+    assert stats == {"library_embedding_calls": len(LIBRARY), "library_embeddings_failed": 0}
+    # The embedding calls are counted in the case that made them.
+    tasks = [[c["task"] for c in r["calls"]] for r in records]
+    assert tasks[0].count("embeddings") == len(LIBRARY) and "embeddings" not in tasks[1]
+
+
+def test_conditions_record_the_embeddings_flag(tmp_path, session, seeded):
+    from minemydinner.evaluation.memory import DEV_CASES, run_conditions
+
+    client = agent_client(tmp_path, rollback_session_factory(session),
+                          ScriptedChatModel(replies=[agent_reply()]))
+    on = run_conditions(DEV_CASES, None, client, 1, "abc", engine="agent", with_embeddings=True)
+    off = run_conditions(DEV_CASES, None, client, 1, "abc", engine="agent")
+    assert on["flags"] == {"with_embeddings": True}
+    assert off["flags"] == {"with_embeddings": False}
+
+
+def test_with_embeddings_needs_the_agent_engine(tmp_path, capsys):
+    path = tmp_path / "cases_demo.yaml"
+    path.write_text(yaml.safe_dump({"cases": [case(id="a")]}), encoding="utf-8")
+    assert main(["--cases", str(path), "--with-embeddings"]) == 2
+    assert "--with-embeddings needs --engine agent" in capsys.readouterr().err
+    assert main(["--cases", str(path), "--rescore", str(tmp_path), "--with-embeddings"]) == 2

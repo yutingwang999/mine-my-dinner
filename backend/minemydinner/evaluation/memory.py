@@ -72,6 +72,9 @@ metrics. How the case fields map to the agent engine:
 
 - `library`: recipe rows with the case's `recipe_id` as primary key and its title, dish type
   "meat dish", no ingredient lines. The read tools run on them.
+  With `--with-embeddings` (agent engine only) they also get embeddings, as the planning
+  evaluation's library does, so `search_recipes` finds them by meaning; each distinct
+  recipe text is embedded once per run.
 - `recent`: saved `MealPlan` rows, one per `saved_on` date (a dish with none is saved on
   `today`), so the context block lists them with their dates.
 - `card` (else `conversation`): the thread's current plan, a card built by code for those
@@ -235,6 +238,7 @@ from minemydinner.models import (
 from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.validate import validate_plan
+from minemydinner.recipes.embedding import embedding_text, try_embed_recipe
 from minemydinner.seed import ensure_self_diner, seed_all
 from minemydinner.settings import app_zone, get_settings
 
@@ -1235,19 +1239,52 @@ def _case_rule(session: Session, diner_id: int, rule: SavedRule) -> DietaryRule:
     return DietaryRule(diner_id=diner_id, rule_type=rule_type, ingredient_id=entry.id)
 
 
-def _seed_database(session: Session, case: Case, today: date) -> None:
-    """The case's library, the user's rules and the recent dishes as saved plans."""
-    for dish in case.library:
-        session.add(
-            Recipe(
-                id=dish.recipe_id,
-                lang=case.locale,
-                title=dish.title,
-                dish_type=CASE_DISH_TYPE,
-                source_type="manual",
-            )
+class RecipeVectors:
+    """`--with-embeddings`: the seeded recipes get embeddings as the planning evaluation's
+    library does (`try_embed_recipe`), so `search_recipes` finds dishes by meaning as in the
+    app. A vector is kept by the recipe's embedding text, so a library seeded again (every
+    case of a set shares one) is embedded once per run, not once per case."""
+
+    def __init__(self, client: LLMClient) -> None:
+        self.client = client
+        self.by_text: dict[str, list[float]] = {}
+        # Embedding calls made and failed (a failed recipe keeps no vector).
+        self.calls = 0
+        self.failures = 0
+
+    def embed(self, session: Session, recipe: Recipe) -> None:
+        text = embedding_text(recipe)
+        if text in self.by_text:
+            recipe.embedding = self.by_text[text]
+            return
+        self.calls += 1
+        if try_embed_recipe(session, self.client, recipe):
+            self.by_text[text] = list(recipe.embedding)
+        else:
+            self.failures += 1
+
+
+def _seed_database(
+    session: Session, case: Case, today: date, vectors: RecipeVectors | None = None
+) -> None:
+    """The case's library (with embeddings when `vectors` is given), the user's rules and the
+    recent dishes as saved plans."""
+    recipes = [
+        Recipe(
+            id=dish.recipe_id,
+            lang=case.locale,
+            title=dish.title,
+            dish_type=CASE_DISH_TYPE,
+            source_type="manual",
         )
+        for dish in case.library
+    ]
+    session.add_all(recipes)
     session.flush()
+    if vectors is not None:
+        for recipe in recipes:
+            vectors.embed(session, recipe)
+        session.flush()
     me = ensure_self_diner(session)
     for rule in case.rules:
         session.add(_case_rule(session, me.id, rule))
@@ -1377,16 +1414,21 @@ def check_agent_case(case: Case) -> None:
 
 
 def seed_agent_case(
-    graph, factory: sessionmaker[Session], store: BaseStore, case: Case, config: dict
+    graph,
+    factory: sessionmaker[Session],
+    store: BaseStore,
+    case: Case,
+    config: dict,
+    vectors: RecipeVectors | None = None,
 ) -> dict[str, str]:
     """Set the case up for one agent turn (the mapping in the module docstring); the map of
     each seeded note's Store key to its case label. Refuses a case `check_agent_case`
-    refuses."""
+    refuses. With `vectors`, the recipes get embeddings."""
     check_agent_case(case)
     today = case.today or DEFAULT_TODAY
     dishes = agent_card_dishes(case)
     with factory() as session:
-        _seed_database(session, case, today)
+        _seed_database(session, case, today, vectors)
         plan = _seed_card(session, list(dishes), case.locale) if dishes else {}
         session.commit()
     labels = _seed_store(store, case)
@@ -1596,10 +1638,13 @@ def run_agent_case(
     store: BaseStore,
     case: Case,
     run: int = 1,
+    vectors: RecipeVectors | None = None,
 ) -> dict[str, Any]:
     """One case as one main-agent turn on a new thread; the record for results.jsonl, with
     the keys of `run_case`'s. `extraction` holds the turn's memory calls, the stubbed calls
-    and the final reply. The case's state is cleared before and after."""
+    and the final reply. The case's state is cleared before and after. With `vectors`
+    (`--with-embeddings`) the seeded recipes get embeddings; the calls are counted in the
+    case that made them."""
     started = time.monotonic()
     first_call = _last_call_id(factory)
     thread_id = f"memory-eval-{uuid.uuid4()}"
@@ -1615,7 +1660,7 @@ def run_agent_case(
     labels: dict[str, str] = {}
     start = 0
     try:
-        labels = seed_agent_case(graph, factory, store, case, config)
+        labels = seed_agent_case(graph, factory, store, case, config, vectors)
         start = len(graph.get_state(config).values.get("messages") or [])
         with app_date(case.today or DEFAULT_TODAY):
             graph.invoke(
@@ -1686,14 +1731,41 @@ def evaluate_agent(
     runs: int = 1,
     on_record: Callable[[dict[str, Any]], None] | None = None,
     collected: list[list[dict[str, Any]]] | None = None,
+    with_embeddings: bool = False,
+    stats: dict[str, int] | None = None,
 ) -> list[list[dict[str, Any]]]:
-    """`evaluate` on the agent engine: every case `runs` times, each with a new Store."""
+    """`evaluate` on the agent engine: every case `runs` times, each with a new Store. With
+    `with_embeddings`, the seeded recipes get embeddings, each distinct recipe embedded once
+    for the whole evaluation; `stats` (when given) gets the embedding calls made and failed,
+    also when the run stops early."""
+    vectors = RecipeVectors(deps.client) if with_embeddings else None
+    try:
+        return _agent_runs(graph, deps, factory, cases, runs, on_record, collected, vectors)
+    finally:
+        if vectors is not None and stats is not None:
+            stats["library_embedding_calls"] = vectors.calls
+            stats["library_embeddings_failed"] = vectors.failures
+
+
+def _agent_runs(
+    graph,
+    deps: GraphDeps,
+    factory: sessionmaker[Session],
+    cases: list[Case],
+    runs: int,
+    on_record: Callable[[dict[str, Any]], None] | None,
+    collected: list[list[dict[str, Any]]] | None,
+    vectors: RecipeVectors | None,
+) -> list[list[dict[str, Any]]]:
+    """`evaluate_agent`'s loop."""
     all_runs = collected if collected is not None else []
     for run in range(1, runs + 1):
         records: list[dict[str, Any]] = []
         all_runs.append(records)
         for case in cases:
-            record = run_agent_case(graph, deps, factory, InMemoryStore(), case, run)
+            record = run_agent_case(
+                graph, deps, factory, InMemoryStore(), case, run, vectors
+            )
             if record["stopped"]:
                 raise EvaluationStopped(
                     f"{record['stopped']} at case {case.id} of run {run}", case.id, run
@@ -1907,7 +1979,12 @@ def main_prompt_sha256() -> str:
 
 
 def agent_run_conditions(
-    cases_path: Path, role: str | None, client: LLMClient, runs: int, git_commit: str | None
+    cases_path: Path,
+    role: str | None,
+    client: LLMClient,
+    runs: int,
+    git_commit: str | None,
+    with_embeddings: bool = False,
 ) -> dict[str, Any]:
     """The agent engine's conditions: the main prompt and tools versions, the stubbed tools,
     the turn limits and the agent's model. No memory, match or conflict prompt runs."""
@@ -1923,6 +2000,8 @@ def agent_run_conditions(
         "prompt_files": {f"{MAIN_PROMPT_VERSION}.md": main_prompt_sha256()},
         "tools_version": MAIN_TOOLS_VERSION,
         "stubbed_tools": sorted(STUBBED_TOOLS),
+        # The run's options, as the planning evaluation records them.
+        "flags": {"with_embeddings": with_embeddings},
         "constants": {
             "MAIN_MODEL_CALL_LIMIT": main_engine.MAIN_MODEL_CALL_LIMIT,
             "MAIN_TOOL_CALL_LIMIT": main_engine.MAIN_TOOL_CALL_LIMIT,
@@ -1944,10 +2023,14 @@ def run_conditions(
     runs: int,
     git_commit: str | None,
     engine: str = "extraction",
+    with_embeddings: bool = False,
 ) -> dict[str, Any]:
-    """The run's conditions for summary.json. Holds no URL, key, or environment."""
+    """The run's conditions for summary.json. Holds no URL, key, or environment.
+    `with_embeddings` is an agent-engine option only."""
     if engine == "agent":
-        return agent_run_conditions(cases_path, role, client, runs, git_commit)
+        return agent_run_conditions(
+            cases_path, role, client, runs, git_commit, with_embeddings
+        )
     return {
         "git_commit": git_commit,
         "engine": "extraction",
@@ -2303,9 +2386,20 @@ def main(argv: list[str] | None = None) -> int:
         help="extraction (default): the workflow's memory extraction; agent: one main-agent "
         "turn per case, plan tools stubbed",
     )
+    parser.add_argument(
+        "--with-embeddings",
+        action="store_true",
+        help="agent engine only: embed the seeded recipes (each distinct one once per run), "
+        "so search_recipes finds dishes by meaning as in the app",
+    )
     args = parser.parse_args(argv)
     if args.rescore is not None:
-        if args.runs is not None or args.results_dir is not None or args.engine is not None:
+        if (
+            args.runs is not None
+            or args.results_dir is not None
+            or args.engine is not None
+            or args.with_embeddings
+        ):
             print("--rescore takes only --cases: it writes into the run folder and runs no "
                   "model", file=sys.stderr)
             return 2
@@ -2314,6 +2408,10 @@ def main(argv: list[str] | None = None) -> int:
         args.runs = 1
     if args.engine is None:
         args.engine = "extraction"
+    if args.with_embeddings and args.engine != "agent":
+        print("--with-embeddings needs --engine agent: the extraction engine searches no "
+              "recipes", file=sys.stderr)
+        return 2
     if args.results_dir is None:
         args.results_dir = RUNS_ROOT
     if args.runs < 1:
@@ -2359,13 +2457,14 @@ def main(argv: list[str] | None = None) -> int:
     all_runs: list[list[dict[str, Any]]] = []
     stop_reason: str | None = None
     stopped_case: tuple[str, int] | None = None
+    stats: dict[str, int] = {}
     try:
         aliases = seed_dictionary(factory)
         if agent:
             graph, deps = agent_engine(factory, client)
             evaluate_agent(
                 graph, deps, factory, cases, args.runs, on_record=print_record,
-                collected=all_runs,
+                collected=all_runs, with_embeddings=args.with_embeddings, stats=stats,
             )
         else:
             evaluate(
@@ -2390,7 +2489,10 @@ def main(argv: list[str] | None = None) -> int:
         args.runs,
         (git_output("rev-parse", "HEAD") or "").strip() or None,
         engine=args.engine,
+        with_embeddings=args.with_embeddings,
     )
+    if stats:
+        conditions["embeddings"] = stats
     folder, summaries, averaged = save_run(
         args.results_dir, args.cases, started, conditions, all_runs, stop_reason, stopped_case
     )

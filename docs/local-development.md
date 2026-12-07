@@ -227,6 +227,8 @@ Remove-Item Env:DATABASE_URL
 - `extraction` (the default): the workflow's memory extraction (task `memory_eval`), dish matching and the plan conflict call, as in every round before plan 2b.
 - `agent`: each case is one main-agent turn (task `chat_agent_eval`, prompt `main_v4` or later) on a new thread, and the memory lines its tools write are scored with the same matching and metrics. `summary.json` records `conditions.engine`, the main prompt version, the sha256 of its file with CRLF read as LF, and the tools version.
 
+`--with-embeddings` (agent engine only; with `--engine extraction` the script stops with an error, since extraction searches no recipes) computes embeddings for each case's seeded recipes the way the planning evaluation does for its library, so `search_recipes` can find them by meaning. A recipe text already embedded in the run reuses its vector, so each distinct library costs a few cheap embedding calls once per run; those calls count in the case that made them. `summary.json` records `conditions.flags.with_embeddings` and, when the flag is on, `conditions.embeddings` (the embedding calls made and the recipes that failed). Agent rounds should use it; a round without it says so in the history.
+
 How the case fields map to the agent engine:
 
 | Case field | Agent engine |
@@ -248,7 +250,7 @@ Limits of the agent engine:
 
 - A case the seeding cannot represent stops the run before any model call, with an error naming the case: more than 3 save dates (the context block lists the last 3 saved plans only), a save date outside the 14-day recent window, or a `card` and a `conversation` that differ (a thread has one current plan). The window is measured from 18:00 on the case's date, and seeded plans are saved at 12:00, so with the default date 2026-12-04 a plan saved on 2026-11-21 is in and one saved on 2026-11-20 is out.
 - Every seeded recipe is a "meat dish" with no ingredient lines, so no seeded dish breaks a rule and dish-type words cannot be checked against real types.
-- `search_recipes` (a read tool, not stubbed) may make a paid query-embedding call, and finds nothing by meaning on the seeded recipes (they have no embeddings). Per-message cost and latency therefore include calls the extraction engine never makes, and are not comparable across engines.
+- `search_recipes` (a read tool, not stubbed) may make a paid query-embedding call; without `--with-embeddings` it finds nothing by meaning on the seeded recipes (they have no embeddings). Per-message cost and latency therefore include calls the extraction engine never makes, and are not comparable across engines.
 - The context block's date and the recent window read the case's date during the turn; the Store's and the records' times stay real.
 
 Each case starts and ends with the memory rows, saved plans, ratings, rules and recipes cleared. After every round, add it to `docs/memory-evaluation-history.md` with its engine.
