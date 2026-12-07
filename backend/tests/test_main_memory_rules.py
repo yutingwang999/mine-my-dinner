@@ -10,6 +10,7 @@ from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
+from minemydinner.agent.change_text import open_conflict_ids
 from minemydinner.agent.labels import labels_scope
 from minemydinner.agent.main import turn
 from minemydinner.agent.main.offered import offered_scope
@@ -103,10 +104,36 @@ def test_locked_breaker_is_kept(env, veg, meat):
     )
     out = remember(env, "我不吃猪肉", call("save_rule", RESTRICT_PORK))
     payload = result(out, "save_rule")
-    assert "removed" not in payload
+    assert payload["removed"] == []
     assert [d["recipe_id"] for d in payload["kept_conflicts"]] == [meat.id]
-    assert ids(out["current_plan"]) == [veg.id, meat.id]
-    assert out["plan_versions"] == first["plan_versions"]
+    # A new version with the same dishes and target, the stew marked as an open conflict.
+    plan = out["current_plan"]
+    assert ids(plan) == [veg.id, meat.id]
+    assert open_conflict_ids(plan) == {meat.id}
+    assert meat.id in plan["locked"]
+    assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1
+    assert out["meal_target"] == first["meal_target"]
+    assert final(out).content == "Noted."
+    # Run again on the state that holds the marked version: no further version.
+    (message,) = tool_results(out, "save_rule")
+    again = _rerun(env, dict(out), message.tool_call_id)
+    assert again == {"line": payload["line"], "kept_conflicts": payload["kept_conflicts"]}
+
+
+def test_removal_and_locked_breaker(env, session, veg, meat):
+    pork = make_recipe(session, "回锅肉", "meat dish", [L("猪肉")])
+    first = plan_turn(env, veg, meat, pork)
+    env.graph.update_state(
+        env.config, {"current_plan": {**first["current_plan"], "locked": [pork.id]}}
+    )
+    out = remember(env, "我不吃猪肉", call("save_rule", RESTRICT_PORK))
+    payload = result(out, "save_rule")
+    assert [d["recipe_id"] for d in payload["removed"]] == [meat.id]
+    assert [d["recipe_id"] for d in payload["kept_conflicts"]] == [pork.id]
+    plan = out["current_plan"]
+    assert ids(plan) == [veg.id, pork.id]
+    assert open_conflict_ids(plan) == {pork.id}
+    assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1
 
 
 def test_no_plan_no_change(env):

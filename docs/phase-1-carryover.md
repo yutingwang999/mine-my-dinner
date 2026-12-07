@@ -52,8 +52,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| Deferred from the main agent memory plan | 7 | 1 | 0 | 1 |
-| **Total** | **310** | **48** | **11** | **148** |
+| Deferred from the main agent memory plan | 8 | 1 | 0 | 1 |
+| **Total** | **311** | **48** | **11** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1524,3 +1524,4 @@ Decisions and minor findings deferred during the task reviews of the main agent 
   - Status (2026-12-07): done in Task 9 of this plan. On the agent engine the runner opens `offered_scope(thread_id)` around the graders' `load_planning_context` calls (`final_rule_breaks`, `_diner_failures`), and the final plan's rule check (`_final_rule_failures`) now runs on every agent turn, not only on a follow-up diner card, so an offered allergy counts in `must_failures`. Workflow grading is unchanged. The setup helpers that build a fixed first plan or apply hand edits (`replace_first_plan`, `apply_edits`) still load the context without the scope.
 
 </details>
+- `Open` **`agent/main/conditions.py` imports the private `_conflicts` of `agent/edits.py` (R8 fix review) (→ any later touch of `agent/edits.py`).** The rule tools' marking of kept locked breakers reuses `edits._conflicts`; give it a public name.

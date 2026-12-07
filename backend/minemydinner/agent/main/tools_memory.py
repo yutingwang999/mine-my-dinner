@@ -455,13 +455,15 @@ def _fix_plan(runtime: ToolRuntime[MainDeps], result: dict) -> dict | Command:
     """A rule line against the current plan (spec "A new rule against the current plan"):
     when the line holds a rule (applied, offered or known) and the thread has a plan, the
     plan's conditions and target are run again unchanged (`condition_change`), so the
-    unlocked dishes that break the rule leave the plan in a new version and locked ones are
-    named as `kept_conflicts`. The line is committed first, so the rule set holds it (an
-    offered allergy through the tool call's `offered_scope`).
+    unlocked dishes that break the rule leave the plan in a new version and locked ones stay
+    as `kept_conflicts`, marked as open conflicts on that version (`mark_kept`). The line is
+    committed first, so the rule set holds it (an offered allergy through the tool call's
+    `offered_scope`).
 
     A call run again (a resumed turn) runs this again on its own state: on the state it first
     ran on it makes the same one version, and on a state that already holds that version no
-    dish breaks the rule, so no second version is made."""
+    dish breaks the rule and the kept ones are already marked, so no second version is
+    made."""
     line = result.get("line")
     state = runtime.state
     plan = state.get("current_plan")
@@ -476,10 +478,11 @@ def _fix_plan(runtime: ToolRuntime[MainDeps], result: dict) -> dict | Command:
             request=dict(state.get("plan_request") or {}),
             target=current_target(state),
             locale=state.get("locale") or "en",
+            mark_kept=True,
         )
-    # A card with nothing removed (a dish left the library) is not written: the guarantee
-    # check catches not_in_library.
-    if change.card is None or not change.removed:
+    # A card with nothing removed or kept (a dish left the library) is not written: the
+    # guarantee check catches not_in_library.
+    if change.card is None or not (change.removed or change.kept_conflicts):
         kept = [d.model_dump() for d in change.kept_conflicts]
         return {**result, "kept_conflicts": kept} if kept else result
     message = tool_message(runtime, {**result, **condition_payload(change)})
