@@ -70,6 +70,8 @@ class ConditionChange(BaseModel):
     defaults_used: list
     # The new card; None when nothing changed or the request is contradictory.
     card: dict | None = None
+    # Without a card, `removed` is empty and `kept_conflicts` still names the locked dishes
+    # that break a rule.
     removed: list[RemovedDish] = Field(default_factory=list)
     kept_conflicts: list[RemovedDish] = Field(default_factory=list)
     # The meal target the spec's counts come from.
@@ -290,7 +292,8 @@ def condition_change(
         "defaults_used": defaults_used,
     }
     if unchanged:
-        return outcome(**fields)
+        # No card; the locked breakers are still named (a new rule's caller shows them).
+        return outcome(**fields, kept_conflicts=kept_conflicts)
 
     overrides = carried_overrides(plan, left)
     result = validate_plan(session, ctx, spec, left, overrides) if gone else found

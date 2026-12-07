@@ -327,6 +327,45 @@ def test_kept_dish_breaking_a_new_rule_passes(env, session, veg):
     assert turn.check_guarantees(session, after) == ["unconfirmed_rule"]
 
 
+def test_guarantee_counts_conflict_with_new_rule(env, session, veg):
+    out = planned(env, veg)
+    values = dict(out)
+    rule(session, self_diner(session).id, "dietary restriction", ingredient="小白菜")
+    before = _snapshot(out)
+    # The cabbage was on the plan before the turn, unlocked: exempt under rule (a) ...
+    assert turn.check_guarantees(session, values, before) == []
+    # ... unless the turn wrote the rule it breaks.
+    new_rules = {(None, by_zh(session, "小白菜").id, None)}
+    assert turn.check_guarantees(session, values, before, new_rules=new_rules) == [
+        "unconfirmed_rule"
+    ]
+
+
+def test_guarantee_counts_allergen_conflict_with_new_rule(env, session, veg):
+    _, crab, first = _crab_setup(env, session, veg)
+    # The crab entered unlocked, without an override (a rule check that missed it).
+    plan = first["current_plan"]
+    entry = {"id": crab.id, "title": "葱姜炒河蟹", "dish_type": "meat dish"}
+    with_crab = {**plan, "recipes": [*plan["recipes"], entry]}
+    values = {**first, "current_plan": with_crab}
+    before = {"current_plan": with_crab}
+    # The crab's conflicts were open before the turn: exempt under rule (a) ...
+    assert turn.check_guarantees(session, values, before) == []
+    # ... unless the turn wrote the allergy it breaks.
+    new_rules = {("crustaceans", None, None)}
+    assert turn.check_guarantees(session, values, before, new_rules=new_rules) == [
+        "unconfirmed_rule"
+    ]
+
+
+def test_kept_locked_dish_passes_with_new_rule(env, session, veg):
+    crab, out = _crab_confirmed(env, session, veg)
+    after = _with_friend(session, out, "allergy", allergen="crustaceans")
+    # Rule (b) is unchanged: a locked dish the turn kept stays exempt.
+    new_rules = {("crustaceans", None, None)}
+    assert turn.check_guarantees(session, after, _snapshot(out), new_rules=new_rules) == []
+
+
 def test_unlocked_kept_dish_with_new_conflict_fails(env, session, veg):
     out = planned(env, veg)
     after = _with_friend(session, out, "dietary restriction", ingredient="小白菜")
