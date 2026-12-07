@@ -522,22 +522,42 @@ def test_used_main_prompts_are_frozen():
 def test_main_prompt_names_every_tool():
     from minemydinner.agent.main.tools import ALL_TOOLS
     from minemydinner.agent.main.tools_button import APPLY_BUTTON
-    from minemydinner.agent.main.tools_memory import MEMORY_TOOL_NAMES
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    # The memory tools are taught by main_v4 (plan 2b Task 7); main_v3 is frozen.
-    assert MAIN_PROMPT_VERSION == "main_v3"
+    assert MAIN_PROMPT_VERSION == "main_v4"
     prompt = load_prompt("main")
-    untaught = {APPLY_BUTTON, *MEMORY_TOOL_NAMES}
-    missing = [t.name for t in ALL_TOOLS if t.name not in untaught and t.name not in prompt]
+    missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and f"`{t.name}`" not in prompt]
     assert missing == []
 
 
-def test_main_v3_names_the_count_fields():
+def test_main_v4_keeps_main_v3():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    # main_v4 is main_v3 plus memory: every main_v3 line is kept, in order, except the one
+    # change_diners line, which no longer takes the user's own lasting rules.
+    def lines(version: str) -> list[str]:
+        data = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
+        return data.decode("utf-8").split("\n")
+
+    old, new = lines("main_v3"), lines("main_v4")
+    changed = [line for line in old if line.startswith("- Call `change_diners`")]
+    assert len(changed) == 1
+    kept = [line for line in old if line not in changed]
+    position = 0
+    for line in kept:
+        assert line in new[position:], line
+        position = new.index(line, position) + 1
+    (diners,) = [line for line in new if line.startswith("- Call `change_diners`")]
+    assert diners != changed[0]
+    assert "the user's own lasting rules and allergies go to the memory tools" in diners
+
+
+def test_main_v4_names_the_count_fields():
     from minemydinner.agent.request import load_prompt
 
     # The count fields the tools return and take (dish counts plan) are named as they are.
+    assert MAIN_PROMPT_VERSION == "main_v4"
     prompt = load_prompt("main")
     fields = [
         "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",

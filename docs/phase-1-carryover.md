@@ -49,11 +49,11 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 4 |
 | Deferred from the T1.6 memory_v3 plan | 6 | 5 | 3 | 0 |
 | From the main agent design | 1 | 0 | 0 | 0 |
-| Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
+| Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| Deferred from the main agent memory plan | 5 | 1 | 0 | 0 |
-| **Total** | **309** | **48** | **11** | **146** |
+| Deferred from the main agent memory plan | 6 | 1 | 0 | 0 |
+| **Total** | **309** | **48** | **11** | **147** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1358,15 +1358,16 @@ Minor findings deferred during the task reviews of the main agent plan 1 (the ag
 - `Open` **The `needs_answers` update of `make_plan` forwards only `asked_question` (Task 1 review) (→ the next change to `agent/main/tools_plan.py`).** `plan_gate` is already wrapped by `nodes.with_labels` (`agent/graph.py`), but the `needs_answers` branch of `make_plan_tool` (`agent/main/tools_plan.py`) returns only `asked_question` and the tool message, not the flow's `diner_labels`. `LabelsMiddleware.wrap_tool_call` (`agent/main/turn.py`) writes the thread's label table back after every tool call, so a label given out before the gate probably still reaches the thread; confirm with a test, or forward `diner_labels` explicitly.
 - `Open` **The documented input of `build_plan_flow` does not name `parsed_headcount` (Task 1 review) (→ the next change to `build_plan_flow`).** `make_plan_tool` passes `parsed_headcount` (the diner card's starting total), but the docstring of `build_plan_flow` (`agent/graph.py`) lists only the messages, `locale`, `request` and the persistent keys.
 - `Open` **The agent's conversation is not trimmed to a token budget (final review) (→ before the agent engine becomes the default).** The design's "What the agent sees" says the conversation is cut to a token budget, but `ContextMiddleware` (`agent/main/turn.py`) only sends earlier turns' tool results as a placeholder and sends every message. Once a thread's history passes `MAIN_INPUT_TOKEN_BUDGET` (`agent/main/engine.py`), every turn that uses a tool ends with `LIMIT_REPLY`. This must be closed before the agent engine becomes the default.
-- `Open` **The agent says nothing about memory and writes none (final review) (→ plan 2's memory tools).** `main_v1` has no instruction about memory, nor has `main_v2`, and agent threads run no memory extraction (`api/chat.py` `post_message`), so the agent may tell the user it will remember something ("记住了") when nothing is saved.
 
 <details>
-<summary>Closed items (2)</summary>
+<summary>Closed items (3)</summary>
 
 - `Done` **The guarantee check subtracts open conflicts plan-wide (Task 4 review) (→ the next change to `check_guarantees`).** `check_guarantees` (`agent/main/turn.py`) removes the conflict keys that were open at the turn's start from the keys open at its end, plan-wide, so a `make_plan` in the same turn that keeps an old open conflict would pass the check.
   - Status (2026-12-06): the main agent plan 2a, Task 1. `check_guarantees` judges each dish: a conflict counts unless the same conflict of the same dish was open at the turn's start, or the dish was on the plan then and is locked in the new one (added by hand or covered by an override). A `make_plan` that keeps an old dish without its override now fails the check.
 - `Done` **`_tool_message` is defined twice (Task 4 review) (→ the next change to these files).** `agent/main/tools_change.py` and `agent/main/tools_plan.py` each have their own copy.
   - Status (2026-12-06): the main agent plan 2a, Task 3: one shared `tool_message` in `agent/main/tool_message.py`.
+- `Done` **The agent says nothing about memory and writes none (final review) (→ plan 2's memory tools).** `main_v1` has no instruction about memory, nor has `main_v2`, and agent threads run no memory extraction (`api/chat.py` `post_message`), so the agent may tell the user it will remember something ("记住了") when nothing is saved.
+  - Status (2026-12-07): the main agent memory plan (`docs/superpowers/specs/2026-12-06-phase-1-main-agent-memory-design.md`). The agent writes memory with six tools (`agent/main/tools_memory.py`: `save_rating`, `save_note`, `save_rule`, `offer_allergy`, `save_preference`, `ask_which_dish`), each call a visible, undoable line, and Task 7's `main_v4` teaches them in a "Memory" section whose reply rule forbids claiming a write no tool made.
 
 </details>
 
@@ -1513,3 +1514,4 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **The memory tools' write lock is per process (task 2 review) (→ before running more than one backend process).** `_thread_lock` in `agent/main/tools_memory.py` serializes one thread's memory writes inside one process; its map never shrinks. Two processes could each create the turn's first `MemoryWrite` row, since the table has no unique constraint on `(thread_id, user_index)`.
 - `Note` **A Store write is not atomic with its memory line (task 2 review).** A note or preference is written to the Store before the line's database commit; if that commit fails, the Store entry stays without a line. The workflow's memory job has the same property.
 - `Open` **A newly offered allergy keeps the old exemption for unknown-allergen dishes (task 3 review) (→ a follow-up on `check_guarantees`).** An `unknown_allergens` conflict has no rule target, so `new_rules` never lifts its "open before the turn" exemption: an unlocked dish whose allergens are unknown, open before the turn, stays unflagged after the user offers an allergy in the turn. No test covers it.
+- `Open` **The request schema still invites the user's own rules into the plan tools (task 7 review) (→ the next request schema version, with plan 4's tool revision).** `agent/request.py` says "我不吃肉 goes to self_rules" and `StatedRules` still takes the user's own allergies, while `main_v4` sends the user's lasting rules and allergies to the memory tools. A double write is harmless (the diner card marks rules this turn's memory lines hold), but the model sees two opposite instructions. Changing the field descriptions changes the tool schema, so it waits for a schema version.
