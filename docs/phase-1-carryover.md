@@ -52,8 +52,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| Deferred from the main agent memory plan | 9 | 1 | 0 | 1 |
-| **Total** | **312** | **48** | **11** | **148** |
+| Deferred from the main agent memory plan | 14 | 1 | 1 | 1 |
+| **Total** | **317** | **48** | **12** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1518,6 +1518,18 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **The memory runner imports private helpers (task 8 review) (→ any later touch of `evaluation/memory.py`).** It imports `_notes_namespace` from the memory Store module and, inside a function, `evaluation.planning._one`; make them public or move them into shared helpers.
 - `Open` **`agent/main/conditions.py` imports the private `_conflicts` of `agent/edits.py` (R8 fix review) (→ any later touch of `agent/edits.py`).** The rule tools' marking of kept locked breakers reuses `edits._conflicts`; give it a public name.
 - `Open` **A guarantee rollback after a rule fix puts the removed breakers back (final review) (→ a follow-up on `FinishTurnMiddleware` and `check_guarantees`).** When a later call of the same turn fails the guarantee check, `TURN_SNAPSHOT_KEYS` restores the plan from before the turn, while the rule line the turn wrote stays saved. The restored breaker then counts as "open before the turn" in later turns, so only the recheck at save time catches it. Rare: a later call in the same turn must fail the check.
+
+- `Open` **`main_v4` misses the memory thresholds on the agent engine (Task 10, memory round 5) (→ plan 4, `main_v5`).** Development set 45/84 passed all three runs (threshold 90%), held-out 17/27 and 13/18 (threshold 85%); details in `docs/memory-evaluation-history.md`, round 5. What to change, by size:
+  - A preference that conflicts with a card dish: the agent swaps the dish with `change_plan` (or changes conditions) instead of naming it and asking; the main source of false gates on all three sets.
+  - Taste words saved as rules ("吃不了辣", "不爱吃酸的"): the workflow reads them as preferences; on the agent they become rules, which change plans (rule precision 0.76).
+  - Preferences not written at all (English adds and restatements, a restatement with a reason and a meal).
+  - Asking which dish when one card dish fits the reaction; not rating every card dish when the user praises them all; the wrong one of two similar recent dishes by saved date; listed dishes named by an alias or ingredient; a near title rated instead of asked about.
+  - A friend's rule or an earlier rule followed by thanks saved as a new rule (false memory 0.06 on the development set); one held-out run wrote no rule for a dislike; a preference `replaces` read as another action; an effort complaint about a fried dish with no note.
+- `Open` **The agent memory run counts the designed refill as a false gate (Task 10) (→ a follow-up on `evaluation/memory.py` `check_agent_case`).** On an `only_memory: true` case, any plan-writing call is a false gate. When a new rule removes unlocked dishes the card breaks, the agent is meant to refill (or ask), so a `change_plan` after the rule tool is right; `ho_rule_dislike_fish_zh` and one run of `ho_rule_dislike_glutinous_rice_zh` failed only on this. Count a plan call after a rule tool that removed dishes apart, or give such cases an agent expectation.
+- `Open` **The memory runner gives no warning when embedding calls fail (embeddings fix review) (→ any later touch of `evaluation/memory.py`).** `--with-embeddings` records `library_embeddings_failed` in `conditions.embeddings` but prints nothing, so a run with failed embeddings looks like a normal one in the console.
+- `Open` **A scenario's `answers` that nothing asks for are silently unused (Task 10) (→ any later touch of `evaluation/planning.py`).** `answers` answers only questions. In the first own-rules run, four first-message scenarios with an empty stock gave the shopping answer in `answers`; the plan stopped at `empty_inventory` without asking, and the scenarios never planned. The runner could report answers left over at the end of a scenario.
+- `Open` **The workflow lets "我吃素" through and removes dishes on a new rule (Task 10, chat agent round 3) (→ the workflow's maintenance, or none if the agent engine replaces it).** On `scenarios_own_rules.yaml` the workflow put a meat dish (辣椒炒肉) in a plan for "我吃素"; removed a hand-added shrimp dish on a shrimp allergy (the scenario keeps it as an open conflict, as the agent does); and removed the dish a "too salty" note was about.
+- `Watch` **The agent did not refill after an allergy removal, and replied in English (Task 10, first own-rules run) (→ the next own-rules round).** `own_allergy_shrimp_on_plan` left two of three dishes and an English reply to a Chinese message in the first run (not of record); the run of record passed.
 
 <details>
 <summary>Closed items (1)</summary>

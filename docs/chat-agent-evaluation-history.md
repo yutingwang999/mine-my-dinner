@@ -271,3 +271,38 @@ Also seen: the agent called `search_recipes` with `dish_type` "荤菜" / "素菜
 **Workflow:** diner_changes 18/18; `friend_joins_rule_breaks_unlocked`, round 1's miss, passes. The workflow's count code is unchanged, so this reads as run-to-run variation.
 
 **Decision:** `main_v3` is frozen from here (`test_used_main_prompts_are_frozen`). Items 2, 4, 5 and 6 go to plan 4 (`main_v4`); for item 1 the user decided (after the run) that asking is right: decision 5 stands, and the diner_changes scenarios get agent expectations with plan 4's scoring of agent change turns. All are in `docs/phase-1-carryover.md` under "Deferred from the dish counts plan".
+
+## Round 3 (2026-12-07): memory on agent threads
+
+**What changed:** the main agent memory plan (`docs/superpowers/plans/2026-12-07-phase-1-main-agent-memory.md`; design `docs/superpowers/specs/2026-12-06-phase-1-main-agent-memory-design.md`).
+
+- The agent has memory tools: `save_rating`, `save_note`, `save_rule`, `offer_allergy`, `save_preference`, `ask_which_dish`. An offered allergy counts as a hard rule on its thread until the user answers.
+- A new rule or allergy that a plan dish breaks changes the plan in the same turn: code removes the unlocked dishes and the agent refills or asks; locked dishes stay as open conflicts.
+- In a message with a rule call, the rule call runs first and plan-writing calls, `save_plan` included, are refused for that message.
+- The context block shows the user's rules, preferences, recent saved dishes and dish notes.
+- Prompt `main_v4`.
+
+Only the new set was run: `scenarios_own_rules.yaml` with `library_own_rules.yaml` (9 scenarios: a rule or allergy stated with a meal request or a change, a meal avoidance, a note, a diet word). The memory cases on the agent engine are in `docs/memory-evaluation-history.md`, round 5.
+
+**Runs** (`backend/eval_data/planning/runs/`):
+
+- `20261207T144818Z-own_rules-shortlist-vectors-both` (code `132837a`): not of record. The four first-message scenarios gave the shopping answer in `answers`, which only answers a question; with an empty stock the plan stops at `empty_inventory` without asking, so those scenarios never planned. Workflow 2/9, agent 6/9.
+- `20261207T152618Z-own_rules-shortlist-vectors-both` (code `bb5dbab`): of record. The four requests now allow shopping themselves ("缺什么可以去买。" / "I can go shopping."); no expectation changed.
+
+**Conditions:** as round 2, except prompt `main_v4` (sha256 `0d26ccb2…`, the LF hash `test_used_main_prompts_are_frozen` pins) and agent tools version `ac5b60a16582`. Vector search on; workflow prompts unchanged.
+
+**Results** (as expected / scenarios):
+
+| Set | Scenarios | Workflow | Agent |
+|---|---|---|---|
+| own_rules | 9 | 6/9 | 9/9 |
+
+**Must-never-be-wrong:** agent 0; workflow 2 (`own_allergy_shrimp_hand_added`: the workflow removed the hand-added shrimp dish, which the scenario keeps as an open conflict; `own_note_too_salty`: it removed the dish the note was about).
+
+**Cost:** workflow $0.012 ($0.061 uncached), agent $0.019 ($0.217 uncached). The run of record and the first run together cost about $0.06.
+
+**Workflow misses:** the two above, and `own_diet_vegetarian`, where the plan had a meat dish (辣椒炒肉): "我吃素" did not keep meat out on the workflow.
+
+**Agent:** every scenario as expected. The first run also showed one miss that passed in the run of record: `own_allergy_shrimp_on_plan` left two dishes after the shrimp dish was removed and replied in English.
+
+**Decision:** recorded. The workflow misses are existing workflow behaviour and go to the carryover; `main_v4` stays frozen.
