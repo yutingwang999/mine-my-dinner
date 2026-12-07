@@ -10,6 +10,9 @@ after an interrupt) returns its earlier line and writes nothing.
 Dishes are named by recipe id; a note's `target` is a note label ("n1") of the listing the
 context block shows (the current plan's dishes, then the recent saved dishes), and a
 preference's `target` is the preference key. The model never sees a Store note key.
+
+A rule or allergy line also fixes the current plan in the same call (`_fix_plan`): code
+removes the unlocked dishes that break it, as `change_conditions` does.
 """
 
 import logging
@@ -21,13 +24,18 @@ from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool, tool
 from langgraph.store.base import BaseStore
+from langgraph.types import Command
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy import select
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.main.conditions import condition_change
+from minemydinner.agent.main.counts import current_target
 from minemydinner.agent.main.state import MainDeps
+from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.memory.apply import (
     ADD,
@@ -64,6 +72,9 @@ MEMORY_TOOL_NAMES = frozenset(
 _HIDDEN_KEYS = ("call_id", "note_key")
 # The model name of a row whose turn recorded no model call (never the case in a real turn).
 UNKNOWN_MODEL = "unknown"
+# The states of a rule or allergy line that hold a rule the current plan must follow. A hint
+# (a diet word) holds none.
+PLAN_RULE_STATES = ("applied", "offered", "known")
 
 
 # ---- the turn's row ----
@@ -154,8 +165,9 @@ def append_decision(
 # ---- reading the turn ----
 
 
-def _user_index(state: dict) -> int:
-    return sum(isinstance(m, HumanMessage) for m in state["messages"]) - 1
+def user_index(messages: list) -> int:
+    """The turn's user message index: the key of its `MemoryWrite` row with the thread."""
+    return sum(isinstance(m, HumanMessage) for m in messages) - 1
 
 
 def _user_text(state: dict) -> str:
@@ -255,11 +267,11 @@ def _run_memory(
     state = runtime.state
     call_id = runtime.tool_call_id
     thread_id = runtime.config["configurable"]["thread_id"]
-    user_index = _user_index(state)
+    index = user_index(state["messages"])
     try:
         with _thread_lock(thread_id), deps.session_factory() as session:
             try:
-                row = _turn_row(session, thread_id, user_index)
+                row = _turn_row(session, thread_id, index)
                 earlier = _done(row, call_id)
                 if earlier is not None:
                     session.rollback()
@@ -271,7 +283,7 @@ def _run_memory(
                     row = turn_write(
                         session,
                         thread_id,
-                        user_index,
+                        index,
                         _user_text(state),
                         state.get("locale") or "en",
                         _agent_model(session, state.get("turn_run_id")),
@@ -439,10 +451,46 @@ class SaveRuleArgs(BaseModel):
         return value
 
 
-def _rule_line(runtime: ToolRuntime[MainDeps], name: str, food: str, kind: str) -> dict:
+def _fix_plan(runtime: ToolRuntime[MainDeps], result: dict) -> dict | Command:
+    """A rule line against the current plan (spec "A new rule against the current plan"):
+    when the line holds a rule (applied, offered or known) and the thread has a plan, the
+    plan's conditions and target are run again unchanged (`condition_change`), so the
+    unlocked dishes that break the rule leave the plan in a new version and locked ones are
+    named as `kept_conflicts`. The line is committed first, so the rule set holds it (an
+    offered allergy through the tool call's `offered_scope`).
+
+    A call run again (a resumed turn) runs this again on its own state: on the state it first
+    ran on it makes the same one version, and on a state that already holds that version no
+    dish breaks the rule, so no second version is made."""
+    line = result.get("line")
+    state = runtime.state
+    plan = state.get("current_plan")
+    if line is None or line.get("state") not in PLAN_RULE_STATES:
+        return result
+    if not plan or not plan.get("recipes"):
+        return result
+    with runtime.context.session_factory() as session:
+        change = condition_change(
+            session,
+            dict(state),
+            request=dict(state.get("plan_request") or {}),
+            target=current_target(state),
+            locale=state.get("locale") or "en",
+        )
+    # A card with nothing removed (a dish left the library) is not written: the guarantee
+    # check catches not_in_library.
+    if change.card is None or not change.removed:
+        kept = [d.model_dump() for d in change.kept_conflicts]
+        return {**result, "kept_conflicts": kept} if kept else result
+    message = tool_message(runtime, {**result, **condition_payload(change)})
+    return Command(update={**condition_update(state, change), "messages": [message]})
+
+
+def _rule_line(
+    runtime: ToolRuntime[MainDeps], name: str, food: str, kind: str
+) -> dict | Command:
     """A rule or allergy line, decided as `apply_extraction` decides it, for the user's own
-    diner. Task 3 extends this point: an applied, offered or known line then also fixes the
-    current plan."""
+    diner; the line then fixes the current plan (`_fix_plan`)."""
 
     def decide(session: Session, row: MemoryWrite, _: Any) -> dict[str, Any]:
         me, saved = _saved_rules(session)
@@ -450,7 +498,7 @@ def _rule_line(runtime: ToolRuntime[MainDeps], name: str, food: str, kind: str) 
         return _rule_decision(session, item, saved, me)
 
     args = {"food": food} if name == "offer_allergy" else {"food": food, "kind": kind}
-    return _run_memory(runtime, name, args, lambda session: None, decide)
+    return _fix_plan(runtime, _run_memory(runtime, name, args, lambda session: None, decide))
 
 
 @tool(
@@ -459,10 +507,14 @@ def _rule_line(runtime: ToolRuntime[MainDeps], name: str, food: str, kind: str) 
     description=(
         "Save the user's own lasting rule about one food: restriction (doesn't eat) or "
         "dislike (doesn't like). Never for an allergy (use offer_allergy), another person's "
-        "rule, or this meal only. Returns the line written."
+        "rule, or this meal only. Returns the line written. When the current plan has "
+        "dishes that break the rule, code removes them (removed, with count_gaps and "
+        "count_surplus as change_conditions returns them; fill the gaps with change_plan) "
+        "and keeps dishes the user added or kept (kept_conflicts, each with the rule it "
+        "breaks; say so and ask whether to swap them)."
     ),
 )
-def save_rule(runtime: ToolRuntime[MainDeps], food: str, kind: str) -> dict:
+def save_rule(runtime: ToolRuntime[MainDeps], food: str, kind: str) -> dict | Command:
     return _rule_line(runtime, "save_rule", food, kind)
 
 
@@ -476,10 +528,11 @@ class OfferAllergyArgs(BaseModel):
     description=(
         "Offer to save the user's own allergy. Nothing is saved until the user confirms the "
         "line; until then it counts as the user's rule in this conversation. Returns the line "
-        "written."
+        "written. The current plan's dishes that break it are removed or kept as save_rule "
+        "says."
     ),
 )
-def offer_allergy(runtime: ToolRuntime[MainDeps], food: str) -> dict:
+def offer_allergy(runtime: ToolRuntime[MainDeps], food: str) -> dict | Command:
     return _rule_line(runtime, "offer_allergy", food, "allergy")
 
 

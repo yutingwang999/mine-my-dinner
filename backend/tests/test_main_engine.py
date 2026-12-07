@@ -299,7 +299,9 @@ def test_guarantee_restores_plan(env, veg, meat, monkeypatch):
     before = first["current_plan"]
     plans_before = dict(first["reply_plans"])
     monkeypatch.setattr(
-        turn, "check_guarantees", lambda session, values, before=None: ["unconfirmed_rule"]
+        turn,
+        "check_guarantees",
+        lambda session, values, before=None, new_rules=frozenset(): ["unconfirmed_rule"],
     )
     second = {"brief": "Shop for it.", "request": {"dishes": 1, "soups": 0, "mode": "shopping"}}
     out = say(

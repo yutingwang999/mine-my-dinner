@@ -52,8 +52,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| Deferred from the main agent memory plan | 4 | 1 | 0 | 0 |
-| **Total** | **308** | **48** | **11** | **146** |
+| Deferred from the main agent memory plan | 5 | 1 | 0 | 0 |
+| **Total** | **309** | **48** | **11** | **146** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1512,3 +1512,4 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **The planning graders check rules outside the offered scope (task 1 review) (→ Task 9 of this plan, or the next planning-runner change).** `evaluation/planning.py` calls `load_planning_context` for its checks without `offered_scope`, so a scenario whose user offers an allergy is graded without it. The planner and tools count it; only the grader does not.
 - `Open` **The memory tools' write lock is per process (task 2 review) (→ before running more than one backend process).** `_thread_lock` in `agent/main/tools_memory.py` serializes one thread's memory writes inside one process; its map never shrinks. Two processes could each create the turn's first `MemoryWrite` row, since the table has no unique constraint on `(thread_id, user_index)`.
 - `Note` **A Store write is not atomic with its memory line (task 2 review).** A note or preference is written to the Store before the line's database commit; if that commit fails, the Store entry stays without a line. The workflow's memory job has the same property.
+- `Open` **A newly offered allergy keeps the old exemption for unknown-allergen dishes (task 3 review) (→ a follow-up on `check_guarantees`).** An `unknown_allergens` conflict has no rule target, so `new_rules` never lifts its "open before the turn" exemption: an unlocked dish whose allergens are unknown, open before the turn, stays unflagged after the user offers an allergy in the turn. No test covers it.
