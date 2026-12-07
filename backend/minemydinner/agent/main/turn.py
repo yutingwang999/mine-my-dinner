@@ -32,7 +32,7 @@ from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
-from minemydinner.agent.main.tools_memory import user_index
+from minemydinner.agent.main.tools_memory import MEMORY_TOOL_NAMES, user_index
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
@@ -52,8 +52,14 @@ GUARANTEE_REPLY = {
     "zh": "这次的改动没有通过检查，方案保持原样。",
     "en": "That change did not pass the checks, so the plan stays as it was.",
 }
-# Tools that raise interrupts: they run alone, so a resume never runs a sibling twice.
+# Tools that raise interrupts: they run alone among non-memory calls. A memory call may run
+# beside one: a resume never runs a sibling twice, and if one is ever run again (a crash before
+# its result is saved), it writes nothing.
 SOLO_TOOLS = {"make_plan", "confirm_conflicts", "change_diners", APPLY_BUTTON}
+# The memory tools that write a rule or allergy line: the line may fix the current plan
+# (`tools_memory._fix_plan`), and a plan made or changed after it must follow it. Of one model
+# message the first of them runs, and the message's other plan-writing and solo calls do not.
+RULE_TOOLS = frozenset({"save_rule", "offer_allergy"})
 # Tools that write the plan (`current_plan`, `plan_versions`, `turn_card`, which have no
 # reducer): one model message runs at most one of them.
 PLAN_WRITING_TOOLS = {
@@ -64,7 +70,11 @@ PLAN_WRITING_TOOLS = {
     "change_counts",
     "change_diners",
     APPLY_BUTTON,
+    *RULE_TOOLS,
 }
+# The result of a plan-writing or solo call beside a rule call: the agent calls it again in
+# its next message, when the rule counts.
+MEMORY_FIRST_REPLY = "Not run: call this after the memory tools have returned."
 OMITTED_TOOL_RESULT = "[earlier tool result omitted]"
 # The states of the turn's rule lines whose conflicts the guarantee check never exempts as
 # "open before the turn": a rule the turn wrote or an allergy it offered.
@@ -365,9 +375,16 @@ class ButtonMiddleware(AgentMiddleware):
 
 
 class SoloToolMiddleware(AgentMiddleware):
-    """A tool in `SOLO_TOOLS` runs alone: the other calls of its model message are not run.
-    Of the calls in `PLAN_WRITING_TOOLS` in one model message only the first runs, so two
-    tools never write the plan in the same step."""
+    """The order of one model message's calls, which run in parallel on one state snapshot.
+
+    - A rule call (`RULE_TOOLS`) goes first: the message's first rule call runs, and its other
+      plan-writing and solo calls (other rule calls included) are not run, so a plan is never
+      made or changed on a snapshot the rule has not fixed.
+    - Otherwise, a tool in `SOLO_TOOLS` runs alone among the non-memory calls: the message's
+      other non-memory calls are not run. Of the calls in `PLAN_WRITING_TOOLS` only the first
+      runs, so two tools never write the plan in the same step.
+    - The other memory calls (ratings, notes, preferences, which touch no plan) are never
+      refused: their writes are serialized and idempotent per call id (`tools_memory`)."""
 
     def wrap_tool_call(
         self,
@@ -384,6 +401,17 @@ class SoloToolMiddleware(AgentMiddleware):
             None,
         )
         if message is not None and len(message.tool_calls) > 1:
+            rule = next((c for c in message.tool_calls if c["name"] in RULE_TOOLS), None)
+            if rule is not None:
+                if rule["id"] != call["id"] and (
+                    call["name"] in PLAN_WRITING_TOOLS or call["name"] in SOLO_TOOLS
+                ):
+                    return ToolMessage(
+                        MEMORY_FIRST_REPLY, tool_call_id=call["id"], name=call["name"]
+                    )
+                return handler(request)
+            if call["name"] in MEMORY_TOOL_NAMES:
+                return handler(request)
             solo = next((c for c in message.tool_calls if c["name"] in SOLO_TOOLS), None)
             if solo is not None and solo["id"] != call["id"]:
                 return ToolMessage(

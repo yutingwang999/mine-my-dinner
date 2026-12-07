@@ -362,17 +362,21 @@ def test_results_never_carry_note_keys_or_call_ids(env, session, veg, meat):
     replace = {**note, "text": "火小一点", "action": "replaces", "target": "n1"}
     ask = {"kind": "note", "dish": "那个菜", "candidates": [veg.id, meat.id],
            "text": "少放油", "complaint": True}
-    out = remember(
-        env,
-        "白菜太咸，火小一点；我不吃香菜；对花生过敏；爱吃辣",
+    # The allergy goes in a second model message: one rule call per message runs.
+    first = calls(
         call("save_rating", {"recipe_id": veg.id, "score": 2}),
         call("save_note", note),
         call("save_note", replace),
         call("save_rule", {"food": "香菜", "kind": "restriction"}),
-        call("offer_allergy", {"food": "花生"}),
         call("save_preference", {"text": "爱吃辣", "action": "add"}),
         call("ask_which_dish", ask),
     )
+    out = say(
+        env,
+        "白菜太咸，火小一点；我不吃香菜；对花生过敏；爱吃辣",
+        [first, calls(call("offer_allergy", {"food": "花生"})), AIMessage("Noted.")],
+    )
+    final(out)
     sent = [m for m in out["messages"] if m.name in MEMORY_TOOL_NAMES]
     assert sorted({m.name for m in sent}) == sorted(MEMORY_TOOL_NAMES)
     for message in sent:

@@ -183,12 +183,17 @@ def test_rerun_writes_no_second_line_or_version(env, session, veg, meat):
 
 
 def test_turn_rule_targets_are_the_turns_new_rules(env, session, seeded):  # noqa: F811
-    out = remember(
+    # One rule call per model message (the first rule call of a message runs alone).
+    out = say(
         env,
         "我不吃猪肉，我对花生过敏",
-        call("save_rule", RESTRICT_PORK),
-        call("offer_allergy", {"food": "花生"}),
+        [
+            calls(call("save_rule", RESTRICT_PORK)),
+            calls(call("offer_allergy", {"food": "花生"})),
+            AIMessage("Noted."),
+        ],
     )
+    final(out)
     pork = result(out, "save_rule")["line"]["ingredient_id"]
     targets = turn.turn_rule_targets(session, "main-1", out["messages"])
     assert targets == {(None, pork, None), ("peanut", None, None)}
