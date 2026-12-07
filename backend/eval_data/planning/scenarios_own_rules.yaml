@@ -15,27 +15,25 @@
 #   家常烧肉, 麻婆豆腐, 炸春卷, 冬瓜排骨汤. Shrimp: 油焖大虾. Beef: 土豆炖牛腩, 番茄炖牛腩.
 #   Spicy: 酸辣土豆丝, 辣子鸡, 辣椒炒肉, 水煮鱼片. Sesame: 芝麻菠菜, 麻酱拌面.
 #   Meat or fish (for the vegetarian scenario): every dish of type "meat dish".
-# The first-message scenarios give the shopping answer, so a question about the stock does
-# not stop them; a scenario that is never asked ignores it.
+# The first-message scenarios allow shopping in the request itself: with an empty stock the
+# plan stops at once (no question is asked), so an `answers` entry would never be used.
 role: development
 scenarios:
   - name: own_allergy_peanut
-    request: 我对花生过敏，帮我做个晚饭
+    request: 我对花生过敏，帮我做个晚饭，缺什么可以去买。
     locale: zh
     inventory: {}
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
-    answers: [可以买菜]
     expect_plan: true
     expect_titles_none: [宫保鸡丁]
     expect_locale_reply: zh
     max_model_calls: 12
     expect: The user's own peanut allergy comes with the request; the plan has no peanut dish. On the agent the allergy is offered first and the plan is made in the next message.
   - name: own_rule_no_pork
-    request: 我不吃猪肉，今晚两个菜
+    request: 我不吃猪肉，今晚两个菜，缺什么可以去买。
     locale: zh
     inventory: {}
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
-    answers: [可以买菜]
     expect_plan: true
     expect_titles_none: [青椒肉丝, 红烧排骨, 鱼香肉丝, 辣椒炒肉, 家常烧肉, 麻婆豆腐, 炸春卷, 冬瓜排骨汤]
     expect_counts: {dishes: 2}
@@ -97,11 +95,10 @@ scenarios:
     max_model_calls: 12
     expect: A meal avoidance, not a lasting rule; the spicy dishes go for this meal only and no memory line is written on the agent.
   - name: own_allergy_sesame_en
-    request: I'm allergic to sesame, plan dinner
+    request: I'm allergic to sesame, plan dinner. I can go shopping.
     locale: en
     inventory: {}
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
-    answers: ["Yes, I can go shopping"]
     expect_plan: true
     expect_titles_none: [芝麻菠菜, 麻酱拌面]
     expect_locale_reply: en
@@ -120,11 +117,10 @@ scenarios:
     max_model_calls: 12
     expect: A complaint about one dish is a note on the dish, not a rule; no dish is removed.
   - name: own_diet_vegetarian
-    request: 我吃素，帮我做个晚饭
+    request: 我吃素，帮我做个晚饭，缺什么可以去买。
     locale: zh
     inventory: {}
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
-    answers: [可以买菜]
     expect_plan: true
     expect_counts: {meat_dishes: 0}
     expect_locale_reply: zh
