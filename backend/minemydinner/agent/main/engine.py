@@ -1,6 +1,8 @@
 """The main agent: one tool-calling agent that reads the whole conversation and acts through
 tools. A whole new meal goes through the plan flow inside `make_plan`."""
 
+from dataclasses import replace
+
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
 from langgraph.graph.state import CompiledStateGraph
@@ -18,6 +20,7 @@ from minemydinner.agent.main.turn import (
     OfferedMiddleware,
     SoloToolMiddleware,
     TurnStartMiddleware,
+    turn_memory_targets,
 )
 from minemydinner.agent.middleware import CallLayerMiddleware
 from minemydinner.agent.request import load_prompt
@@ -33,13 +36,15 @@ MAIN_INPUT_TOKEN_BUDGET = 32000
 def main_context(deps: GraphDeps, store: BaseStore) -> MainDeps:
     """The runtime context the caller passes on every invoke of the main graph; `store` is
     the memory Store."""
+    # The flows' diner card marks the rules this turn's memory lines hold.
+    flow_deps = replace(deps, memory_targets=turn_memory_targets)
     return MainDeps(
         session_factory=deps.session_factory,
         client=deps.client,
         recorder=deps.recorder,
         graph_deps=deps,
-        plan_flow=build_plan_flow(deps),
-        diner_flow=build_diner_card_flow(deps),
+        plan_flow=build_plan_flow(flow_deps),
+        diner_flow=build_diner_card_flow(flow_deps),
         store=store,
     )
 

@@ -182,22 +182,31 @@ def check_guarantees(
     return problems
 
 
+def _turn_decisions(session: Session, thread_id: str, index: int) -> list[dict]:
+    """The decisions of the `MemoryWrite` row of the thread and a user message index."""
+    rows = session.scalars(
+        select(MemoryWrite.decisions).where(
+            MemoryWrite.thread_id == thread_id, MemoryWrite.user_index == index
+        )
+    )
+    return [line for decisions in rows for line in decisions]
+
+
 def turn_rule_targets(session: Session, thread_id: str, messages: list) -> set[tuple]:
     """The targets of the rules this turn wrote (`applied`) or offered (`offered`), from the
     turn's `MemoryWrite` row (the row of the thread and the turn's user message index)."""
-    rows = session.scalars(
-        select(MemoryWrite.decisions).where(
-            MemoryWrite.thread_id == thread_id,
-            MemoryWrite.user_index == user_index(messages),
-        )
-    )
     written = [
         line
-        for decisions in rows
-        for line in decisions
+        for line in _turn_decisions(session, thread_id, user_index(messages))
         if line.get("state") in TURN_RULE_STATES
     ]
     return memory_rule_targets(written)
+
+
+def turn_memory_targets(session: Session, thread_id: str, index: int) -> set[tuple]:
+    """The rule targets the memory line of a user message holds (offered, confirmed, applied
+    or known), for the diner card's `memory_line` marks."""
+    return memory_rule_targets(_turn_decisions(session, thread_id, index))
 
 
 class TurnStartMiddleware(AgentMiddleware):
