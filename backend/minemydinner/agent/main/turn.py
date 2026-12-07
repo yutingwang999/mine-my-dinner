@@ -349,7 +349,13 @@ class ContextMiddleware(AgentMiddleware):
             for m in answer_open_tool_calls(request.messages)
         ]
         with self.deps.session_factory() as session:
-            block = context_block(session, state, _locale(state), app_today(get_settings()))
+            block = context_block(
+                session,
+                request.runtime.context.store,
+                state,
+                _locale(state),
+                app_today(get_settings()),
+            )
         return handler(request.override(messages=[SystemMessage(block), *messages]))
 
 
