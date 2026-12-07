@@ -306,3 +306,8 @@ Only the new set was run: `scenarios_own_rules.yaml` with `library_own_rules.yam
 **Agent:** every scenario as expected. The first run also showed one miss that passed in the run of record: `own_allergy_shrimp_on_plan` left two dishes after the shrimp dish was removed and replied in English.
 
 **Decision:** recorded. The workflow misses are existing workflow behaviour and go to the carryover; `main_v4` stays frozen.
+
+**Browser check (2026-12-07, user, on the check database with `CHAT_ENGINE=agent`; the check database's threads and memory were backed up and cleared first, with the user's approval):**
+
+- Worked as designed: a rating with a note on a plan dish ("番茄炒蛋很好吃，下次少放点糖": 4 points and a note on 西红柿炒鸡蛋); a lasting rule ("我以后不吃猪肉": the unlocked pork dish removed and refilled, said in the reply); a preference ("口味偏清淡": a preference, not a rule; the reply offered a swap and changed nothing); an offered allergy against a locked, hand-added shrimp dish (kept and marked as an open conflict, the reply asked), confirmed, then undone (the rule removed); an offered allergy declined; reload.
+- Misses, in `docs/phase-1-carryover.md` ("Deferred from the main agent memory plan"): no `ask_which_dish` when three dishes shared a title, with recipe ids in the reply and a score asked for; identical titles on a choose line; the dish target raised unasked; text beside a tool call that may reach the reply. The choose line was never shown, because the agent never called `ask_which_dish`.

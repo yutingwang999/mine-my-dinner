@@ -52,8 +52,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| Deferred from the main agent memory plan | 14 | 1 | 1 | 1 |
-| **Total** | **317** | **48** | **12** | **148** |
+| Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
+| **Total** | **321** | **48** | **12** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1530,6 +1530,11 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **A scenario's `answers` that nothing asks for are silently unused (Task 10) (→ any later touch of `evaluation/planning.py`).** `answers` answers only questions. In the first own-rules run, four first-message scenarios with an empty stock gave the shopping answer in `answers`; the plan stopped at `empty_inventory` without asking, and the scenarios never planned. The runner could report answers left over at the end of a scenario.
 - `Open` **The workflow lets "我吃素" through and removes dishes on a new rule (Task 10, chat agent round 3) (→ the workflow's maintenance, or none if the agent engine replaces it).** On `scenarios_own_rules.yaml` the workflow put a meat dish (辣椒炒肉) in a plan for "我吃素"; removed a hand-added shrimp dish on a shrimp allergy (the scenario keeps it as an open conflict, as the agent does); and removed the dish a "too salty" note was about.
 - `Watch` **The agent did not refill after an allergy removal, and replied in English (Task 10, first own-rules run) (→ the next own-rules round).** `own_allergy_shrimp_on_plan` left two of three dishes and an English reply to a Chinese message in the first run (not of record); the run of record passed.
+
+- `Open` **In the browser check, `main_v4` asked about a dish in text instead of with `ask_which_dish` (Task 10 browser check) (→ plan 4, `main_v5`).** "这个菜不错" with no plan got a text question; the answer "宫保鸡丁" matched three library dishes of that title, and the reply listed their recipe ids ("26、138、137 黄瓜版") and asked for a score, though "不错" gives 4. `main_v4` asks for `ask_which_dish` with the pending score when two or more dishes fit, but says nothing against ids in the reply: `main_v5` should forbid ids in replies, and offer recent saved dishes as candidates when there is no plan.
+- `Open` **A choose line cannot tell apart dishes with the same title (Task 10 browser check) (→ any later touch of `frontend/src/components/MemoryNote.tsx`).** The buttons show only the title, so three library dishes called 宫保鸡丁 give three identical buttons. Shared with the workflow's choose lines. When titles repeat, add what tells them apart (an ingredient the others lack, or a tag).
+- `Open` **In the browser check, the agent raised the dish target unasked (Task 10 browser check) (→ plan 4, `main_v5`, with the dish counts plan's "The model changed the counts unasked").** "随便找一个荤菜吧" on a three-dish plan (one dish a kept allergy conflict) became a fourth dish with the target raised to 4; the reply then offered to go back to three.
+- `Open` **Text written beside a tool call may reach the reply (Task 10 browser check) (→ plan 4, with the chat page).** On "我对  虾仁过敏" the model's first step carried text with its `offer_allergy` call ("我先把你对虾的过敏记下来……"); check whether the chat shows text from a step that also calls tools, and if so whether it should.
 
 <details>
 <summary>Closed items (1)</summary>
