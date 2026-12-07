@@ -520,12 +520,15 @@ def test_used_main_prompts_are_frozen():
 def test_main_prompt_names_every_tool():
     from minemydinner.agent.main.tools import ALL_TOOLS
     from minemydinner.agent.main.tools_button import APPLY_BUTTON
+    from minemydinner.agent.main.tools_memory import MEMORY_TOOL_NAMES
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
+    # The memory tools are taught by main_v4 (plan 2b Task 7); main_v3 is frozen.
     assert MAIN_PROMPT_VERSION == "main_v3"
     prompt = load_prompt("main")
-    missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and t.name not in prompt]
+    untaught = {APPLY_BUTTON, *MEMORY_TOOL_NAMES}
+    missing = [t.name for t in ALL_TOOLS if t.name not in untaught and t.name not in prompt]
     assert missing == []
 
 
