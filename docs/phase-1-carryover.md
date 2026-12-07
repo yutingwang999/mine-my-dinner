@@ -52,7 +52,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| **Total** | **304** | **47** | **11** | **146** |
+| Deferred from the main agent memory plan | 3 | 0 | 0 | 0 |
+| **Total** | **307** | **47** | **11** | **146** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1501,3 +1502,11 @@ Decisions and minor findings deferred during the task reviews of the main agent 
   - Status (2026-12-06): done in Task 8 for the prompt: `main_v3` (section "Changes") says that a removal the user asked for on a free split binds that side, so a later swap back may be refused `breaks_split`, and then the agent asks the user. The `change_plan` tool text is unchanged (it says a stated split refuses `breaks_split`); the length of `apply_agent_change` stays open ("`apply_agent_change` is long", above).
 
 </details>
+
+## Deferred from the main agent memory plan
+
+Decisions and minor findings deferred during the task reviews of the main agent memory plan (memory tools on agent threads and the `main_v4` prompt; plan `docs/superpowers/plans/2026-12-07-phase-1-main-agent-memory.md`).
+
+- `Open` **An offer whose dictionary ingredient was deleted still counts (task 1 review) (→ any later touch of `agent/main/offered.py`).** `offered_rules` builds a `RuleRef` with the deleted `ingredient_id`, while `_offered_rule` in `memory/lines.py` returns 404 for the same line. Nothing matches the id, so no dish is blocked, but the two paths disagree.
+- `Open` **Hand edits read the checkpointer twice on agent threads (task 1 review) (→ any later touch of `api/plan_edits.py`).** `_offered` calls `thread_engine` after `_editable` and `card_writer` have already loaded the thread's state: one extra read on every hand edit, save and hand search.
+- `Open` **The planning graders check rules outside the offered scope (task 1 review) (→ Task 9 of this plan, or the next planning-runner change).** `evaluation/planning.py` calls `load_planning_context` for its checks without `offered_scope`, so a scenario whose user offers an allergy is graded without it. The planner and tools count it; only the grader does not.

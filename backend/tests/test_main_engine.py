@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 from sqlalchemy import delete
 
@@ -74,6 +75,11 @@ class MainEnv:
     session: Any
     deps: GraphDeps
     config: dict
+    # The memory Store the turns' context carries.
+    store: InMemoryStore
+
+    def context(self):
+        return main_context(self.deps, self.store)
 
 
 @pytest.fixture
@@ -97,7 +103,7 @@ def env(tmp_path, session, seeded):  # noqa: F811
     graph.update_state(
         config, {"messages": [], "locale": "en", "engine": "agent"}, as_node="__start__"
     )
-    return MainEnv(graph, model, session, deps, config)
+    return MainEnv(graph, model, session, deps, config, InMemoryStore())
 
 
 @pytest.fixture
@@ -118,12 +124,12 @@ def say(env: MainEnv, text: str, replies: list[AIMessage], locale: str = "en") -
     return env.graph.invoke(
         {"messages": [HumanMessage(text)], "locale": locale},
         env.config,
-        context=main_context(env.deps),
+        context=env.context(),
     )
 
 
 def resume(env: MainEnv, value) -> dict:
-    return env.graph.invoke(Command(resume=value), env.config, context=main_context(env.deps))
+    return env.graph.invoke(Command(resume=value), env.config, context=env.context())
 
 
 def turn_run(session):
@@ -361,7 +367,7 @@ class RecordingFlow:
 
 def test_make_plan_passes_the_stated_headcount(env, veg):
     flow = RecordingFlow()
-    context = main_context(env.deps)
+    context = env.context()
     context.plan_flow = flow
     say(env, "earlier", [AIMessage("Earlier reply.")])
     env.model.replies = [
@@ -408,7 +414,7 @@ def test_make_plan_puts_the_target_on_the_presented_version(env, veg):
 def test_make_plan_refuses_a_card_that_is_not_the_newest_version(env, veg):
     # The flow's card is always the version present_plan appended; a mismatch is a bug and
     # stops the turn, instead of a version left without the target.
-    context = main_context(env.deps)
+    context = env.context()
     context.plan_flow = StaleVersionFlow(context.plan_flow)
     env.model.replies = [make_plan_call(), final_proposal([veg.id]), AIMessage("Here.")]
     with pytest.raises(RuntimeError, match="newest version"):
@@ -419,7 +425,7 @@ def test_make_plan_refuses_a_card_that_is_not_the_newest_version(env, veg):
 
 def test_typed_replan_keeps_a_stated_target(env, veg):
     flow = RecordingFlow()
-    context = main_context(env.deps)
+    context = env.context()
     context.plan_flow = flow
     stated = {
         "dishes": 4, "meat_dishes": 1, "vegetable_dishes": 1,

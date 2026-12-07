@@ -27,6 +27,7 @@ from typing import Any
 
 import yaml
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 from sqlalchemy import create_engine, delete, func, inspect, select, text, update
 from sqlalchemy.engine import make_url
@@ -2207,7 +2208,8 @@ def evaluate(
         if "agent" in engines:
             # The planner that make_plan runs keeps `deps.task` (planning_eval).
             graphs["agent"] = AgentRunner(
-                build_main_graph(deps, checkpointer, task=AGENT_EVAL_TASK), main_context(deps)
+                build_main_graph(deps, checkpointer, task=AGENT_EVAL_TASK),
+                main_context(deps, InMemoryStore()),
             )
         prices = {
             (m.provider, m.model): (m.input_usd_per_mtok, m.output_usd_per_mtok)

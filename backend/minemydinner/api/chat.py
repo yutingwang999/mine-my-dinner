@@ -111,7 +111,9 @@ def main_engine(runtime: ChatRuntime) -> tuple[CompiledStateGraph, MainDeps]:
             if runtime.main_graph is None or runtime.main_deps is None:
                 if runtime.graph_deps is None:
                     raise RuntimeError("The chat runtime cannot build the main agent")
-                runtime.main_deps = main_context(runtime.graph_deps)
+                if runtime.store is None:
+                    raise RuntimeError("The main agent needs the memory Store")
+                runtime.main_deps = main_context(runtime.graph_deps, runtime.store)
                 runtime.main_graph = build_main_graph(
                     runtime.graph_deps, runtime.graph.checkpointer
                 )

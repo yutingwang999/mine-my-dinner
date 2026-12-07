@@ -3,6 +3,7 @@ import json
 import pytest
 from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.store.memory import InMemoryStore
 
 from minemydinner.agent.main.state import MainDeps, MainState
 from minemydinner.agent.main.tools_read import READ_TOOLS
@@ -34,6 +35,7 @@ def invoke(session):
             graph_deps=None,
             plan_flow=None,
             diner_flow=None,
+            store=InMemoryStore(),
         )
         runtime = ToolRuntime(
             state=state or {},

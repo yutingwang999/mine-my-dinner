@@ -4,6 +4,7 @@ tools. A whole new meal goes through the plan flow inside `make_plan`."""
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 
 from minemydinner.agent.budget import TokenBudgetMiddleware
 from minemydinner.agent.graph import GraphDeps, build_diner_card_flow, build_plan_flow
@@ -14,6 +15,7 @@ from minemydinner.agent.main.turn import (
     ContextMiddleware,
     FinishTurnMiddleware,
     LabelsMiddleware,
+    OfferedMiddleware,
     SoloToolMiddleware,
     TurnStartMiddleware,
 )
@@ -28,8 +30,9 @@ MAIN_TOOL_CALL_LIMIT = 12
 MAIN_INPUT_TOKEN_BUDGET = 32000
 
 
-def main_context(deps: GraphDeps) -> MainDeps:
-    """The runtime context the caller passes on every invoke of the main graph."""
+def main_context(deps: GraphDeps, store: BaseStore) -> MainDeps:
+    """The runtime context the caller passes on every invoke of the main graph; `store` is
+    the memory Store."""
     return MainDeps(
         session_factory=deps.session_factory,
         client=deps.client,
@@ -37,6 +40,7 @@ def main_context(deps: GraphDeps) -> MainDeps:
         graph_deps=deps,
         plan_flow=build_plan_flow(deps),
         diner_flow=build_diner_card_flow(deps),
+        store=store,
     )
 
 
@@ -53,6 +57,7 @@ def build_main_graph(deps: GraphDeps, checkpointer, task: str = "chat_agent") ->
         system_prompt=load_prompt("main"),
         middleware=[
             TurnStartMiddleware(deps),
+            OfferedMiddleware(),
             LabelsMiddleware(deps),
             ContextMiddleware(deps),
             ButtonMiddleware(),

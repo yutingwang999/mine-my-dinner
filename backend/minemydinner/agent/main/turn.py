@@ -1,7 +1,7 @@
-"""The main agent's turn middleware: the turn's record and fields at its start, the label
-context around every model and tool call, the context block, buttons run in code, solo tools,
-and the end of the turn (the card on the final reply, the guarantee check and the fixed limit
-reply)."""
+"""The main agent's turn middleware: the turn's record and fields at its start, the offered
+allergies' scope and the label context around every model and tool call, the context block,
+buttons run in code, solo tools, and the end of the turn (the card on the final reply, the
+guarantee check and the fixed limit reply)."""
 
 import dataclasses
 import uuid
@@ -28,6 +28,7 @@ from minemydinner.agent.edits import _conflicts, locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
+from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
@@ -86,6 +87,11 @@ def _text(locale: str, texts: dict[str, str]) -> str:
 
 def _locale(state: dict) -> str:
     return state.get("locale") or "en"
+
+
+def _thread_id() -> str:
+    """The thread id of the graph run this is called in."""
+    return get_config()["configurable"]["thread_id"]
 
 
 def _labels(deps: GraphDeps, state: dict) -> tuple[LabelTable, LabelContext]:
@@ -165,7 +171,7 @@ class TurnStartMiddleware(AgentMiddleware):
             self.deps.recorder.fail(open_run, 0)
         settled = state.get("settled_diners") or {}
         run_id = self.deps.recorder.start(
-            thread_id=get_config()["configurable"]["thread_id"],
+            thread_id=_thread_id(),
             request={"messages": [text], "locale": _locale(state)},
             defaults_used=[],
             prompt_version=MAIN_PROMPT_VERSION,
@@ -187,6 +193,26 @@ class TurnStartMiddleware(AgentMiddleware):
         if labels != state.get("diner_labels"):
             update["diner_labels"] = labels
         return update
+
+
+class OfferedMiddleware(AgentMiddleware):
+    """Runs every model and tool call inside the thread's `offered_scope`, so the allergies
+    the agent offered in this thread count in every rule check (the planner's sub-flow and
+    its pool threads included: they copy the context)."""
+
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse | ExtendedModelResponse:
+        with offered_scope(_thread_id()):
+            return handler(request)
+
+    def wrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], ToolMessage | Command],
+    ) -> ToolMessage | Command:
+        with offered_scope(_thread_id()):
+            return handler(request)
 
 
 class LabelsMiddleware(AgentMiddleware):
@@ -387,7 +413,8 @@ class FinishTurnMiddleware(AgentMiddleware):
         before = state.get("turn_before") or {}
         problems: list[str] = []
         if state.get("current_plan") != before.get("current_plan"):
-            with self.deps.session_factory() as session:
+            # An offered allergy counts in the check as a saved one does.
+            with offered_scope(_thread_id()), self.deps.session_factory() as session:
                 problems = check_guarantees(session, state, before)
         if problems:
             update.update({key: before.get(key) for key in TURN_SNAPSHOT_KEYS})
