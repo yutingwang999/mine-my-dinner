@@ -48,12 +48,12 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from Phase 1 T1.6 (memory, part one) | 18 | 3 | 1 | 10 |
 | Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 4 |
 | Deferred from the T1.6 memory_v3 plan | 6 | 5 | 3 | 0 |
-| From the main agent design | 1 | 0 | 0 | 0 |
+| From the main agent design | 2 | 0 | 0 | 0 |
 | Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
 | Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
-| **Total** | **321** | **48** | **12** | **148** |
+| **Total** | **322** | **48** | **12** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1335,6 +1335,11 @@ Minor findings deferred during the task reviews of the memory_v3 plan (design `d
 Items from the design of the main agent (`docs/superpowers/specs/2026-12-05-phase-1-main-agent-design.md`), kept here so they reach later planning.
 
 - `Open` **Tools left for after version one of the main agent (user, 2026-12-05) (→ after the main agent becomes the default engine).** Version one matches what the chat does today, plus memory in planning. Eight things wait for later, each meant to be new tools only: recipe import in the chat, recipe discovery, stock changes in the chat (`update_inventory_tool` exists but is not wired in), managing memory in the chat, lasting rules for friends from the chat, skills, token-by-token replies, and whole-meal planning by the main agent (approach A). The list with details is in the design's section "Later tools (not in version one)".
+- `Open` **The order of the next main agent plans, with a tool review and decoupling between plan 3 and plan 4 (user, 2026-12-08) (→ after plan 3).** The order is plan 3 (memory in planning, `planner_v6`), then a review and decoupling of the tools (`refactor/phase-1-main-agent-tools`), then plan 4 (`main_v5`, agent scoring of change turns, a new held-out set, conversation trimming, limit counters, the default switch).
+  - Why not before plan 3: plan 3 adds dish memory to the three search paths (the planner's `search_recipes_tool`, its opening shortlist, the main agent's `search_recipes`), so a split made before it would likely be undone.
+  - Why not after plan 4: `main_v5` is tuned against the tools' names, arguments and results, so changing them afterwards would void the tuning and need another paid round, and after the default switch a tool change reaches real use.
+  - How: a read-only review first, one entry per tool: what it can do, what state it reads and writes, which private helpers it uses, where it overlaps with other tools. The user picks what to decouple from that report. Keep the tools' outward shape (names, arguments, results) unchanged where possible, so `tools_version` stays the same, earlier rounds stay comparable and tests are enough; any change to that shape is a new tools version and needs a quoted paid round.
+  - Fold in the carryover items of the same kind, among them: private imports across modules (`edits._conflicts`, `_notes_namespace`, `planning._one`); the request schema that still invites the user's own rules; the guarantee rollback that restores removed breakers; the double checkpointer read on hand edits; the per-process write lock.
 
 ## Deferred from the main agent plan 1
 
