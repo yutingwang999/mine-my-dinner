@@ -782,3 +782,29 @@ def test_current_target_needs_a_target():
     with pytest.raises(ValueError):
         current_target({"current_plan": {"recipes": []}})
     assert current_target({"meal_target": SHORT_TARGET}).dishes == 3
+
+
+def test_change_conditions_tool_removes_open_conflict_hand_add(env, session, beef, veg):
+    """Only a rule tool (`mark_kept`) keeps a hand-added dish with an open conflict;
+    `change_conditions` still removes it."""
+    values = plan_state(env, [veg])
+    ctx = load_planning_context(session, meal_constraints(values))
+    _, update = apply_edit(session, ctx, values, Add(recipe_id=beef.id), "en")
+    values.update(update)
+    rule(session, self_diner(session).id, "dietary restriction", ingredient="牛肉")
+    ctx = load_planning_context(session, meal_constraints(values))
+    _, update = recheck(session, ctx, values, "en")
+    values.update(update)
+    plan = values["current_plan"]
+    assert beef.id in plan["locked"] and plan["edit"]["conflicts"]
+    kept = change_on(
+        session, values, request=dict(values["plan_request"]), locale="en", mark_kept=True
+    )
+    assert [d.recipe_id for d in kept.kept_conflicts] == [beef.id] and kept.removed == []
+    env.graph.update_state(env.config, update)
+    out = say(env, "two hours is fine", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
+    payload = tool_result(out)
+    assert [(d["recipe_id"], d["reason"]) for d in payload["removed"]] == [
+        (beef.id, "diner_rule")
+    ]
+    assert ids(out["current_plan"]) == [veg.id]

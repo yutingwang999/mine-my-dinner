@@ -111,7 +111,9 @@ def main_engine(runtime: ChatRuntime) -> tuple[CompiledStateGraph, MainDeps]:
             if runtime.main_graph is None or runtime.main_deps is None:
                 if runtime.graph_deps is None:
                     raise RuntimeError("The chat runtime cannot build the main agent")
-                runtime.main_deps = main_context(runtime.graph_deps)
+                if runtime.store is None:
+                    raise RuntimeError("The main agent needs the memory Store")
+                runtime.main_deps = main_context(runtime.graph_deps, runtime.store)
                 runtime.main_graph = build_main_graph(
                     runtime.graph_deps, runtime.graph.checkpointer
                 )
@@ -464,7 +466,8 @@ def _stream(
         # ones this run adds to, and a message refused as busy is never extracted.
         if memory is not None:
             _start_memory(runtime, config, memory)
-        yield from _run(runtime, graph_input, config)
+        agent_index = _agent_user_index(runtime, config, graph_input)
+        yield from _run(runtime, graph_input, config, agent_index)
     finally:
         if runtime.memory_turns is not None:
             runtime.memory_turns.discard(_thread_key(config))
@@ -502,9 +505,46 @@ def _start_memory(runtime: ChatRuntime, config: dict, memory: MessageMemory) -> 
     runtime.memory_turns.start(thread_id, job)
 
 
-def _memory_event(runtime: ChatRuntime, config: dict) -> Iterator[str]:
+def _agent_user_index(runtime: ChatRuntime, config: dict, graph_input: Any) -> int | None:
+    """On an agent thread, the position among the thread's HumanMessages (0-based) of the
+    message a run answers, counted before the run as `_start_memory` counts it. A resume
+    answers the turn's own message, the thread's last. None on a workflow thread."""
+    if thread_engine(runtime.graph.checkpointer, _thread_key(config)) != "agent":
+        return None
+    try:
+        values = runtime.graph.get_state(config).values
+    except Exception:
+        logger.exception("Reading the thread for the memory item failed")
+        return None
+    humans = sum(isinstance(m, HumanMessage) for m in values.get("messages") or [])
+    return humans - 1 if isinstance(graph_input, Command) else humans
+
+
+def _agent_memory_event(runtime: ChatRuntime, config: dict, index: int) -> Iterator[str]:
+    """The memory item the agent's tools wrote for the run's message, when its row exists
+    (sent again on a resume: the client replaces the item of the same row)."""
+    if runtime.session_factory is None:
+        return
+    with runtime.session_factory() as session:
+        row = session.scalar(
+            select(MemoryWrite).where(
+                MemoryWrite.thread_id == _thread_key(config), MemoryWrite.user_index == index
+            )
+        )
+        item = client_memory(row) if row is not None else None
+    if item is not None:
+        yield event("memory", item)
+
+
+def _memory_event(
+    runtime: ChatRuntime, config: dict, agent_index: int | None = None
+) -> Iterator[str]:
     """The memory item of this turn's message, once its extraction is done (also after an
-    interrupt or a failed run: what was written stays written)."""
+    interrupt or a failed run: what was written stays written). An agent thread's item is
+    the row its tools wrote."""
+    if agent_index is not None:
+        yield from _agent_memory_event(runtime, config, agent_index)
+        return
     if runtime.memory_turns is None:
         return
     turn: MemoryTurn | None = runtime.memory_turns.pop(_thread_key(config))
@@ -514,7 +554,9 @@ def _memory_event(runtime: ChatRuntime, config: dict) -> Iterator[str]:
     yield event("memory", client_memory(row))
 
 
-def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
+def _run(
+    runtime: ChatRuntime, graph_input: Any, config: dict, agent_index: int | None = None
+) -> Iterator[str]:
     # False until the run ends normally or its failure is handled. A client that
     # disconnects closes this generator (GeneratorExit at a yield); the finally block then
     # closes the planning record, and nothing is yielded afterwards.
@@ -553,7 +595,7 @@ def _run(runtime: ChatRuntime, graph_input: Any, config: dict) -> Iterator[str]:
     finally:
         if not settled:
             _fail_record(runtime, config)
-    yield from _memory_event(runtime, config)
+    yield from _memory_event(runtime, config, agent_index)
     yield event("done", {})
 
 

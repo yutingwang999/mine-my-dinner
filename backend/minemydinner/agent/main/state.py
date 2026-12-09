@@ -7,6 +7,7 @@ from typing_extensions import TypedDict
 
 from langchain.agents import AgentState
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.records import PlanningRecorder
@@ -68,3 +69,5 @@ class MainDeps:
     plan_flow: CompiledStateGraph
     # The diner card flow (`build_diner_card_flow`), run by `change_diners`.
     diner_flow: CompiledStateGraph
+    # The memory Store (preferences and dish notes) the memory tools read and write.
+    store: BaseStore

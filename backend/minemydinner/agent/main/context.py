@@ -4,6 +4,7 @@ meal target, and who eats. Diners are named by their "Diner N" labels, never by 
 
 from datetime import date
 
+from langgraph.store.base import BaseStore
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,7 +14,10 @@ from minemydinner.agent.edits import locked_ids
 from minemydinner.agent.labels import LabelTable, current_table
 from minemydinner.agent.main.counts import count_view, current_target
 from minemydinner.agent.plan_card import meal_constraints
+from minemydinner.agent.main.offered import current_offered_thread, offered_rules
 from minemydinner.agent.request import get_request_style
+from minemydinner.memory.extraction import RecentDish, recent_dishes, rule_view, self_rules
+from minemydinner.memory.store import list_taste_preferences
 from minemydinner.models import Diner, Ingredient
 from minemydinner.planning.composition import SPLIT_CATEGORIES
 from minemydinner.planning.context import (
@@ -24,6 +28,7 @@ from minemydinner.planning.context import (
     diner_codes,
     load_planning_context,
 )
+from minemydinner.settings import get_settings
 
 
 def self_diner_id(session: Session) -> int | None:
@@ -176,7 +181,105 @@ def _rule_line(session: Session, locale: str, item: RuleRef) -> str:
     return f"{item.rule_type} {target}"
 
 
-def context_block(session: Session, values: dict, locale: str, today: date) -> str:
+# The memory part of the block (rules, preferences, recent dishes, notes) stays within this many
+# characters: past it, whole note lines are left out from the end, then preference lines.
+MEMORY_BLOCK_MAX_CHARS = 6000
+OFFERED_MARK = "(offered, not yet confirmed)"
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _rules_line(session: Session, locale: str) -> str:
+    """The user's own rules: the saved ones, then the allergies offered in this thread that wait
+    for the user's answer (marked). They are also among the "Who eats" rules of Diner 1 while
+    the diners are settled; this line is where the user's rules are named as such."""
+    shown = [f"{view.rule_type} {view.shown}" for view in (
+        rule_view(rule, locale) for rule in self_rules(session)
+    )]
+    thread_id = current_offered_thread()
+    if thread_id is not None:
+        for item in offered_rules(session, thread_id):
+            target = rule_text(session, locale, item.allergen, item.ingredient_id, item.text)
+            shown.append(f"{item.rule_type} {target} {OFFERED_MARK}")
+    return f"My rules: {'; '.join(shown)}" if shown else "My rules: none"
+
+
+def _recent_lines(dishes: list[RecentDish]) -> list[str]:
+    if not dishes:
+        return ["Recent saved dishes: none"]
+    return [
+        "Recent saved dishes:",
+        *(
+            f"- {dish.recipe_id} {dish.title} (saved {dish.saved_on.isoformat()})"
+            if dish.saved_on
+            else f"- {dish.recipe_id} {dish.title}"
+            for dish in dishes
+        ),
+    ]
+
+
+def _note_lines(session: Session, store: BaseStore, values: dict) -> list[tuple[str, int]]:
+    """One line per listed dish that has notes, with the number of its notes. The listing and
+    the labels are the memory tools' own (`listed_dishes`, `dish_labels`), so a label shown
+    here is the label `save_note` resolves."""
+    # Imported here: tools_memory imports conditions and tools_conditions, and both import
+    # this module at their top (context -> tools_memory -> conditions -> context).
+    from minemydinner.agent.main.tools_memory import dish_labels, listed_dishes
+
+    dishes = listed_dishes(session, values)
+    labelled = dish_labels(store, dishes)
+    lines = []
+    shown: set[int] = set()
+    for dish in dishes:
+        notes = labelled.get(dish.recipe_id)
+        if dish.recipe_id in shown or not notes:
+            continue
+        shown.add(dish.recipe_id)
+        body = "; ".join(f"{note.label} {_one_line(note.text)}" for note in notes)
+        lines.append((f"- {dish.recipe_id} {_one_line(dish.title)}: {body}", len(notes)))
+    return lines
+
+
+def _memory_lines(session: Session, store: BaseStore, values: dict, locale: str) -> list[str]:
+    rules = _rules_line(session, locale)
+    preferences = [
+        f"- {item.key}: {_one_line(item.text)}" for item in list_taste_preferences(store)
+    ]
+    recent = _recent_lines(recent_dishes(session, get_settings()))
+    notes = _note_lines(session, store, values)
+    left_out = {"preferences": 0, "notes": 0}
+
+    def build() -> list[str]:
+        lines = [rules]
+        lines += ["Preferences:", *preferences] if preferences else ["Preferences: none"]
+        if left_out["preferences"]:
+            lines.append(f"(… {left_out['preferences']} preferences left out)")
+        lines += recent
+        if notes or left_out["notes"]:
+            lines.append("Notes:")
+            lines += [line for line, _ in notes]
+            if left_out["notes"]:
+                lines.append(f"(… {left_out['notes']} notes left out)")
+        else:
+            lines.append("Notes: none")
+        return lines
+
+    def size() -> int:
+        return len("\n".join(build()))
+
+    while size() > MEMORY_BLOCK_MAX_CHARS and notes:
+        left_out["notes"] += notes.pop()[1]
+    while size() > MEMORY_BLOCK_MAX_CHARS and preferences:
+        preferences.pop()
+        left_out["preferences"] += 1
+    return build()
+
+
+def context_block(
+    session: Session, store: BaseStore, values: dict, locale: str, today: date
+) -> str:
     style = get_request_style(session) or "not set"
     return "\n".join(
         [
@@ -188,5 +291,6 @@ def context_block(session: Session, values: dict, locale: str, today: date) -> s
             *_count_lines(values),
             "Who eats:",
             *_eater_lines(session, values, locale),
+            *_memory_lines(session, store, values, locale),
         ]
     )

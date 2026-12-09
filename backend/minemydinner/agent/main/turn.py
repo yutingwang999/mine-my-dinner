@@ -1,7 +1,7 @@
-"""The main agent's turn middleware: the turn's record and fields at its start, the label
-context around every model and tool call, the context block, buttons run in code, solo tools,
-and the end of the turn (the card on the final reply, the guarantee check and the fixed limit
-reply)."""
+"""The main agent's turn middleware: the turn's record and fields at its start, the offered
+allergies' scope and the label context around every model and tool call, the context block,
+buttons run in code, solo tools, and the end of the turn (the card on the final reply, the
+guarantee check and the fixed limit reply)."""
 
 import dataclasses
 import uuid
@@ -28,13 +28,17 @@ from minemydinner.agent.edits import _conflicts, locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
+from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
+from minemydinner.agent.main.tools_memory import MEMORY_TOOL_NAMES, user_index
+from minemydinner.agent.main.tools_plan import SAVE_PLAN
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
-from minemydinner.models import Recipe
+from minemydinner.memory.apply import memory_rule_targets
+from minemydinner.models import MemoryWrite, Recipe
 from minemydinner.planning.context import diner_codes, load_planning_context
 from minemydinner.planning.validate import PlanSpec, validate_plan
 from minemydinner.settings import app_today, get_settings
@@ -49,8 +53,14 @@ GUARANTEE_REPLY = {
     "zh": "这次的改动没有通过检查，方案保持原样。",
     "en": "That change did not pass the checks, so the plan stays as it was.",
 }
-# Tools that raise interrupts: they run alone, so a resume never runs a sibling twice.
+# Tools that raise interrupts: they run alone among non-memory calls. A memory call may run
+# beside one: a resume never runs a sibling twice, and if one is ever run again (a crash before
+# its result is saved), it writes nothing.
 SOLO_TOOLS = {"make_plan", "confirm_conflicts", "change_diners", APPLY_BUTTON}
+# The memory tools that write a rule or allergy line: the line may fix the current plan
+# (`tools_memory._fix_plan`), and a plan made or changed after it must follow it. Of one model
+# message the first of them runs, and the message's other plan-writing and solo calls do not.
+RULE_TOOLS = frozenset({"save_rule", "offer_allergy"})
 # Tools that write the plan (`current_plan`, `plan_versions`, `turn_card`, which have no
 # reducer): one model message runs at most one of them.
 PLAN_WRITING_TOOLS = {
@@ -61,8 +71,19 @@ PLAN_WRITING_TOOLS = {
     "change_counts",
     "change_diners",
     APPLY_BUTTON,
+    *RULE_TOOLS,
 }
+# The calls a rule call refuses in its model message: they write or save the plan, so they
+# must see the plan the rule fixed. `save_plan` writes the plan too when its recheck finds a
+# conflict, and must never save a dish the rule removes.
+WAITS_FOR_RULE = frozenset({*PLAN_WRITING_TOOLS, *SOLO_TOOLS, SAVE_PLAN})
+# The result of a call in `WAITS_FOR_RULE` beside a rule call: the agent calls it again in
+# its next message, when the rule counts.
+MEMORY_FIRST_REPLY = "Not run: call this after the memory tools have returned."
 OMITTED_TOOL_RESULT = "[earlier tool result omitted]"
+# The states of the turn's rule lines whose conflicts the guarantee check never exempts as
+# "open before the turn": a rule the turn wrote or an allergy it offered.
+TURN_RULE_STATES = ("applied", "offered")
 # The thread's keys a failed guarantee check puts back. The reply cards stay (the turn's card
 # is never attached), and so does the label table, which only grows: numbers already sent to
 # a model this turn keep their meaning.
@@ -86,6 +107,11 @@ def _text(locale: str, texts: dict[str, str]) -> str:
 
 def _locale(state: dict) -> str:
     return state.get("locale") or "en"
+
+
+def _thread_id() -> str:
+    """The thread id of the graph run this is called in."""
+    return get_config()["configurable"]["thread_id"]
 
 
 def _labels(deps: GraphDeps, state: dict) -> tuple[LabelTable, LabelContext]:
@@ -117,14 +143,27 @@ def _library_ids(session: Session, plan: dict | None) -> tuple[list[int], list[i
     return ids, [recipe_id for recipe_id in ids if recipe_id in found]
 
 
-def check_guarantees(session: Session, values: dict, before: dict | None = None) -> list[str]:
+def _rule_target(key: tuple) -> tuple:
+    """The rule target of a `Conflict.key()`, in the shape of `memory_rule_targets`:
+    allergen, ingredient id, folded text."""
+    _, _, _, allergen, ingredient_id, text = key
+    return (allergen, ingredient_id, text.strip().casefold() if text else None)
+
+
+def check_guarantees(
+    session: Session,
+    values: dict,
+    before: dict | None = None,
+    new_rules: set[tuple] | frozenset[tuple] = frozenset(),
+) -> list[str]:
     """The guarantees the current plan breaks: "not_in_library" when a dish is not a library
     recipe, "unconfirmed_rule" when a dish breaks a rule no override of the plan covers.
     With `before` (the thread's keys at the turn's start) that has a plan, a conflict does not
     count when (a) the same conflict of the same dish was open in the plan then (judged with
-    the keys of `before`), or (b) the dish was on that plan and is locked in this one (added
-    by hand or covered by an override): the turn kept it. Without a plan before, every dish
-    counts."""
+    the keys of `before`) and its rule's target is not in `new_rules` (the targets of the
+    rules this turn wrote or offered: the turn had to fix those), or (b) the dish was on that
+    plan and is locked in this one (added by hand or covered by an override): the turn kept
+    it. Without a plan before, every dish counts."""
     ids, live = _library_ids(session, values.get("current_plan"))
     if not ids:
         return []
@@ -136,12 +175,43 @@ def check_guarantees(session: Session, values: dict, before: dict | None = None)
         earlier = {**values, **before}
         earlier_ids, earlier_live = _library_ids(session, earlier["current_plan"])
         if earlier_live:
-            found -= _open_conflicts(session, earlier, earlier_live)
+            found -= {
+                item
+                for item in _open_conflicts(session, earlier, earlier_live)
+                if _rule_target(item[1]) not in new_rules
+            }
         kept = set(earlier_ids) & locked_ids(values["current_plan"])
         found = {item for item in found if item[0] not in kept}
     if found:
         problems.append("unconfirmed_rule")
     return problems
+
+
+def _turn_decisions(session: Session, thread_id: str, index: int) -> list[dict]:
+    """The decisions of the `MemoryWrite` row of the thread and a user message index."""
+    rows = session.scalars(
+        select(MemoryWrite.decisions).where(
+            MemoryWrite.thread_id == thread_id, MemoryWrite.user_index == index
+        )
+    )
+    return [line for decisions in rows for line in decisions]
+
+
+def turn_rule_targets(session: Session, thread_id: str, messages: list) -> set[tuple]:
+    """The targets of the rules this turn wrote (`applied`) or offered (`offered`), from the
+    turn's `MemoryWrite` row (the row of the thread and the turn's user message index)."""
+    written = [
+        line
+        for line in _turn_decisions(session, thread_id, user_index(messages))
+        if line.get("state") in TURN_RULE_STATES
+    ]
+    return memory_rule_targets(written)
+
+
+def turn_memory_targets(session: Session, thread_id: str, index: int) -> set[tuple]:
+    """The rule targets the memory line of a user message holds (offered, confirmed, applied
+    or known), for the diner card's `memory_line` marks."""
+    return memory_rule_targets(_turn_decisions(session, thread_id, index))
 
 
 class TurnStartMiddleware(AgentMiddleware):
@@ -165,7 +235,7 @@ class TurnStartMiddleware(AgentMiddleware):
             self.deps.recorder.fail(open_run, 0)
         settled = state.get("settled_diners") or {}
         run_id = self.deps.recorder.start(
-            thread_id=get_config()["configurable"]["thread_id"],
+            thread_id=_thread_id(),
             request={"messages": [text], "locale": _locale(state)},
             defaults_used=[],
             prompt_version=MAIN_PROMPT_VERSION,
@@ -187,6 +257,26 @@ class TurnStartMiddleware(AgentMiddleware):
         if labels != state.get("diner_labels"):
             update["diner_labels"] = labels
         return update
+
+
+class OfferedMiddleware(AgentMiddleware):
+    """Runs every model and tool call inside the thread's `offered_scope`, so the allergies
+    the agent offered in this thread count in every rule check (the planner's sub-flow and
+    its pool threads included: they copy the context)."""
+
+    def wrap_model_call(
+        self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
+    ) -> ModelResponse | ExtendedModelResponse:
+        with offered_scope(_thread_id()):
+            return handler(request)
+
+    def wrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], ToolMessage | Command],
+    ) -> ToolMessage | Command:
+        with offered_scope(_thread_id()):
+            return handler(request)
 
 
 class LabelsMiddleware(AgentMiddleware):
@@ -273,7 +363,13 @@ class ContextMiddleware(AgentMiddleware):
             for m in answer_open_tool_calls(request.messages)
         ]
         with self.deps.session_factory() as session:
-            block = context_block(session, state, _locale(state), app_today(get_settings()))
+            block = context_block(
+                session,
+                request.runtime.context.store,
+                state,
+                _locale(state),
+                app_today(get_settings()),
+            )
         return handler(request.override(messages=[SystemMessage(block), *messages]))
 
 
@@ -299,9 +395,17 @@ class ButtonMiddleware(AgentMiddleware):
 
 
 class SoloToolMiddleware(AgentMiddleware):
-    """A tool in `SOLO_TOOLS` runs alone: the other calls of its model message are not run.
-    Of the calls in `PLAN_WRITING_TOOLS` in one model message only the first runs, so two
-    tools never write the plan in the same step."""
+    """The order of one model message's calls, which run in parallel on one state snapshot.
+
+    - A rule call (`RULE_TOOLS`) goes first: the message's first rule call runs, and its other
+      plan-writing, solo and `save_plan` calls (other rule calls included; `WAITS_FOR_RULE`)
+      are not run, so a plan is never made, changed or saved on a snapshot the rule has not
+      fixed.
+    - Otherwise, a tool in `SOLO_TOOLS` runs alone among the non-memory calls: the message's
+      other non-memory calls are not run. Of the calls in `PLAN_WRITING_TOOLS` only the first
+      runs, so two tools never write the plan in the same step.
+    - The other memory calls (ratings, notes, preferences, which touch no plan) are never
+      refused: their writes are serialized and idempotent per call id (`tools_memory`)."""
 
     def wrap_tool_call(
         self,
@@ -318,6 +422,15 @@ class SoloToolMiddleware(AgentMiddleware):
             None,
         )
         if message is not None and len(message.tool_calls) > 1:
+            rule = next((c for c in message.tool_calls if c["name"] in RULE_TOOLS), None)
+            if rule is not None:
+                if rule["id"] != call["id"] and call["name"] in WAITS_FOR_RULE:
+                    return ToolMessage(
+                        MEMORY_FIRST_REPLY, tool_call_id=call["id"], name=call["name"]
+                    )
+                return handler(request)
+            if call["name"] in MEMORY_TOOL_NAMES:
+                return handler(request)
             solo = next((c for c in message.tool_calls if c["name"] in SOLO_TOOLS), None)
             if solo is not None and solo["id"] != call["id"]:
                 return ToolMessage(
@@ -387,8 +500,10 @@ class FinishTurnMiddleware(AgentMiddleware):
         before = state.get("turn_before") or {}
         problems: list[str] = []
         if state.get("current_plan") != before.get("current_plan"):
-            with self.deps.session_factory() as session:
-                problems = check_guarantees(session, state, before)
+            # An offered allergy counts in the check as a saved one does.
+            with offered_scope(_thread_id()), self.deps.session_factory() as session:
+                new_rules = turn_rule_targets(session, _thread_id(), state["messages"])
+                problems = check_guarantees(session, state, before, new_rules)
         if problems:
             update.update({key: before.get(key) for key in TURN_SNAPSHOT_KEYS})
             update["turn_card"] = None

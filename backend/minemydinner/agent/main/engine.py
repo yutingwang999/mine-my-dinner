@@ -1,9 +1,17 @@
 """The main agent: one tool-calling agent that reads the whole conversation and acts through
 tools. A whole new meal goes through the plan flow inside `make_plan`."""
 
+from collections.abc import Sequence
+from dataclasses import replace
+
 from langchain.agents import create_agent
-from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    ModelCallLimitMiddleware,
+    ToolCallLimitMiddleware,
+)
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 
 from minemydinner.agent.budget import TokenBudgetMiddleware
 from minemydinner.agent.graph import GraphDeps, build_diner_card_flow, build_plan_flow
@@ -14,8 +22,10 @@ from minemydinner.agent.main.turn import (
     ContextMiddleware,
     FinishTurnMiddleware,
     LabelsMiddleware,
+    OfferedMiddleware,
     SoloToolMiddleware,
     TurnStartMiddleware,
+    turn_memory_targets,
 )
 from minemydinner.agent.middleware import CallLayerMiddleware
 from minemydinner.agent.request import load_prompt
@@ -28,22 +38,34 @@ MAIN_TOOL_CALL_LIMIT = 12
 MAIN_INPUT_TOKEN_BUDGET = 32000
 
 
-def main_context(deps: GraphDeps) -> MainDeps:
-    """The runtime context the caller passes on every invoke of the main graph."""
+def main_context(deps: GraphDeps, store: BaseStore) -> MainDeps:
+    """The runtime context the caller passes on every invoke of the main graph; `store` is
+    the memory Store."""
+    # The flows' diner card marks the rules this turn's memory lines hold.
+    flow_deps = replace(deps, memory_targets=turn_memory_targets)
     return MainDeps(
         session_factory=deps.session_factory,
         client=deps.client,
         recorder=deps.recorder,
         graph_deps=deps,
-        plan_flow=build_plan_flow(deps),
-        diner_flow=build_diner_card_flow(deps),
+        plan_flow=build_plan_flow(flow_deps),
+        diner_flow=build_diner_card_flow(flow_deps),
+        store=store,
     )
 
 
-def build_main_graph(deps: GraphDeps, checkpointer, task: str = "chat_agent") -> CompiledStateGraph:
+def build_main_graph(
+    deps: GraphDeps,
+    checkpointer,
+    task: str = "chat_agent",
+    extra_middleware: Sequence[AgentMiddleware] = (),
+) -> CompiledStateGraph:
     """The main agent with its middleware. Its model is only a placeholder: the call layer
     swaps in the model of each attempt `LLMClient.run_task` makes for `task`. The planner
-    that `make_plan` runs keeps `deps.task`."""
+    that `make_plan` runs keeps `deps.task`.
+
+    `extra_middleware` (an evaluation's, such as the memory run's plan-tool stub) goes right
+    after `SoloToolMiddleware`, so it wraps only the tool calls that middleware lets run."""
     config = deps.client.config
     settings = config.tasks[task]
     placeholder = build_chat_model(config.models[settings.primary], settings.timeout_seconds)
@@ -53,6 +75,7 @@ def build_main_graph(deps: GraphDeps, checkpointer, task: str = "chat_agent") ->
         system_prompt=load_prompt("main"),
         middleware=[
             TurnStartMiddleware(deps),
+            OfferedMiddleware(),
             LabelsMiddleware(deps),
             ContextMiddleware(deps),
             ButtonMiddleware(),
@@ -63,6 +86,7 @@ def build_main_graph(deps: GraphDeps, checkpointer, task: str = "chat_agent") ->
             ModelCallLimitMiddleware(run_limit=MAIN_MODEL_CALL_LIMIT),
             ToolCallLimitMiddleware(run_limit=MAIN_TOOL_CALL_LIMIT),
             SoloToolMiddleware(),
+            *extra_middleware,
             FinishTurnMiddleware(deps),
         ],
         state_schema=MainState,

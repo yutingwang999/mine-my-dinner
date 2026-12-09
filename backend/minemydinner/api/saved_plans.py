@@ -28,6 +28,7 @@ from minemydinner.api.plan_edits import (
     ReplyId,
     SessionDep,
     _editable,
+    _offered,
     _thread_labels,
 )
 from minemydinner.api.thread_locks import thread_lock
@@ -93,7 +94,7 @@ def save_plan(
         # The state is written as the output of the node that shows the card (present_plan,
         # or the end of an agent turn), so the thread's next step stays the end.
         graph, as_node = card_writer(runtime, thread_id)
-        with _thread_labels(session, values, body.locale):
+        with _offered(runtime, thread_id), _thread_labels(session, values, body.locale):
             outcome = save_newest(session, thread_id, values, body.locale)
         if outcome.status != "saved":
             if outcome.update:

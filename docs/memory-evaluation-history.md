@@ -10,6 +10,8 @@ Run it from `backend/`, with `DATABASE_URL` set to the empty test database and a
 python -m minemydinner.evaluation.memory --cases eval_data/memory/cases_dev.yaml --runs 3
 ```
 
+`--engine agent` runs the same cases on the main agent instead (each case one agent turn, task `chat_agent_eval`, plan-writing tools stubbed); how the case fields map to it is in the module docstring and in `docs/local-development.md` ("Memory evaluation").
+
 Each run writes `backend/eval_data/memory/runs/<UTC stamp>-<set name>/` with `summary.json` (conditions, each run's metrics, and their average; `complete` and `stop_reason` when the run stopped early: the monthly cap, an interruption or an error, with only the finished cases scored; `cases`, per case id and run, whether it passed, its failure categories, calls, cost and latency) and `results.jsonl` (one line per case per run, with the messages, the model's output and the note and preference texts for the human spot check). As for the planning evaluation, `summary.json` is committed with the round that records it, and `results.jsonl` is git-ignored: it holds message and model-written text, which `summary.json` never does (case ids only). `summary.json`'s conditions name the prompt versions and the sha256 of each prompt file (`prompt_files`); the prompts are not copied. The runner's clean-tree check ignores the run folders.
 
 To score a finished run again after the expectations change (for example an `or_choose` or `optional` added after reading a round), without a model call, the database or a clean tree:
@@ -35,7 +37,7 @@ Every case file under `backend/eval_data/memory/`, with its role. Each file stat
 ## How to add a round
 
 1. Run the evaluation on a clean, committed tree, so each run belongs to one commit.
-2. Add a row to the comparison table below for every run made, in run order.
+2. Add a row to the comparison table below for every run made, in run order. The **Engine** column names the engine the run used (`conditions.engine` in `summary.json`): `extraction` (the workflow's memory extraction, the default) or `agent` (one main-agent turn per case, `--engine agent`). Runs before the agent engine existed are `extraction`. On an `agent` row, **Prompts** is the main prompt version (`main_v4`, ...), **Gate acc. / false gates** counts only the `only_memory: true` cases (a false gate is a plan-writing call there), **Would-gate** is `-`, and **Conflicts** gives how many cases' final replies named every expected dish (reported, not a threshold).
 3. Add a section under "Rounds": the commit, what changed since the previous round (code, prompts, data), the run ids, what came out, and any decision taken because of it.
 4. If a change is later reverted, keep its round and say so; mark which round holds the results of record.
 
@@ -64,26 +66,30 @@ The thresholds agreed with the user after round 1 (2026-12-04), against the base
 
 ## Comparison: development set (`cases_dev.yaml`)
 
-| Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | `20261204T043559Z-dev` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000098 | 3605 ms |
-| 2 | `20261204T125525Z-dev` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000100 | 3845 ms |
-| **3** | `20261205T045754Z-dev` (3 runs, average; 84 cases) | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 0.98 / 0.98 | 1.00 / 1.00 | 1.00 / 1.00 | 0.99 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000121 | 3283 ms |
+| Round | Run | Engine | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `20261204T043559Z-dev` (3 runs, average) | extraction | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000098 | 3605 ms |
+| 2 | `20261204T125525Z-dev` (3 runs, average) | extraction | `memory_v2+match_v1+conflict_v1` | 0.99 / 1.00 | 0.94 / 0.94 | 1.00 / 1.00 | 1.00 / 1.00 | 0.98 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000100 | 3845 ms |
+| **3** | `20261205T045754Z-dev` (3 runs, average; 84 cases) | extraction | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 0.98 / 0.98 | 1.00 / 1.00 | 1.00 / 1.00 | 0.99 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000121 | 3283 ms |
+| 5a | `20261207T114419Z-dev` (3 runs, average; no vector search) | agent | `main_v4` | 0.89 / 0.69 | 0.84 / 0.70 | 1.00 / 0.62 | 0.78 / 0.94 | 0.89 | 1.00 | 0.03 | 0.98 / 1.67 | - | reply names 4.67/5 | $0.000594 | 7234 ms |
+| **5b** | `20261207T141508Z-dev` (3 runs, average; `--with-embeddings`) | agent | `main_v4` | 0.90 / 0.63 | 0.88 / 0.73 | 1.00 / 0.60 | 0.76 / 0.94 | 0.89 | 1.00 | 0.06 | 0.97 / 2.33 | - | reply names 5/5 | $0.000625 | 6837 ms |
 
 ## Comparison: held-out set (`memory_heldout.yaml`)
 
-| Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 (as reported) | `20261204T044302Z-memory_heldout` (3 runs, average) | `memory_v2+match_v1+conflict_v1` | 0.92 / 1.00 | 0.67 / 1.00 | 1.00 / 0.80 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 0.96 / 0 | 0.96 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
-| 1, rescored | same run, `rescored_summary.json` | `memory_v2+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
-| **4** | `20261205T055655Z-memory_heldout` (3 runs, average) | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000122 | 4301 ms |
+| Round | Run | Engine | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 (as reported) | `20261204T044302Z-memory_heldout` (3 runs, average) | extraction | `memory_v2+match_v1+conflict_v1` | 0.92 / 1.00 | 0.67 / 1.00 | 1.00 / 0.80 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 0.96 / 0 | 0.96 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
+| 1, rescored | same run, `rescored_summary.json` | extraction | `memory_v2+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000103 | 4386 ms |
+| **4** | `20261205T055655Z-memory_heldout` (3 runs, average) | extraction | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | 1.00 / 1.00 / 1.00 / 0 | $0.000122 | 4301 ms |
+| **5** | `20261207T143006Z-memory_heldout` (3 runs, average; `--with-embeddings`) | agent | `main_v4` | 0.82 / 0.72 | 1.00 / 1.00 | 0.72 / 0.67 | 1.00 / 0.89 | 0.85 | 0.72 | 0.00 | 0.78 / 3.33 | - | reply names 2/2 | $0.000969 | 11164 ms |
 
 
 ## Comparison: held-out set 2 (`memory_heldout2.yaml`)
 
-| Round | Run | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **4** | `20261205T055947Z-memory_heldout2` (3 runs, average) | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 0.90 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | none in the set | $0.000133 | 3891 ms |
+| Round | Run | Engine | Prompts | Rating P/R | Note P/R | Preference P/R | Rule P/R | Dish resolution | Preference action | False memory | Gate acc. / false gates | Would-gate acc. / false | Conflicts exact / P / R / failures | Cost per message | Model time p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **4** | `20261205T055947Z-memory_heldout2` (3 runs, average) | extraction | `memory_v3+match_v1+conflict_v1` | 1.00 / 1.00 | 1.00 / 0.90 | 1.00 / 1.00 | 1.00 / 1.00 | 1.00 | 1.00 | 0.00 | 1.00 / 0 | 1.00 / 0 | none in the set | $0.000133 | 3891 ms |
+| **5** | `20261207T143702Z-memory_heldout2` (3 runs, average; `--with-embeddings`) | agent | `main_v4` | 0.85 / 0.89 | 1.00 / 0.80 | 1.00 / 0.33 | 1.00 / 1.00 | 0.95 | 1.00 | 0.00 | 0.98 / 0.33 | - | none in the set | $0.000523 | 8586 ms |
 ## Rounds
 
 Bold rounds in the tables hold the results of record for the current code.
@@ -143,3 +149,24 @@ Bold rounds in the tables hold the results of record for the current code.
 - **Decision:** `memory_v3` meets every threshold on the development set (round 3) and both held-out sets; it ships.
 - **Results of record** for the current code: round 3 for the development set, round 4 for both held-out sets.
 - **Code change after round 4 (final review, 2026-12-05), not rerun:** when a name without an id has listed hits and library titles, up to two of the five matcher candidates are now kept for the library titles (`LIBRARY_RESERVED`, `memory/apply.py`), so weak listed hits (a shared character such as 肉) can no longer crowd out the titles that contain the name. It changes the candidates only when listed hits and library titles together exceed five; rounds 3 and 4 were not rerun for it.
+
+### Round 5: the main agent engine with `main_v4` (2026-12-07)
+
+The first rounds on the agent engine (`--engine agent`, main agent plan 2b, `docs/superpowers/plans/2026-12-07-phase-1-main-agent-memory.md`). Each case is one main-agent turn with the memory tools (`save_rating`, `save_note`, `save_rule`, `offer_allergy`, `save_preference`, `ask_which_dish`) running for real and the plan-writing tools stubbed; there is no extraction, matching or conflict call, so those columns' failure counts are 0 by construction. Rounds 1-4 measured the workflow's extraction and stay its results of record; the agent rows are a different engine on the same cases, compared only with each other.
+
+- **Commits:** `5b27b03` (5a) and `57c5861` (5b and both held-out sets). Prompt `main_v4` (sha256 `0d26ccb2…`, frozen after 5a), agent tools version `ac5b60a16582`, model `deepseek-flash` for `chat_agent_eval` (fallback `gpt-6-luna`, not used); embeddings `gemini-embedding-001`. Test database, three runs of each set. Cost: 5a $0.150, 5b $0.158, held-out $0.079, held-out 2 $0.028 (about $0.41 in all; the user agreed to about $0.45-0.95, at most about $5).
+- **What changed between 5a and 5b:** the runner only. 5a seeded the library without embeddings, so `search_recipes` could match by text only; `--with-embeddings` (agent engine only) embeds the library recipes per case, as the planning evaluation does. 5b had 29 embedding calls and no failure.
+- **Development set (84 cases):** 5a 48 passed all three runs (57%), 5b 45 (54%); the threshold is 90%. Vector search did not move the results: the misses are the agent's readings, not the search. Every "must never be wrong" figure missed in some run:
+  - False memory (5a 0.03, 5b 0.06): `none_friend_rule_zh` (a friend's rule saved as the user's) and, in 5b, `earlier_rule_then_thanks_zh`.
+  - Rule precision (0.78 / 0.76): taste words saved as rules (`pref_taste_word_not_rule_zh`, `pref_dislike_taste_zh`, all runs; the workflow reads them as preferences), and `rule_diet_word_en` with the wrong food.
+  - False gates (1.67 / 2.33): mostly a preference that conflicts with a card dish, where the agent swapped the dish with `change_plan` instead of naming it and asking (`pref_add_spicy_conflict_zh`, `pref_same_restated_conflict_zh`, `pref_conflict_en`); also `v3_restated_with_reason_zh` (made a plan) and, in 5a, `rule_diet_word_en`.
+  - Other repeated misses: preferences not written (`pref_add_en`, `pref_same_en`, `v3_restated_with_reason_and_meal_en`, 0/3); asking which dish when one fits (`rating_this_dish_one_card_zh`, `v3_card_reaction_one_dish_zh` / `_en`, 0/3); the wrong one of two similar recent dishes by saved date (`v3_yesterday_two_drumsticks_zh`, `v3_last_week_two_eggplants_zh`, 0/3); listed dishes by an alias or ingredient (`alias_*`, `v3_listed_by_ingredient_zh`); ratings for every card dish (`multi_both_dishes_card_zh`); fuzzy names (`fuzzy_two_titles_zh`, `fuzzy_no_match_zh`).
+  - `complaint_missed` 0 and `note_lost` 0 in every run.
+- **Held-out set (27 cases):** 17 passed all three runs (63%; threshold 85%). False memory 0, rule precision 1.00, notes 1.00 / 1.00. Misses:
+  - False gates (3.33): `ho_pref_conflict_spicy_card_zh` and `ho_pref_conflict_greasy_card_zh` (0/3) swapped or changed dishes for a preference instead of asking; `ho_rule_dislike_fish_zh` (0/3) and `ho_rule_dislike_glutinous_rice_zh` run 1 called `change_plan` after the rule. The latter is the designed refill (a new rule removes the unlocked dishes it breaks and the agent refills; design decision on rule conflicts), but the grader counts any plan-writing call on an `only_memory: true` case; the cases' expectation comes from the workflow.
+  - Rule recall 0.89: `ho_rule_dislike_glutinous_rice_zh` run 2 wrote no rule.
+  - `ho_pref_replaces_strong_taste_zh` (0/3, wrong preference action); `ho_unknown_near_names_zh` (0/3, a rating written to a near title instead of asking).
+- **Held-out set 2 (18 cases):** 13 passed all three runs (72%). False memory 0, rule precision and recall 1.00. `ho2_complaint_fried_effort_zh` (0/3) gave no note; one false gate in run 2.
+- **Decision (user, 2026-12-07):** the rounds are recorded as they are, with no tuning on this branch; `main_v4` does not meet the memory thresholds on the agent engine, and its misses go to plan 4 (`main_v5`) in `docs/phase-1-carryover.md` ("Deferred from the main agent memory plan"), with the grader's refill question.
+- The workflow keeps rounds 3 and 4 as its results of record; `CHAT_ENGINE` defaults to `workflow`, unchanged by this plan.
+- **Results of record** for the agent engine: 5b for the development set and round 5 for both held-out sets.

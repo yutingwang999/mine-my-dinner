@@ -15,6 +15,7 @@ from langgraph.config import get_stream_writer
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from minemydinner.agent.actions import action_of, apply_action, on_plan_counts, spec_changes
 from minemydinner.agent.card_text import (
@@ -360,6 +361,10 @@ class GraphDeps:
     # The memory extraction jobs of the chat's typed messages (T1.6 spec 6.5): the `other`
     # node waits for its turn's. None: no extraction (the graph alone, evaluation).
     memory_turns: MemoryTurns | None = None
+    # The rule targets the memory line of a thread's user message holds, as
+    # `(session, thread_id, user_index)`: the diner card marks them on agent threads, whose
+    # memory is written by tools. None on the workflow graph.
+    memory_targets: Callable[[Session, str, int], set[tuple]] | None = None
 
 
 def load_route_prompt() -> str:
@@ -1402,11 +1407,19 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
                 )
             else:
                 card = build_card(session, parsed, ctx.table, matched, "\n".join(texts))
+        thread_id = config["configurable"]["thread_id"]
+        turn = None
         if deps.memory_turns is not None:
             # No extra wait: a running or failed job leaves the card as it is.
-            turn = deps.memory_turns.wait(config["configurable"]["thread_id"], 0)
-            if turn is not None:
-                card = mark_memory_rules(card, memory_rule_targets(turn.decisions))
+            turn = deps.memory_turns.wait(thread_id, 0)
+        if turn is not None:
+            card = mark_memory_rules(card, memory_rule_targets(turn.decisions))
+        elif deps.memory_targets is not None:
+            # An agent thread starts no job; its tools wrote the turn's row. The index matches
+            # `tools_memory.user_index`: the flow's state carries the thread's full messages.
+            index = sum(isinstance(m, HumanMessage) for m in state["messages"]) - 1
+            with deps.session_factory() as session:
+                card = mark_memory_rules(card, deps.memory_targets(session, thread_id, index))
         answer = interrupt(card)
         update: dict[str, Any] = {}
         if not isinstance(answer, dict):

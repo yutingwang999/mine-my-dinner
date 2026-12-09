@@ -68,6 +68,32 @@ class PlanningContext:
     stock_modes: dict[int, str]
 
 
+def _same_rule(rule: RuleRef) -> tuple:
+    text = rule.text.strip().casefold() if rule.text else None
+    return (rule.diner_key, rule.rule_type, rule.allergen, rule.ingredient_id, text)
+
+
+def _offered(
+    session: Session, constraints: MealConstraints, saved: tuple[RuleRef, ...]
+) -> tuple[RuleRef, ...]:
+    """Inside an agent thread's `offered_scope`, the user's offered allergies when the user
+    eats this meal, less any equal to a saved rule (a confirmed offer counts once)."""
+    # Imported here: the offered module builds `RuleRef`s of this one.
+    from minemydinner.agent.main.offered import current_offered_thread, offered_rules
+
+    thread_id = current_offered_thread()
+    if thread_id is None or not constraints.diner_ids:
+        return ()
+    eaters = {f"diner:{diner_id}" for diner_id in constraints.diner_ids}
+    seen = {_same_rule(rule) for rule in saved}
+    added: list[RuleRef] = []
+    for rule in offered_rules(session, thread_id):
+        if rule.diner_key in eaters and _same_rule(rule) not in seen:
+            seen.add(_same_rule(rule))
+            added.append(rule)
+    return tuple(added)
+
+
 def load_planning_context(session: Session, constraints: MealConstraints) -> PlanningContext:
     """Read everything the hard checks need, one query per table."""
     stock = {
@@ -90,6 +116,7 @@ def load_planning_context(session: Session, constraints: MealConstraints) -> Pla
                 .order_by(DietaryRule.id)
             )
         )
+    diner_rules += _offered(session, constraints, diner_rules)
     # The whole dictionary covers every ingredient a stock row or a recipe line can name.
     entries = session.execute(
         select(Ingredient.id, Ingredient.parent_id, Ingredient.stock_mode)

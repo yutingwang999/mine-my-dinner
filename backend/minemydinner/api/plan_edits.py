@@ -9,7 +9,7 @@ the planning record is not touched.
 """
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
@@ -31,8 +31,17 @@ from minemydinner.agent.edits import (
     search_markers,
 )
 from minemydinner.agent.labels import LabelTable, labels_scope, load_label_context
+from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.plan_card import client_card, meal_constraints
-from minemydinner.api.chat import RuntimeDep, _snapshot, card_writer, edit_refusal
+from minemydinner.api.chat import (
+    RuntimeDep,
+    _config,
+    _snapshot,
+    _thread_key,
+    card_writer,
+    edit_refusal,
+    thread_engine,
+)
 from minemydinner.api.deps import ApiError
 from minemydinner.api.recipe_match import recipe_text_match, title_contains
 from minemydinner.api.thread_locks import thread_lock
@@ -131,6 +140,15 @@ def _thread_labels(session: Session, values: dict, locale: str) -> Iterator[None
         yield
 
 
+def _offered(runtime, thread_id: str) -> AbstractContextManager[None]:
+    """On an agent thread, the scope in which its offered allergies count (a hand edit checks
+    them as the agent's own changes do); nothing on a workflow thread."""
+    key = _thread_key(_config(thread_id))
+    if thread_engine(runtime.graph.checkpointer, key) == "agent":
+        return offered_scope(key)
+    return nullcontext()
+
+
 def _edit(runtime, session: Session, thread_id: str, body: Any, action: Any) -> dict[str, Any]:
     # An edit reads the state and writes it back, so it holds the thread's lock: neither
     # another edit nor a run may interleave, or one write would drop the other.
@@ -138,7 +156,7 @@ def _edit(runtime, session: Session, thread_id: str, body: Any, action: Any) -> 
         config, state, _ = _editable(runtime, thread_id, body.reply_id, body.card_version)
         values = state.values
         try:
-            with _thread_labels(session, values, body.locale):
+            with _offered(runtime, thread_id), _thread_labels(session, values, body.locale):
                 ctx = load_planning_context(session, meal_constraints(values))
                 outcome, update = apply_edit(session, ctx, values, action, body.locale)
         except EditError as error:
@@ -163,7 +181,8 @@ def search(
     tags, lines, or ingredient names contain the query. Title matches first, then by title."""
     with thread_lock(thread_id):
         _, state, plan = _editable(runtime, thread_id, body.reply_id, None)
-        return _search(session, state.values, plan, body)
+        with _offered(runtime, thread_id):
+            return _search(session, state.values, plan, body)
 
 
 def _search(session: Session, values: dict, plan: dict, body: SearchBody) -> dict[str, Any]:

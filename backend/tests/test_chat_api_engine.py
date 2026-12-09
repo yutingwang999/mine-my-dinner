@@ -409,3 +409,92 @@ def test_typed_save_on_agent_thread_marks_new_conflict(
     shown = thread(client, agent_thread)
     (reply,) = [i for i in shown["items"] if i["type"] == "assistant" and i["plan"]]
     assert reply["plan"]["edit"]["conflicts"] == updated["edit"]["conflicts"]
+
+
+def rating_turn(client, model, tid: str, veg, text: str = "白菜太难吃了") -> list:  # noqa: F811
+    model.replies = [
+        calls(call("save_rating", {"recipe_id": veg.id, "score": 2})),
+        AIMessage("Noted."),
+    ]
+    return sse(post_message(client, tid, text, "en"))
+
+
+def test_agent_turn_streams_memory_item(client, model, agent_thread, veg):  # noqa: F811
+    events = rating_turn(client, model, agent_thread, veg)
+    (item,) = of(events, "memory")
+    assert item["type"] == "memory" and item["user_index"] == 0
+    (line,) = item["lines"]
+    assert (line["kind"], line["state"], line["recipe_id"], line["score"]) == (
+        "rating", "applied", veg.id, 2,
+    )
+    assert line["index"] == 0
+    # After the run, before the stream ends; no extraction job ran.
+    assert names(events)[-2:] == ["memory", "done"]
+    assert "MemoryExtraction" not in model.schemas
+    # The next message's row carries the next user index.
+    events = rating_turn(client, model, agent_thread, veg, "还是不好吃")
+    (second,) = of(events, "memory")
+    assert second["user_index"] == 1 and second["write_id"] != item["write_id"]
+    # A turn that wrote nothing streams no memory item.
+    model.replies = [AIMessage("Hello.")]
+    assert "memory" not in names(sse(post_message(client, agent_thread, "hi", "en")))
+
+
+def test_agent_memory_item_on_reload(client, model, agent_thread, veg):  # noqa: F811
+    first = of(rating_turn(client, model, agent_thread, veg), "memory")[0]
+    model.replies = [AIMessage("Hello.")]
+    sse(post_message(client, agent_thread, "hi", "en"))
+    second = of(rating_turn(client, model, agent_thread, veg, "还是不好吃"), "memory")[0]
+    items = thread(client, agent_thread)["items"]
+    kinds = [item["type"] for item in items]
+    assert kinds == ["user", "memory", "assistant", "user", "assistant", "user", "memory", "assistant"]
+    # The reload carries the stream's items, each right after its own user message.
+    assert items[1] == first and items[6] == second
+    assert items[0]["text"] == "白菜太难吃了" and items[5]["text"] == "还是不好吃"
+
+
+def test_memory_line_actions_on_agent_rows(client, session, model, agent_thread, veg, meat):  # noqa: F811
+    model.replies = [
+        calls(
+            call("save_rating", {"recipe_id": veg.id, "score": 2}, "a"),
+            call(
+                "ask_which_dish",
+                {"kind": "rating", "dish": "那个菜", "candidates": [veg.id, meat.id], "score": 4},
+                "b",
+            ),
+            call("offer_allergy", {"food": "花生"}, "c"),
+        ),
+        AIMessage("Noted."),
+    ]
+    events = sse(post_message(client, agent_thread, "白菜难吃，那个菜不错，我对花生过敏", "en"))
+    (item,) = of(events, "memory")
+    assert [line["state"] for line in item["lines"]] == ["applied", "choose", "offered"]
+    base = f"/api/memory/writes/{item['write_id']}/lines"
+    undone = client.post(f"{base}/0/undo")
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["lines"][0]["state"] == "undone"
+    chosen = client.post(f"{base}/1/choose", json={"recipe_id": meat.id})
+    assert chosen.status_code == 200, chosen.text
+    assert chosen.json()["lines"][1]["state"] == "applied"
+    confirmed = client.post(f"{base}/2/confirm", json={"accept": True})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["lines"][2]["state"] == "confirmed"
+    # The reload shows the settled lines.
+    (shown,) = [i for i in thread(client, agent_thread)["items"] if i["type"] == "memory"]
+    assert [line["state"] for line in shown["lines"]] == ["undone", "applied", "confirmed"]
+
+
+def test_workflow_stream_unchanged(
+    client, tmp_path, session, seeded, workflow_model, engine_setting, veg  # noqa: F811
+):
+    workflow_model.structured["MemoryExtraction"] = [
+        {"items": [{"type": "rating", "dish": "清炒白菜", "recipe_id": None, "score": 2}]}
+    ]
+    install(tmp_path, session, workflow_model)
+    tid = new_thread(client)
+    engine_setting("agent")
+    events = sse(post_message(client, tid, "清炒白菜太难吃了", "zh"))
+    (item,) = of(events, "memory")
+    assert item["user_index"] == 0
+    assert [line["kind"] for line in item["lines"]] == ["rating"]
+    assert names(events).count("memory") == 1 and names(events)[-1] == "done"

@@ -16,6 +16,7 @@ from minemydinner.agent.request import (
     apply_defaults,
     request_problem,
 )
+from minemydinner.memory.turns import MemoryTurns
 from minemydinner.models import Diner
 from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.validate import PlanSpec
@@ -591,3 +592,34 @@ def test_second_headcount_move_keeps_a_stated_target(env, beef, meat, veg):
     assert (spec["dishes"], spec["soups"]) == (3, 0)
     assert out["meal_target"] == SHORT_TARGET
     assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
+
+
+@pytest.mark.parametrize("with_turns", [False, True])
+def test_diner_card_marks_offered_allergy(env, alex, veg, with_turns):
+    if with_turns:
+        # As the production runtime: the deps carry a `MemoryTurns`, which has no job for an
+        # agent thread, so the card falls back to the turn's tool-written row.
+        env.deps.memory_turns = MemoryTurns()
+    # The rule call and the plan call go in separate messages (memory before the plan).
+    request = {
+        "headcount": 2,
+        "others_mentioned": True,
+        "dishes": 1,
+        "self_rules": {"allergens": ["peanut"]},
+        "friend_rules": [{"code": "Diner 2", "allergens": ["crustaceans"]}],
+    }
+    out = say(
+        env,
+        "我对花生过敏，和Alex吃饭",
+        [
+            calls(call("offer_allergy", {"food": "花生"})),
+            make_plan_call({"brief": "Dinner with Alex.", "request": request}),
+        ],
+    )
+    (card,) = out["__interrupt__"]
+    assert card.value["kind"] == "diners"
+    me = next(row for row in card.value["rows"] if row["is_self"])
+    (peanut,) = [p for p in me["proposed"] if p["allergen"] == "peanut"]
+    assert peanut["memory_line"] is True
+    friend_rows = [row for row in card.value["rows"] if not row["is_self"]]
+    assert all(not p["memory_line"] for row in friend_rows for p in row["proposed"])

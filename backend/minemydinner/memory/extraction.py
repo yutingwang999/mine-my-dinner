@@ -313,17 +313,20 @@ def earlier_messages(values: dict) -> list[EarlierMessage]:
 
 
 def labelled_dish_notes(
-    store: BaseStore, dishes: list[RecentDish]
+    store: BaseStore, dishes: list[RecentDish], left_out: frozenset[str] = frozenset()
 ) -> dict[int, list[LabelledNote]]:
     """The NOTES_PER_DISH newest notes of each dish, newest first, labelled n1, n2, ... in
-    the order the context block lists them; a dish listed twice keeps its first labels."""
+    the order the context block lists them; a dish listed twice keeps its first labels.
+    Notes whose Store keys are in `left_out` are listed as if they were not there."""
     notes: dict[int, list[LabelledNote]] = {}
     number = 0
     for dish in dishes:
         if dish.recipe_id in notes:
             continue
         labelled = []
-        for note in newest_notes(store, dish.recipe_id, NOTES_PER_DISH):
+        newest = newest_notes(store, dish.recipe_id, NOTES_PER_DISH + len(left_out))
+        shown = [note for note in newest if note.key not in left_out][:NOTES_PER_DISH]
+        for note in shown:
             number += 1
             labelled.append(LabelledNote(label=f"n{number}", key=note.key, text=note.text))
         notes[dish.recipe_id] = labelled

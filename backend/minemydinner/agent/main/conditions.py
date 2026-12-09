@@ -27,7 +27,7 @@ from minemydinner.agent.change_text import (
     open_conflict_ids,
     revision_defaults,
 )
-from minemydinner.agent.edits import locked_ids, revised_card
+from minemydinner.agent.edits import Conflict, _conflicts, locked_ids, revised_card
 from minemydinner.agent.follow_up import FollowUpReading, request_after, stated_avoid_categories
 from minemydinner.agent.frame import RULE_BREAKS, breaking_from
 from minemydinner.agent.graph import _reply_card, live_plan
@@ -70,6 +70,8 @@ class ConditionChange(BaseModel):
     defaults_used: list
     # The new card; None when nothing changed or the request is contradictory.
     card: dict | None = None
+    # Without a card, `removed` is empty and `kept_conflicts` still names the locked dishes
+    # that break a rule.
     removed: list[RemovedDish] = Field(default_factory=list)
     kept_conflicts: list[RemovedDish] = Field(default_factory=list)
     # The meal target the spec's counts come from.
@@ -151,6 +153,7 @@ def condition_change(
     target: MealTarget,
     people_set: dict | None = None,
     locale: str,
+    mark_kept: bool = False,
 ) -> ConditionChange:
     """Change the conditions of `values["current_plan"]`. A `reading` is applied to
     `values["plan_request"]` (`request_after`; its `meal_avoid` is the whole new list, so the
@@ -169,7 +172,12 @@ def condition_change(
 
     The card is a new model version (indexed as the next entry of `plan_versions`) with the
     dishes left, the new spec, request and meal avoidance, `plan_kept` (a button on it revises
-    this plan) and next actions from its validation. The caller writes the state."""
+    this plan) and next actions from its validation. The caller writes the state.
+
+    `mark_kept` (a rule tool: a new rule against the plan): a locked dish stays locked even
+    when it already has an open conflict, and a card is made when a kept dish has a conflict
+    the plan's card does not show yet, so the card marks it open (`edit.conflicts`, as every
+    revised card does). A plan whose card already shows them is left unchanged."""
     if (reading is None) == (request is None):
         raise ValueError("Give exactly one of reading and request")
     base = values.get("plan_request") or {}
@@ -251,8 +259,9 @@ def condition_change(
     )
     found = validate_plan(session, ctx, spec, ids, carried_overrides(plan, ids))
     breaking = breaking_from(found)
-    # As `build_change`: a dish with a conflict the user never confirmed is not locked.
-    locked = locked_ids(plan) - open_conflict_ids(plan)
+    # As `build_change`: a dish with a conflict the user never confirmed is not locked
+    # (unless `mark_kept`: a rule tool keeps a hand-added dish it is asking about).
+    locked = locked_ids(plan) if mark_kept else locked_ids(plan) - open_conflict_ids(plan)
     titles = {r["id"]: r["title"] for r in plan["recipes"]}
     types = {r["id"]: r["dish_type"] for r in plan["recipes"]}
     h2: dict[int, list[Finding]] = {}
@@ -289,8 +298,22 @@ def condition_change(
         "constraints": constraints,
         "defaults_used": defaults_used,
     }
+    if unchanged and mark_kept and kept_conflicts:
+        # A kept dish's conflict the card does not show yet needs a card that marks it.
+        shown = {
+            Conflict.model_validate(c).key()
+            for c in (plan.get("edit") or {}).get("conflicts", [])
+        }
+        kept_ids = {d.recipe_id for d in kept_conflicts}
+        wanted = {
+            c.key()
+            for c in _conflicts(session, values, found.violations, locale)
+            if c.recipe_id in kept_ids
+        }
+        unchanged = wanted <= shown
     if unchanged:
-        return outcome(**fields)
+        # No card; the locked breakers are still named (a new rule's caller shows them).
+        return outcome(**fields, kept_conflicts=kept_conflicts)
 
     overrides = carried_overrides(plan, left)
     result = validate_plan(session, ctx, spec, left, overrides) if gone else found

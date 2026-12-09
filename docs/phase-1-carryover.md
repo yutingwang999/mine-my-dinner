@@ -48,11 +48,12 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from Phase 1 T1.6 (memory, part one) | 18 | 3 | 1 | 10 |
 | Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 4 |
 | Deferred from the T1.6 memory_v3 plan | 6 | 5 | 3 | 0 |
-| From the main agent design | 1 | 0 | 0 | 0 |
-| Deferred from the main agent plan 1 | 33 | 0 | 0 | 2 |
+| From the main agent design | 2 | 0 | 0 | 0 |
+| Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
-| **Total** | **304** | **47** | **11** | **146** |
+| Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
+| **Total** | **322** | **48** | **12** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1334,6 +1335,11 @@ Minor findings deferred during the task reviews of the memory_v3 plan (design `d
 Items from the design of the main agent (`docs/superpowers/specs/2026-12-05-phase-1-main-agent-design.md`), kept here so they reach later planning.
 
 - `Open` **Tools left for after version one of the main agent (user, 2026-12-05) (→ after the main agent becomes the default engine).** Version one matches what the chat does today, plus memory in planning. Eight things wait for later, each meant to be new tools only: recipe import in the chat, recipe discovery, stock changes in the chat (`update_inventory_tool` exists but is not wired in), managing memory in the chat, lasting rules for friends from the chat, skills, token-by-token replies, and whole-meal planning by the main agent (approach A). The list with details is in the design's section "Later tools (not in version one)".
+- `Open` **The order of the next main agent plans, with a tool review and decoupling between plan 3 and plan 4 (user, 2026-12-08) (→ after plan 3).** The order is plan 3 (memory in planning, `planner_v6`), then a review and decoupling of the tools (`refactor/phase-1-main-agent-tools`), then plan 4 (`main_v5`, agent scoring of change turns, a new held-out set, conversation trimming, limit counters, the default switch).
+  - Why not before plan 3: plan 3 adds dish memory to the three search paths (the planner's `search_recipes_tool`, its opening shortlist, the main agent's `search_recipes`), so a split made before it would likely be undone.
+  - Why not after plan 4: `main_v5` is tuned against the tools' names, arguments and results, so changing them afterwards would void the tuning and need another paid round, and after the default switch a tool change reaches real use.
+  - How: a read-only review first, one entry per tool: what it can do, what state it reads and writes, which private helpers it uses, where it overlaps with other tools. The user picks what to decouple from that report. Keep the tools' outward shape (names, arguments, results) unchanged where possible, so `tools_version` stays the same, earlier rounds stay comparable and tests are enough; any change to that shape is a new tools version and needs a quoted paid round.
+  - Fold in the carryover items of the same kind, among them: private imports across modules (`edits._conflicts`, `_notes_namespace`, `planning._one`); the request schema that still invites the user's own rules; the guarantee rollback that restores removed breakers; the double checkpointer read on hand edits; the per-process write lock.
 
 ## Deferred from the main agent plan 1
 
@@ -1357,15 +1363,16 @@ Minor findings deferred during the task reviews of the main agent plan 1 (the ag
 - `Open` **The `needs_answers` update of `make_plan` forwards only `asked_question` (Task 1 review) (→ the next change to `agent/main/tools_plan.py`).** `plan_gate` is already wrapped by `nodes.with_labels` (`agent/graph.py`), but the `needs_answers` branch of `make_plan_tool` (`agent/main/tools_plan.py`) returns only `asked_question` and the tool message, not the flow's `diner_labels`. `LabelsMiddleware.wrap_tool_call` (`agent/main/turn.py`) writes the thread's label table back after every tool call, so a label given out before the gate probably still reaches the thread; confirm with a test, or forward `diner_labels` explicitly.
 - `Open` **The documented input of `build_plan_flow` does not name `parsed_headcount` (Task 1 review) (→ the next change to `build_plan_flow`).** `make_plan_tool` passes `parsed_headcount` (the diner card's starting total), but the docstring of `build_plan_flow` (`agent/graph.py`) lists only the messages, `locale`, `request` and the persistent keys.
 - `Open` **The agent's conversation is not trimmed to a token budget (final review) (→ before the agent engine becomes the default).** The design's "What the agent sees" says the conversation is cut to a token budget, but `ContextMiddleware` (`agent/main/turn.py`) only sends earlier turns' tool results as a placeholder and sends every message. Once a thread's history passes `MAIN_INPUT_TOKEN_BUDGET` (`agent/main/engine.py`), every turn that uses a tool ends with `LIMIT_REPLY`. This must be closed before the agent engine becomes the default.
-- `Open` **The agent says nothing about memory and writes none (final review) (→ plan 2's memory tools).** `main_v1` has no instruction about memory, nor has `main_v2`, and agent threads run no memory extraction (`api/chat.py` `post_message`), so the agent may tell the user it will remember something ("记住了") when nothing is saved.
 
 <details>
-<summary>Closed items (2)</summary>
+<summary>Closed items (3)</summary>
 
 - `Done` **The guarantee check subtracts open conflicts plan-wide (Task 4 review) (→ the next change to `check_guarantees`).** `check_guarantees` (`agent/main/turn.py`) removes the conflict keys that were open at the turn's start from the keys open at its end, plan-wide, so a `make_plan` in the same turn that keeps an old open conflict would pass the check.
   - Status (2026-12-06): the main agent plan 2a, Task 1. `check_guarantees` judges each dish: a conflict counts unless the same conflict of the same dish was open at the turn's start, or the dish was on the plan then and is locked in the new one (added by hand or covered by an override). A `make_plan` that keeps an old dish without its override now fails the check.
 - `Done` **`_tool_message` is defined twice (Task 4 review) (→ the next change to these files).** `agent/main/tools_change.py` and `agent/main/tools_plan.py` each have their own copy.
   - Status (2026-12-06): the main agent plan 2a, Task 3: one shared `tool_message` in `agent/main/tool_message.py`.
+- `Done` **The agent says nothing about memory and writes none (final review) (→ plan 2's memory tools).** `main_v1` has no instruction about memory, nor has `main_v2`, and agent threads run no memory extraction (`api/chat.py` `post_message`), so the agent may tell the user it will remember something ("记住了") when nothing is saved.
+  - Status (2026-12-07): the main agent memory plan (`docs/superpowers/specs/2026-12-06-phase-1-main-agent-memory-design.md`). The agent writes memory with six tools (`agent/main/tools_memory.py`: `save_rating`, `save_note`, `save_rule`, `offer_allergy`, `save_preference`, `ask_which_dish`), each call a visible, undoable line, and Task 7's `main_v4` teaches them in a "Memory" section whose reply rule forbids claiming a write no tool made.
 
 </details>
 
@@ -1499,5 +1506,45 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 
 - `Done` **A user removal on a free split binds that side (task 5 review) (→ Task 8 `main_v3`).** "去掉 X" on a free split (`HandRemove`) gives the side the dish came from an `at_most` bound, so the split counts as stated and a later swap back to that side is refused `breaks_split`. The `change_plan` tool text and the `main_v3` prompt should tell the agent so.
   - Status (2026-12-06): done in Task 8 for the prompt: `main_v3` (section "Changes") says that a removal the user asked for on a free split binds that side, so a later swap back may be refused `breaks_split`, and then the agent asks the user. The `change_plan` tool text is unchanged (it says a stated split refuses `breaks_split`); the length of `apply_agent_change` stays open ("`apply_agent_change` is long", above).
+
+</details>
+
+## Deferred from the main agent memory plan
+
+Decisions and minor findings deferred during the task reviews of the main agent memory plan (memory tools on agent threads and the `main_v4` prompt; plan `docs/superpowers/plans/2026-12-07-phase-1-main-agent-memory.md`).
+
+- `Open` **An offer whose dictionary ingredient was deleted still counts (task 1 review) (→ any later touch of `agent/main/offered.py`).** `offered_rules` builds a `RuleRef` with the deleted `ingredient_id`, while `_offered_rule` in `memory/lines.py` returns 404 for the same line. Nothing matches the id, so no dish is blocked, but the two paths disagree.
+- `Open` **Hand edits read the checkpointer twice on agent threads (task 1 review) (→ any later touch of `api/plan_edits.py`).** `_offered` calls `thread_engine` after `_editable` and `card_writer` have already loaded the thread's state: one extra read on every hand edit, save and hand search.
+- `Open` **The memory tools' write lock is per process (task 2 review) (→ before running more than one backend process).** `_thread_lock` in `agent/main/tools_memory.py` serializes one thread's memory writes inside one process; its map never shrinks. Two processes could each create the turn's first `MemoryWrite` row, since the table has no unique constraint on `(thread_id, user_index)`.
+- `Note` **A Store write is not atomic with its memory line (task 2 review).** A note or preference is written to the Store before the line's database commit; if that commit fails, the Store entry stays without a line. The workflow's memory job has the same property.
+- `Open` **A newly offered allergy keeps the old exemption for unknown-allergen dishes (task 3 review) (→ a follow-up on `check_guarantees`).** An `unknown_allergens` conflict has no rule target, so `new_rules` never lifts its "open before the turn" exemption: an unlocked dish whose allergens are unknown, open before the turn, stays unflagged after the user offers an allergy in the turn. No test covers it.
+- `Open` **The request schema still invites the user's own rules into the plan tools (task 7 review) (→ the next request schema version, with plan 4's tool revision).** `agent/request.py` says "我不吃肉 goes to self_rules" and `StatedRules` still takes the user's own allergies, while `main_v4` sends the user's lasting rules and allergies to the memory tools. A double write is harmless (the diner card marks rules this turn's memory lines hold), but the model sees two opposite instructions. Changing the field descriptions changes the tool schema, so it waits for a schema version.
+- `Open` **The agent memory run scores a `replaces` onto an equal text as an add (task 8 review) (→ a follow-up on `evaluation/memory.py` `agent_got_items`).** When the new note text equals another note of the dish, `apply_note` writes `state: known, action: add`, and the agent engine scores that decision. The extraction engine scores the `note_actions` result before the write (`replaces`). In that rare case an agent round shows `note_action_other` where `memory_v3` would pass: a scoring difference, not an agent fault. Read such failures by hand.
+- `Open` **The memory runner imports private helpers (task 8 review) (→ any later touch of `evaluation/memory.py`).** It imports `_notes_namespace` from the memory Store module and, inside a function, `evaluation.planning._one`; make them public or move them into shared helpers.
+- `Open` **`agent/main/conditions.py` imports the private `_conflicts` of `agent/edits.py` (R8 fix review) (→ any later touch of `agent/edits.py`).** The rule tools' marking of kept locked breakers reuses `edits._conflicts`; give it a public name.
+- `Open` **A guarantee rollback after a rule fix puts the removed breakers back (final review) (→ a follow-up on `FinishTurnMiddleware` and `check_guarantees`).** When a later call of the same turn fails the guarantee check, `TURN_SNAPSHOT_KEYS` restores the plan from before the turn, while the rule line the turn wrote stays saved. The restored breaker then counts as "open before the turn" in later turns, so only the recheck at save time catches it. Rare: a later call in the same turn must fail the check.
+
+- `Open` **`main_v4` misses the memory thresholds on the agent engine (Task 10, memory round 5) (→ plan 4, `main_v5`).** Development set 45/84 passed all three runs (threshold 90%), held-out 17/27 and 13/18 (threshold 85%); details in `docs/memory-evaluation-history.md`, round 5. What to change, by size:
+  - A preference that conflicts with a card dish: the agent swaps the dish with `change_plan` (or changes conditions) instead of naming it and asking; the main source of false gates on all three sets.
+  - Taste words saved as rules ("吃不了辣", "不爱吃酸的"): the workflow reads them as preferences; on the agent they become rules, which change plans (rule precision 0.76).
+  - Preferences not written at all (English adds and restatements, a restatement with a reason and a meal).
+  - Asking which dish when one card dish fits the reaction; not rating every card dish when the user praises them all; the wrong one of two similar recent dishes by saved date; listed dishes named by an alias or ingredient; a near title rated instead of asked about.
+  - A friend's rule or an earlier rule followed by thanks saved as a new rule (false memory 0.06 on the development set); one held-out run wrote no rule for a dislike; a preference `replaces` read as another action; an effort complaint about a fried dish with no note.
+- `Open` **The agent memory run counts the designed refill as a false gate (Task 10) (→ a follow-up on `evaluation/memory.py` `check_agent_case`).** On an `only_memory: true` case, any plan-writing call is a false gate. When a new rule removes unlocked dishes the card breaks, the agent is meant to refill (or ask), so a `change_plan` after the rule tool is right; `ho_rule_dislike_fish_zh` and one run of `ho_rule_dislike_glutinous_rice_zh` failed only on this. Count a plan call after a rule tool that removed dishes apart, or give such cases an agent expectation.
+- `Open` **The memory runner gives no warning when embedding calls fail (embeddings fix review) (→ any later touch of `evaluation/memory.py`).** `--with-embeddings` records `library_embeddings_failed` in `conditions.embeddings` but prints nothing, so a run with failed embeddings looks like a normal one in the console.
+- `Open` **A scenario's `answers` that nothing asks for are silently unused (Task 10) (→ any later touch of `evaluation/planning.py`).** `answers` answers only questions. In the first own-rules run, four first-message scenarios with an empty stock gave the shopping answer in `answers`; the plan stopped at `empty_inventory` without asking, and the scenarios never planned. The runner could report answers left over at the end of a scenario.
+- `Open` **The workflow lets "我吃素" through and removes dishes on a new rule (Task 10, chat agent round 3) (→ the workflow's maintenance, or none if the agent engine replaces it).** On `scenarios_own_rules.yaml` the workflow put a meat dish (辣椒炒肉) in a plan for "我吃素"; removed a hand-added shrimp dish on a shrimp allergy (the scenario keeps it as an open conflict, as the agent does); and removed the dish a "too salty" note was about.
+- `Watch` **The agent did not refill after an allergy removal, and replied in English (Task 10, first own-rules run) (→ the next own-rules round).** `own_allergy_shrimp_on_plan` left two of three dishes and an English reply to a Chinese message in the first run (not of record); the run of record passed.
+
+- `Open` **In the browser check, `main_v4` asked about a dish in text instead of with `ask_which_dish` (Task 10 browser check) (→ plan 4, `main_v5`).** "这个菜不错" with no plan got a text question; the answer "宫保鸡丁" matched three library dishes of that title, and the reply listed their recipe ids ("26、138、137 黄瓜版") and asked for a score, though "不错" gives 4. `main_v4` asks for `ask_which_dish` with the pending score when two or more dishes fit, but says nothing against ids in the reply: `main_v5` should forbid ids in replies, and offer recent saved dishes as candidates when there is no plan.
+- `Open` **A choose line cannot tell apart dishes with the same title (Task 10 browser check) (→ any later touch of `frontend/src/components/MemoryNote.tsx`).** The buttons show only the title, so three library dishes called 宫保鸡丁 give three identical buttons. Shared with the workflow's choose lines. When titles repeat, add what tells them apart (an ingredient the others lack, or a tag).
+- `Open` **In the browser check, the agent raised the dish target unasked (Task 10 browser check) (→ plan 4, `main_v5`, with the dish counts plan's "The model changed the counts unasked").** "随便找一个荤菜吧" on a three-dish plan (one dish a kept allergy conflict) became a fourth dish with the target raised to 4; the reply then offered to go back to three.
+- `Open` **Text written beside a tool call may reach the reply (Task 10 browser check) (→ plan 4, with the chat page).** On "我对  虾仁过敏" the model's first step carried text with its `offer_allergy` call ("我先把你对虾的过敏记下来……"); check whether the chat shows text from a step that also calls tools, and if so whether it should.
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **The planning graders check rules outside the offered scope (task 1 review).** `evaluation/planning.py` called `load_planning_context` for its checks without `offered_scope`, so a scenario whose user offers an allergy was graded without it.
+  - Status (2026-12-07): done in Task 9 of this plan. On the agent engine the runner opens `offered_scope(thread_id)` around the graders' `load_planning_context` calls (`final_rule_breaks`, `_diner_failures`), and the final plan's rule check (`_final_rule_failures`) now runs on every agent turn, not only on a follow-up diner card, so an offered allergy counts in `must_failures`. Workflow grading is unchanged. The setup helpers that build a fixed first plan or apply hand edits (`replace_first_plan`, `apply_edits`) still load the context without the scope.
 
 </details>

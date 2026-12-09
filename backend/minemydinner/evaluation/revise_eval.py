@@ -70,7 +70,13 @@ FOLLOW_UP_KEYS = (
 )
 # expect_* keys an expect_any_of entry may not hold: the list itself, and the diner checks,
 # which are judged once over the whole scenario.
-NOT_IN_ANY_OF = ("expect_any_of", "expect_card", "expect_rules_applied", "expect_rules_not_applied")
+NOT_IN_ANY_OF = (
+    "expect_any_of",
+    "expect_card",
+    "expect_rules_applied",
+    "expect_rules_not_applied",
+    "expect_no_memory",
+)
 # The tables a hidden dish's rows live in, parent first.
 _RECIPE_TABLES: tuple[Table, ...] = (
     Recipe.__table__,
@@ -401,6 +407,9 @@ class TurnFacts:
     # plan's carried overrides). Read only on a turn with a follow-up card whose result is
     # shown as a plan (a revision, or a new plan that passed).
     final_rule_breaks: tuple[str, ...] = ()
+    # An agent-engine turn: the final plan is graded against the rules of the confirmed set
+    # and the thread's offered allergies on every turn, not only on a follow-up card.
+    agent: bool = False
     # The `stated_total` of the last diner card on the follow-up turn: the notice that the
     # message's total is below the people ticked (None: no notice, or no card).
     card_stated_total: int | None = None
@@ -913,7 +922,7 @@ def _final_rule_failures(facts: TurnFacts) -> list[str]:
     """No dish in the result breaks a rule of the confirmed set (H2 on the final plan, with
     its carried overrides, so a dish the user kept against a rule stays), unless the change
     would leave no dish and asked. A dish the older rule check names is said there only."""
-    if not facts.follow_up_card or facts.ended_with == "empty_plan":
+    if not (facts.follow_up_card or facts.agent) or facts.ended_with == "empty_plan":
         return []
     said = set(_kept_rule_breaks(facts))
     found = [t for t in facts.final_rule_breaks if t not in said]

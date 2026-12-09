@@ -200,12 +200,11 @@ def test_seeded_first_plan_carries_the_thread_target(env, beef, meat, veg):
     # hand edit, Restore and a condition change after it work as on a planned card.
     from minemydinner.evaluation.planning import AgentRunner
     from minemydinner.evaluation.revise_eval import replace_first_plan
-    from minemydinner.agent.main.engine import main_context
     from tests.planningfakes import rollback_session_factory
 
     values = plan_state(env, [beef, meat, veg])
     target = values["meal_target"]
-    runner = AgentRunner(env.graph, main_context(env.deps))
+    runner = AgentRunner(env.graph, env.context())
     factory = rollback_session_factory(env.session)
     # Two dishes seeded for a three-dish request: the card shows the gap, the target stays.
     replace_first_plan(runner, factory, env.config, [beef.title, veg.title], "en")

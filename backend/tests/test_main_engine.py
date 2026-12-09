@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 from sqlalchemy import delete
 
@@ -74,6 +75,11 @@ class MainEnv:
     session: Any
     deps: GraphDeps
     config: dict
+    # The memory Store the turns' context carries.
+    store: InMemoryStore
+
+    def context(self):
+        return main_context(self.deps, self.store)
 
 
 @pytest.fixture
@@ -97,7 +103,7 @@ def env(tmp_path, session, seeded):  # noqa: F811
     graph.update_state(
         config, {"messages": [], "locale": "en", "engine": "agent"}, as_node="__start__"
     )
-    return MainEnv(graph, model, session, deps, config)
+    return MainEnv(graph, model, session, deps, config, InMemoryStore())
 
 
 @pytest.fixture
@@ -118,12 +124,12 @@ def say(env: MainEnv, text: str, replies: list[AIMessage], locale: str = "en") -
     return env.graph.invoke(
         {"messages": [HumanMessage(text)], "locale": locale},
         env.config,
-        context=main_context(env.deps),
+        context=env.context(),
     )
 
 
 def resume(env: MainEnv, value) -> dict:
-    return env.graph.invoke(Command(resume=value), env.config, context=main_context(env.deps))
+    return env.graph.invoke(Command(resume=value), env.config, context=env.context())
 
 
 def turn_run(session):
@@ -293,7 +299,9 @@ def test_guarantee_restores_plan(env, veg, meat, monkeypatch):
     before = first["current_plan"]
     plans_before = dict(first["reply_plans"])
     monkeypatch.setattr(
-        turn, "check_guarantees", lambda session, values, before=None: ["unconfirmed_rule"]
+        turn,
+        "check_guarantees",
+        lambda session, values, before=None, new_rules=frozenset(): ["unconfirmed_rule"],
     )
     second = {"brief": "Shop for it.", "request": {"dishes": 1, "soups": 0, "mode": "shopping"}}
     out = say(
@@ -361,7 +369,7 @@ class RecordingFlow:
 
 def test_make_plan_passes_the_stated_headcount(env, veg):
     flow = RecordingFlow()
-    context = main_context(env.deps)
+    context = env.context()
     context.plan_flow = flow
     say(env, "earlier", [AIMessage("Earlier reply.")])
     env.model.replies = [
@@ -408,7 +416,7 @@ def test_make_plan_puts_the_target_on_the_presented_version(env, veg):
 def test_make_plan_refuses_a_card_that_is_not_the_newest_version(env, veg):
     # The flow's card is always the version present_plan appended; a mismatch is a bug and
     # stops the turn, instead of a version left without the target.
-    context = main_context(env.deps)
+    context = env.context()
     context.plan_flow = StaleVersionFlow(context.plan_flow)
     env.model.replies = [make_plan_call(), final_proposal([veg.id]), AIMessage("Here.")]
     with pytest.raises(RuntimeError, match="newest version"):
@@ -419,7 +427,7 @@ def test_make_plan_refuses_a_card_that_is_not_the_newest_version(env, veg):
 
 def test_typed_replan_keeps_a_stated_target(env, veg):
     flow = RecordingFlow()
-    context = main_context(env.deps)
+    context = env.context()
     context.plan_flow = flow
     stated = {
         "dishes": 4, "meat_dishes": 1, "vegetable_dishes": 1,
@@ -500,11 +508,13 @@ def test_used_main_prompts_are_frozen():
     # Each was used by records, so a change is a new version, never an edit: main_v1 by
     # chat agent evaluation round 0 (the runs/20261205T14*-both and 20261205T15*-both folders);
     # main_v2 by round 1 (the runs/20261205T19*-both folders); main_v3 by round 2 (the
-    # runs/20261206T111*-both folders).
+    # runs/20261206T111*-both folders); main_v4 by the memory evaluation run
+    # 20261207T114419Z-dev.
     frozen = {
         "main_v1": "e44580cb90adb1bed6ca33742369e898867508de6154803fc2bfe7df158fa312",
         "main_v2": "d72cf9751e8b7f8a0f7d403e30a7757c917810b5ecdd0c8e8bbb4bd03033dd7c",
         "main_v3": "983c672f678fe43bbefee844b6d53fad3645d547f6b1a2785e0f504f195d94c3",
+        "main_v4": "0d26ccb2d2147b892f5b3bc069a6870799f663679b5b8f60ed6154b9a844fcd1",
     }
     for version, digest in frozen.items():
         text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
@@ -517,16 +527,39 @@ def test_main_prompt_names_every_tool():
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    assert MAIN_PROMPT_VERSION == "main_v3"
+    assert MAIN_PROMPT_VERSION == "main_v4"
     prompt = load_prompt("main")
-    missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and t.name not in prompt]
+    missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and f"`{t.name}`" not in prompt]
     assert missing == []
 
 
-def test_main_v3_names_the_count_fields():
+def test_main_v4_keeps_main_v3():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    # main_v4 is main_v3 plus memory: every main_v3 line is kept, in order, except the one
+    # change_diners line, which no longer takes the user's own lasting rules.
+    def lines(version: str) -> list[str]:
+        data = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
+        return data.decode("utf-8").split("\n")
+
+    old, new = lines("main_v3"), lines("main_v4")
+    changed = [line for line in old if line.startswith("- Call `change_diners`")]
+    assert len(changed) == 1
+    kept = [line for line in old if line not in changed]
+    position = 0
+    for line in kept:
+        assert line in new[position:], line
+        position = new.index(line, position) + 1
+    (diners,) = [line for line in new if line.startswith("- Call `change_diners`")]
+    assert diners != changed[0]
+    assert "the user's own lasting rules and allergies go to the memory tools" in diners
+
+
+def test_main_v4_names_the_count_fields():
     from minemydinner.agent.request import load_prompt
 
     # The count fields the tools return and take (dish counts plan) are named as they are.
+    assert MAIN_PROMPT_VERSION == "main_v4"
     prompt = load_prompt("main")
     fields = [
         "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",

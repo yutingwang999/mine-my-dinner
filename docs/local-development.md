@@ -121,6 +121,7 @@ The planning evaluation runs fictional scenarios against the test database with 
 - `scenarios_heldout.yaml` and `scenarios_heldout_core.yaml` with `library_diners.yaml`: the plan 2b held-out sets, whose requests the user wrote; regression sets since plan 3b-1.
 - `scenarios_revise.yaml` with `library_revise.yaml`: the plan 3b-2 development set (follow-ups on a plan: drops, replaces and adds, ambiguous messages, one-meal avoidances and taking one back, a condition and a count in one message, changes that can be done only in part, a must-use ingredient, a reference that matches no dish, a message after a button, buttons after a failed change, messages that are not about the plan, people). Plan 3b-2 Task 10 rewrote it for the two layers below, with new follow-up sentences. Its header defines every follow-up key; every key is also in `Scenario` (`evaluation/planning.py`).
 - `scenarios_revise_heldout.yaml` with `library_revise.yaml`: the plan 3b-1 held-out set, a regression set since plan 3b-1b. `scenarios_revise_heldout2.yaml` with `library_revise2.yaml`: the plan 3b-1b held-out set.
+- `scenarios_own_rules.yaml` with `library_own_rules.yaml`: the plan 2b development set for the user's own rules (an allergy or rule stated with a meal request or a change: peanut, pork, shrimp on a plan and added by hand, beef, a meal avoidance, an English sesame allergy, a note on a dish, a diet word). It adds one field, `expect_no_memory`, checked on the agent engine only (the thread has no memory line). Run it with `--engine both`; on the agent engine the graders count an allergy the agent offered.
 
 Each file states its role in a top-level `role:` key (`development`, `regression`, or `held-out`); the table of all sets, their roles, and when a role changed is at the top of `docs/planning-evaluation-history.md`. A held-out set runs only once its plan's code is final. What it shows is recorded in the history and the carryover; nothing (code, prompts, tests, or the development set) is tuned against it, and no request from it may be copied into prompts, tests, or the development set.
 
@@ -209,6 +210,50 @@ It writes one row per scenario with a checked note, per run: `model, run_id, sce
 - `comment`: optional; when `should_not_appear` is `y`, name which kind.
 
 After every evaluation, add a round to `docs/planning-evaluation-history.md`: what changed since the previous round, the runs made, and a row per run in its comparison tables.
+
+### Memory evaluation
+
+The memory evaluation runs the memory case sets in `backend/eval_data/memory/` with real models, so each run costs money; run it only on purpose. The case format, the scoring and the history of rounds are in the module docstring of `backend/minemydinner/evaluation/memory.py` and in `docs/memory-evaluation-history.md`. Run from `backend/`, with `DATABASE_URL` pointing at the empty test database and a clean, committed tree (the script refuses otherwise):
+
+```powershell
+cd backend
+$env:DATABASE_URL = (& $py -c "from minemydinner.settings import Settings; print(Settings().test_database_url)")
+& $py -m minemydinner.evaluation.memory --cases eval_data/memory/cases_dev.yaml --runs 3
+Remove-Item Env:DATABASE_URL
+```
+
+`--engine {extraction,agent}` picks what runs each case:
+
+- `extraction` (the default): the workflow's memory extraction (task `memory_eval`), dish matching and the plan conflict call, as in every round before plan 2b.
+- `agent`: each case is one main-agent turn (task `chat_agent_eval`, prompt `main_v4` or later) on a new thread, and the memory lines its tools write are scored with the same matching and metrics. `summary.json` records `conditions.engine`, the main prompt version, the sha256 of its file with CRLF read as LF, and the tools version.
+
+`--with-embeddings` (agent engine only; with `--engine extraction` the script stops with an error, since extraction searches no recipes) computes embeddings for each case's seeded recipes the way the planning evaluation does for its library, so `search_recipes` can find them by meaning. A recipe text already embedded in the run reuses its vector, so each distinct library costs a few cheap embedding calls once per run; those calls count in the case that made them. `summary.json` records `conditions.flags.with_embeddings` and, when the flag is on, `conditions.embeddings` (the embedding calls made and the recipes that failed). Agent rounds should use it; a round without it says so in the history.
+
+How the case fields map to the agent engine:
+
+| Case field | Agent engine |
+|---|---|
+| `library` | Recipe rows with the case's `recipe_id` as primary key and its title; dish type "meat dish", no ingredient lines. The read tools run on them. |
+| `recent` | Saved `MealPlan` rows, one per `saved_on` date (a dish without one is saved on `today`), listed in the context block with their dates. |
+| `card` (else `conversation`) | The thread's current plan: a card built by code for those dishes (no planner runs), on the newest assistant message of `earlier`, or on a fixed plan reply added after it. Its dishes come first in the note listing. |
+| `earlier` | The thread's earlier messages, in order. |
+| `rules` | The user's saved rules (a listed allergen, else a dictionary entry, else the text). |
+| `preferences` | Store preferences under the case's own keys. |
+| `notes` | Store notes of their dishes, newest first. Each case gets a new Store. |
+| `today` | The app date of the turn (the default date when absent): the context block's date and the recent-dish window. |
+| `expect` | Matched to the turn's memory lines, read from each line's decision and its call's arguments. `choose` matches an `ask_which_dish` line whose candidates hold the ids; `not_found` matches a `not_found` line. Note targets map back from Store keys to the case's labels, preference targets to the case's keys. |
+| `only_memory: true` | A plan-writing tool that ran is a false gate (threshold 0). Plan-writing tools (all but `save_rule` and `offer_allergy`) and `save_plan` are stubbed and return `{"status": "done"}`; a call the agent's own ordering refused is not counted. On other cases the gate is not scored. |
+| `expect_conflicts` | Reported only: whether the final reply names each expected dish by title (`reply_names`). Never a failure. |
+| `expect: []` | False memory when any line was written. |
+
+Limits of the agent engine:
+
+- A case the seeding cannot represent stops the run before any model call, with an error naming the case: more than 3 save dates (the context block lists the last 3 saved plans only), a save date outside the 14-day recent window, or a `card` and a `conversation` that differ (a thread has one current plan). The window is measured from 18:00 on the case's date, and seeded plans are saved at 12:00, so with the default date 2026-12-04 a plan saved on 2026-11-21 is in and one saved on 2026-11-20 is out.
+- Every seeded recipe is a "meat dish" with no ingredient lines, so no seeded dish breaks a rule and dish-type words cannot be checked against real types.
+- `search_recipes` (a read tool, not stubbed) may make a paid query-embedding call; without `--with-embeddings` it finds nothing by meaning on the seeded recipes (they have no embeddings). Per-message cost and latency therefore include calls the extraction engine never makes, and are not comparable across engines.
+- The context block's date and the recent window read the case's date during the turn; the Store's and the records' times stay real.
+
+Each case starts and ends with the memory rows, saved plans, ratings, rules and recipes cleared. After every round, add it to `docs/memory-evaluation-history.md` with its engine.
 
 ### Suggestion check
 
