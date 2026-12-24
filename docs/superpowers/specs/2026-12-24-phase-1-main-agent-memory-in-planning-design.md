@@ -130,7 +130,7 @@ Memory must not overstep:
 9. A neutral note does not block: "下次多放葱" (`complaint: false`) on the only dish that fits; it stays.
 10. Rules stay: a preference or a note does not bring back a dish a rule blocks.
 
-Plus English versions of 1 and 6: 12 scenarios. The workflow runs them too, for reference; it is expected to fail 1–7, and that is not a bar.
+Plus English versions of 1 and 6: 12 scenarios. The workflow runs them too, for reference; it is expected to fail the note and preference scenarios (3–5), and may pass the rating ones (1, 2, 7, 11), since its search hits carry `rating` and search breaks ties by it (correction from the Task 5 review). That is not a bar.
 
 **Held-out set** (`scenarios_memory_planning_heldout.yaml`; the user writes the sentences, Claude sets up each case and its checks in the main session, the user confirms the expectations; subagents never open it). The situations (user, 2026-12-24):
 

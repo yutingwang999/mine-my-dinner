@@ -53,8 +53,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
 | Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
-| Deferred from the main agent memory-in-planning plan | 14 | 0 | 0 | 0 |
-| **Total** | **336** | **48** | **12** | **148** |
+| Deferred from the main agent memory-in-planning plan | 18 | 0 | 0 | 0 |
+| **Total** | **340** | **48** | **12** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1566,3 +1566,7 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **`planner_v6` gives no tie-break between memory and the other soft signals (task 3 review) (→ this plan's development round).** Nothing says how a rating weighs against expiring stock, fewer missing ingredients or soft dislikes. Also: a stored preference that names a friend reaches the opening with the friend's label ("Diner 2喜欢清淡"), while the prompt calls the preferences the user's own.
 - `Open` **The planning runner imports the Store's private note namespace too (task 4 review) (→ the tool decoupling plan, with "The memory runner imports private helpers").** `evaluation/planning.py` imports `_notes_namespace` as `notes_namespace`, as `evaluation/memory.py` does; give it a public name in `memory/store.py`.
 - `Open` **Scenario memory keys are not checked when a scenario file loads (task 4 review) (→ any later touch of `evaluation/planning.py`).** A quoted `today` stays a string and fails mid-run, a note without `text` fails at seeding, and a score outside 1–5 is caught only by the database. Check them in `load_scenarios`, before any paid call.
+- `Open` **The memory-in-planning scenario header says the workflow fails 1–7 (task 5 review) (→ this plan's development round).** `scenarios_memory_planning.yaml`'s header repeats the spec's first wording; the workflow's hits carry `rating` and search breaks ties by it, so it may pass 1, 2, 7 and 11. The spec is corrected; correct the header when the round's results are read.
+- `Open` **`mem_neutral_note_no_block` cannot show the note was read as neutral (task 5 review) (→ a later memory-in-planning set).** No other dish fits, so a planner that reads "下次多放葱" as a complaint keeps the dish anyway. A second makeable dish where the noted dish is the natural pick would test it.
+- `Open` **`mem_today_beats_preference` (and `_en`) do not count 鱼香肉丝 as spicy (task 5 review) (→ this plan's development round, if a plan uses it).** A plan of 鱼香肉丝 and a mild dish fails `expect_titles_any`; say in the header that it does not count, or add it.
+- `Open` **麻婆豆腐 has pork, so it could meet "想吃猪肉" in `mem_low_rated_gives_way` (and `_en`) (task 5 review) (→ this plan's development round, if it happens).** A plan of 麻婆豆腐 and a non-pork meat dish would pass without choosing between the two pork stir-fries; add 麻婆豆腐 to `library_exclude` there.
