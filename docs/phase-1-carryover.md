@@ -53,8 +53,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
 | Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
-| Deferred from the main agent memory-in-planning plan | 10 | 0 | 0 | 0 |
-| **Total** | **332** | **48** | **12** | **148** |
+| Deferred from the main agent memory-in-planning plan | 12 | 0 | 0 | 0 |
+| **Total** | **334** | **48** | **12** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1562,3 +1562,5 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **The opening order test does not place the request summary (task 2 review) (→ the final review of this plan).** `test_agent_opening_has_memory_lines` checks that the memory lines come last, but finds the shortlist by `"{"` and never checks that the summary sits between the shortlist and the memory lines.
 - `Open` **`turn_words` has a dead fallback (task 2 review) (→ the final review of this plan).** `hasattr(message, "text")` is always true on this `langchain_core`; use `message.text` as `tools_plan.py` does.
 - `Open` **No test for a multi-line preference or empty words (task 2 review) (→ the final review of this plan).** Whitespace joining of a cut preference and `words=""` giving `none` are untested.
+- `Open` **`planner_v6` wording a small model may misread (task 3 review) (→ this plan's development round, while `planner_v6` is not yet frozen).** "The preferences are soft taste." does not say what soft means (prefer dishes that fit them, never required); "a dish whose complaint today's conditions would hit … when another dish fits" may be read as any dish in the library. Change it only if the round's misses point there.
+- `Open` **`planner_v6` gives no tie-break between memory and the other soft signals (task 3 review) (→ this plan's development round).** Nothing says how a rating weighs against expiring stock, fewer missing ingredients or soft dislikes. Also: a stored preference that names a friend reaches the opening with the friend's label ("Diner 2喜欢清淡"), while the prompt calls the preferences the user's own.

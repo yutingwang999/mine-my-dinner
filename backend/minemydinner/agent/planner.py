@@ -106,8 +106,10 @@ def _build_agent(
 
 
 def build_planner(deps: "GraphDeps") -> CompiledStateGraph:
-    """The planner agent: proposes one meal from scratch."""
-    return _build_agent(deps, load_prompt("planner"), PlanProposal, "planner")
+    """The planner agent: proposes one meal from scratch. On the agent engine, where memory
+    reaches planning, its prompt is the agent planner's."""
+    prompt = load_prompt("agent_planner" if deps.memory_in_planning else "planner")
+    return _build_agent(deps, prompt, PlanProposal, "planner")
 
 
 def build_picker(deps: "GraphDeps", prompt: str | None = None) -> CompiledStateGraph:

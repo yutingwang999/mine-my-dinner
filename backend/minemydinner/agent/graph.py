@@ -181,6 +181,7 @@ from minemydinner.agent.planner import (
 from minemydinner.agent.questions import parse_messages
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import (
+    AGENT_PLANNER_PROMPT_VERSION,
     COUNT_FIELDS,
     PROMPT_VERSION,
     REPLAN_MESSAGE,
@@ -1562,7 +1563,10 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             thread_id=config["configurable"]["thread_id"],
             request=request,
             defaults_used=defaults_used,
-            prompt_version=PROMPT_VERSION,
+            # The agent engine's planner uses its own prompt and records it alone.
+            prompt_version=(
+                AGENT_PLANNER_PROMPT_VERSION if deps.memory_in_planning else PROMPT_VERSION
+            ),
             tools_version=TOOLS_VERSION,
             # Guests' names cannot be anonymized (design 6, 7.6): true when this run's parse
             # listed a guest (their names reached the provider) or an unsaved guest eats.

@@ -2,6 +2,7 @@
 words and the assistant's brief follow the request summary. The workflow's opening is
 unchanged."""
 
+from dataclasses import replace
 from datetime import date
 from unittest.mock import patch
 
@@ -9,15 +10,25 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import delete
 
 from minemydinner.agent.graph import GraphDeps, build_graph
+from minemydinner.agent.main.tools_plan import make_plan_tool
+from minemydinner.agent.planner import TOOLS_VERSION, build_planner
 from minemydinner.agent.planner_memory import PREFERENCE_TEXT_MAX, memory_lines, turn_words
 from minemydinner.agent.records import PlanningRecorder
-from minemydinner.agent.request import ACTION_MESSAGES, set_request_style
+from minemydinner.agent.request import (
+    ACTION_MESSAGES,
+    AGENT_PLANNER_PROMPT_VERSION,
+    MAIN_PROMPT_VERSION,
+    PROMPT_DIR,
+    PROMPT_VERSION,
+    set_request_style,
+)
 from minemydinner.memory.store import add_taste_preference
 from minemydinner.models import AppPreference, Diner
 from langgraph.checkpoint.memory import InMemorySaver
 from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client
 from tests.planningfakes import rollback_session_factory
 from tests.recipefakes import seeded  # noqa: F401
+from tests.recorded import latest_run, runs_in_test
 from tests.test_main_engine import (  # noqa: F401
     PLAN_ARGS,
     env,
@@ -154,3 +165,63 @@ def test_opening_memory_text_is_prepared(env, veg, session):  # noqa: F811
     say(env, "一道菜", [make_plan_call(args), final_proposal([veg.id]), AIMessage("ok")])
     (opening,) = planner_openings(env)
     assert "Diner 2喜欢清淡" in opening and "小王" not in opening
+
+
+def test_agent_planner_loads_v6():
+    deps = GraphDeps(None, None, None)
+    with patch("minemydinner.agent.planner._build_agent") as build:
+        build_planner(replace(deps, memory_in_planning=True))
+        build_planner(deps)
+    on, off = (call.args[1] for call in build.call_args_list)
+    assert on == (PROMPT_DIR / "planner_v6.md").read_text(encoding="utf-8")
+    assert off == (PROMPT_DIR / "planner_v5.md").read_text(encoding="utf-8")
+
+
+def _workflow_plan(tmp_path, session, veg) -> list:  # noqa: F811
+    session.execute(delete(AppPreference))
+    session.flush()
+    set_request_style(session, "plan_then_adjust")
+    model = ScriptedChatModel(
+        structured={
+            "Intent": [{"intent": "plan"}],
+            "FollowUpReading": [{"kind": "new_meal"}],
+            "ParsedRequest": [{"dishes": 1}],
+        },
+        replies=[final_proposal([veg.id])],
+    )
+    factory = rollback_session_factory(session)
+    client = make_llm_client(tmp_path, factory, model)
+    deps = GraphDeps(factory, client, PlanningRecorder(factory))
+    graph = build_graph(deps, InMemorySaver())
+    config = {"configurable": {"thread_id": "wf-records"}}
+    graph.invoke({"messages": [HumanMessage("one dish")], "locale": "en"}, config)
+    return model.sent
+
+
+def test_agent_plan_run_records_planner_v6(env, veg):  # noqa: F811
+    args = {"brief": "One dish.", "request": {"dishes": 1, "soups": 0}}
+    say(env, "一道菜", [make_plan_call(args), final_proposal([veg.id]), AIMessage("ok")])
+    runs = [r for r in runs_in_test(env.session) if r.prompt_version != MAIN_PROMPT_VERSION]
+    (run,) = runs
+    assert run.prompt_version == AGENT_PLANNER_PROMPT_VERSION == "planner_v6"
+    # Unchanged by this plan (the spec quotes the older 13717db45c8b of planner_v5's time).
+    assert run.tools_version == TOOLS_VERSION == "879ee251b6eb"
+    v6 = (PROMPT_DIR / "planner_v6.md").read_text(encoding="utf-8")
+    systems = [b[0].content for b in env.model.sent if b and b[0].type == "system"]
+    assert v6 in systems
+
+
+def test_workflow_plan_run_records_prompt_version(tmp_path, session, seeded, veg):  # noqa: F811
+    sent = _workflow_plan(tmp_path, session, veg)
+    run = latest_run(session)
+    assert run.prompt_version == PROMPT_VERSION and run.tools_version == TOOLS_VERSION
+    v5 = (PROMPT_DIR / "planner_v5.md").read_text(encoding="utf-8")
+    assert any(b and b[0].content == v5 for b in sent)
+
+
+def test_make_plan_description_names_memory():
+    assert (
+        "The brief also says how this meal uses the user's memory (ratings, notes, "
+        "preferences) when the user's words bear on it, for example when today's wish "
+        "differs from a stored preference."
+    ) in make_plan_tool.description

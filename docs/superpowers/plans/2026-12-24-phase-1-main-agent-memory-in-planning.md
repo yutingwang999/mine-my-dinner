@@ -179,7 +179,7 @@
 - Produces:
   - `request.py`: `AGENT_PLANNER_PROMPT_VERSION = "planner_v6"`. `load_prompt` accepts kind `"agent_planner"`. `PROMPT_VERSIONS` and `PROMPT_VERSION` are unchanged.
   - `build_planner(deps)` loads `"agent_planner"` when `deps.memory_in_planning`, else `"planner"`.
-  - An agent-engine plan run records `prompt_version="planner_v6"` (the string `AGENT_PLANNER_PROMPT_VERSION`) and `tools_version=TOOLS_VERSION` (unchanged, `13717db45c8b`).
+  - An agent-engine plan run records `prompt_version="planner_v6"` (the string `AGENT_PLANNER_PROMPT_VERSION`) and `tools_version=TOOLS_VERSION` (unchanged, `879ee251b6eb`).
   - `planner_v6.md` is every line of `planner_v5.md`, unchanged and in order, plus:
     1. One line after the first paragraph: on this meal, each candidate and hit also has `rating` (the user's score 1–5, or null) and `notes` (the dish's newest notes, newest first; `complaint` true marks something that went wrong with the dish; a note without it is read from its text); and the opening ends with today's date, the user's taste preferences, the user's words this turn and the assistant's brief.
     2. A section "Memory:" before "Your final answer", with these points:

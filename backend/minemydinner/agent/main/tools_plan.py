@@ -48,8 +48,11 @@ def _plan_status(card: dict) -> str:
     "make_plan",
     description=(
         "Plan a whole new meal with the planner. Call it alone, never beside another tool. "
-        "brief: what the user wants, in your words, quoting the user. request: only what the "
-        "user stated; leave the rest null, code fills defaults and lists them in "
+        "brief: what the user wants, in your words, quoting the user. The brief also says how "
+        "this meal uses the user's memory (ratings, notes, preferences) when the user's words "
+        "bear on it, for example when today's wish differs from a stored preference. "
+        "request: only what the user stated; leave the rest null, code fills defaults and "
+        "lists them in "
         'defaults_used. Returns {"status": "needs_answers", "fields", "problem"} when the '
         "user must answer first (ask in your reply), or the plan: status planned, closest "
         "(some rules not met) or no_plan, the dishes, the planner's note, unmet rules, "

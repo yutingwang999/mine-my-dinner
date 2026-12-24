@@ -93,7 +93,7 @@ A retry message after failed checks is unchanged. The fallback proposal (no answ
 - memory never asks for a search: it is a reason to choose among candidates, not to search on;
 - the final note may give a dish's note advice as its tip ("红烧肉记得少放盐") (Claude's call); it still names only plan dishes.
 
-`PlanProposal` does not change, so the planner's `TOOLS_VERSION` stays `13717db45c8b`. `planner_v6` gets its row in `docs/prompt-versions.md` and its sha256 pinned in the frozen-prompt test once a record uses it.
+`PlanProposal` does not change, so the planner's `TOOLS_VERSION` stays `879ee251b6eb` (the value at the branch start; an earlier draft said `13717db45c8b`, an older version). `planner_v6` gets its row in `docs/prompt-versions.md` and its sha256 pinned in the frozen-prompt test once a record uses it.
 
 ### The switch (approach A)
 

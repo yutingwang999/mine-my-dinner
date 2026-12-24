@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from minemydinner.agent.request import (
+    AGENT_PLANNER_PROMPT_VERSION,
     PROMPT_DIR,
     PROMPT_VERSION,
     PROMPT_VERSIONS,
@@ -639,6 +640,11 @@ def test_planner_v3_and_v4_are_frozen_and_planner_v5_is_current():
     assert hashlib.sha256(v4).hexdigest() == (
         "8326569c8612e1c4b8b0a32f291fb0d976f261899ff86ce0f4d895b5b69b713b"
     )
+    # planner_v5 is frozen too: records and evaluation runs used it. It stays the workflow's.
+    v5_bytes = (PROMPT_DIR / "planner_v5.md").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(v5_bytes).hexdigest() == (
+        "e063b2a874a6dae1364ef116fc099347cf94a79441100c095993786de7739718"
+    )
     assert PROMPT_VERSIONS["planner"] == "planner_v5"
     v5 = load_prompt("planner")
     assert v5 == (PROMPT_DIR / "planner_v5.md").read_text(encoding="utf-8")
@@ -646,6 +652,27 @@ def test_planner_v3_and_v4_are_frozen_and_planner_v5_is_current():
     assert "is a taste wish, not a requirement" in v5 and "wish_met to false" in v5
     assert "do not say in the note that the wish was not met" in v5
     assert "Do not count or list" in v5 and "one sentence" in v5
+
+
+def test_planner_v6_keeps_planner_v5():
+    """planner_v6, the agent engine's planner prompt, is every planner_v5 line in order plus
+    the memory additions; the workflow's version label is unchanged."""
+    assert AGENT_PLANNER_PROMPT_VERSION == "planner_v6"
+    v5 = (PROMPT_DIR / "planner_v5.md").read_text(encoding="utf-8").split("\n")
+    v6_text = load_prompt("agent_planner")
+    assert v6_text == (PROMPT_DIR / "planner_v6.md").read_text(encoding="utf-8")
+    v6 = v6_text.split("\n")
+    position = 0
+    for line in v5:
+        assert line in v6[position:], f"planner_v6 lost or moved: {line[:60]}"
+        position = v6.index(line, position) + 1
+    for word in ('"rating"', '"notes"', '"complaint"'):
+        assert word in v6_text
+    assert "The user's words this turn" in v6_text and "The assistant's brief" in v6_text
+    assert "Memory:" in v6_text
+    assert v6_text.index("Memory:") < v6_text.index("Your final answer")
+    assert "红烧肉记得少放盐" in v6_text
+    assert "planner_v6" not in PROMPT_VERSION and "planner_v6" not in PROMPT_VERSIONS.values()
 
 
 def _pick_v4_and_v5() -> tuple[str, str]:
