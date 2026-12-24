@@ -2,6 +2,7 @@
 words and the assistant's brief follow the request summary. The workflow's opening is
 unchanged."""
 
+import json
 from dataclasses import replace
 from datetime import date
 from unittest.mock import patch
@@ -20,12 +21,13 @@ from minemydinner.agent.request import (
     MAIN_PROMPT_VERSION,
     PROMPT_DIR,
     PROMPT_VERSION,
+    REPLAN_MESSAGE,
     set_request_style,
 )
-from minemydinner.memory.store import add_taste_preference
-from minemydinner.models import AppPreference, Diner
+from minemydinner.memory.store import add_note, add_taste_preference
+from minemydinner.models import AppPreference, Diner, Rating
 from langgraph.checkpoint.memory import InMemorySaver
-from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client
+from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client, tool_call
 from tests.planningfakes import rollback_session_factory
 from tests.recipefakes import seeded  # noqa: F401
 from tests.recorded import latest_run, runs_in_test
@@ -75,6 +77,12 @@ def test_turn_words():
     assert turn_words([AIMessage("hi")]) is None
 
 
+def test_turn_words_replan_text_is_fixed():
+    for text in REPLAN_MESSAGE.values():
+        assert turn_words([HumanMessage("first"), AIMessage("ok"), HumanMessage(text)]) is None
+        assert turn_words([HumanMessage(f" {text}\n")]) is None
+
+
 def planner_openings(env) -> list[str]:
     """The planner's first human message of each planner call (the main agent's system
     prompt starts with "# Role")."""
@@ -96,6 +104,50 @@ def test_agent_opening_has_memory_lines(env, veg):  # noqa: F811
     shortlist = opening.index("{")
     summary = opening.index("Today:")
     assert shortlist < summary
+
+
+def _seed_rated_noted_dish(env, veg) -> None:  # noqa: F811
+    env.session.add(Rating(recipe_id=veg.id, score=4))
+    env.session.flush()
+    add_note(env.store, veg.id, "Too salty\nlast time", "chat", None, complaint=True)
+
+
+def test_agent_opening_shortlist_carries_rating_and_notes(env, veg):  # noqa: F811
+    _seed_rated_noted_dish(env, veg)
+    args = {"brief": "One dish.", "request": {"dishes": 1, "soups": 0}}
+    say(env, "一道菜", [make_plan_call(args), final_proposal([veg.id]), AIMessage("ok")])
+    (opening,) = planner_openings(env)
+    shortlist = json.loads(opening.split("\n")[1])
+    (candidate,) = [
+        c for group in shortlist.values() for c in group["candidates"] if c["id"] == veg.id
+    ]
+    assert candidate["rating"] == 4
+    assert candidate["notes"] == [{"text": "Too salty last time", "complaint": True}]
+
+
+def test_agent_planner_search_hits_carry_notes(env, veg):  # noqa: F811
+    _seed_rated_noted_dish(env, veg)
+    args = {"brief": "One dish.", "request": {"dishes": 1, "soups": 0}}
+    say(
+        env,
+        "一道菜",
+        [
+            make_plan_call(args),
+            tool_call("search_recipes", {}),
+            final_proposal([veg.id]),
+            AIMessage("ok"),
+        ],
+    )
+    results = [
+        json.loads(m.content)
+        for batch in env.model.sent
+        for m in batch
+        if m.type == "tool" and m.name == "search_recipes"
+    ]
+    assert results, "the planner's search ran no tool call"
+    (hit,) = [h for h in results[-1]["hits"] if h["id"] == veg.id]
+    assert hit["rating"] == 4
+    assert hit["notes"] == [{"text": "Too salty last time", "complaint": True}]
 
 
 def test_button_plan_has_no_words(env, veg):  # noqa: F811

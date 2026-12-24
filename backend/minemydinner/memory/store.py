@@ -16,6 +16,8 @@ PREFERENCES = ("preferences",)
 # The Store's search returns 10 items unless told otherwise; one dish or one person's
 # preferences never come near this.
 SEARCH_LIMIT = 1000  # Tombstone collection and clear-all assume fewer entries than this.
+# The newest notes planning reads for a dish (a complaint note may come as a further one).
+NOTES_PER_DISH = 2
 
 
 class Note(BaseModel):
@@ -89,8 +91,9 @@ def planning_notes(store: BaseStore, recipe_id: int) -> list[dict]:
     `{"text": ...}` with `"complaint": bool` only when the note has a marker."""
     items = store.search(_notes_namespace(recipe_id), limit=SEARCH_LIMIT)
     items = sorted(items, key=lambda item: item.value["created_at"], reverse=True)
-    chosen = items[:2]
-    complaint = next((i for i in items[2:] if i.value.get("complaint") is True), None)
+    chosen = items[:NOTES_PER_DISH]
+    older = items[NOTES_PER_DISH:]
+    complaint = next((i for i in older if i.value.get("complaint") is True), None)
     if complaint is not None:
         chosen.append(complaint)
     out = []

@@ -7,11 +7,11 @@ from langgraph.store.base import BaseStore
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from minemydinner.memory.store import planning_notes
+from minemydinner.memory.store import NOTES_PER_DISH, planning_notes
 from minemydinner.models.planning import Rating
 
 NOTE_TEXT_MAX = 60
-NOTES_PER_DISH = 2
+__all__ = ["NOTES_PER_DISH", "NOTE_TEXT_MAX", "dish_memory"]
 
 
 def _one_line(text: str) -> str:

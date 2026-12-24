@@ -8,6 +8,7 @@ from datetime import date
 from langchain_core.messages import BaseMessage, HumanMessage
 
 from minemydinner.agent.actions import action_of
+from minemydinner.agent.request import REPLAN_MESSAGE
 from minemydinner.settings import app_today, get_settings
 
 PREFERENCE_TEXT_MAX = 80
@@ -40,10 +41,11 @@ def memory_lines(
 
 
 def turn_words(messages: Sequence[BaseMessage]) -> str | None:
-    """The newest user message's text, or None when it is a button's fixed text."""
+    """The newest user message's text, or None when it is a fixed text: a button's or "plan
+    again"."""
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
-            text = message.text if hasattr(message, "text") else str(message.content)
-            text = text if isinstance(text, str) else str(text)
-            return None if action_of(text) is not None else text
+            text = message.text
+            fixed = action_of(text) is not None or text.strip() in REPLAN_MESSAGE.values()
+            return None if fixed else text
     return None

@@ -8,6 +8,7 @@ from langgraph.store.memory import InMemoryStore
 from minemydinner.agent.main.state import MainDeps, MainState
 from minemydinner.agent.main.tools_read import READ_TOOLS
 from minemydinner.agent.middleware import CallLayerMiddleware
+from minemydinner.memory.store import add_note
 from minemydinner.models import Rating
 from minemydinner.agent.records import PlanningRecorder, load_run
 from tests.agentfakes import ScriptedChatModel, make_llm_client
@@ -28,7 +29,7 @@ TOOLS = {t.name: t for t in READ_TOOLS}
 def invoke(session):
     factory = rollback_session_factory(session)
 
-    def run(name, args=None, state=None):
+    def run(name, args=None, state=None, store=None):
         deps = MainDeps(
             session_factory=factory,
             client=FakeEmbedClient(),
@@ -36,7 +37,7 @@ def invoke(session):
             graph_deps=None,
             plan_flow=None,
             diner_flow=None,
-            store=InMemoryStore(),
+            store=InMemoryStore() if store is None else store,
         )
         runtime = ToolRuntime(
             state=state or {},
@@ -122,3 +123,11 @@ def test_main_search_carries_notes(session, seeded, invoke):  # noqa: F811
     assert list(hit)[-1] == "notes" and hit["notes"] == [] and hit["rating"] == 2
     description = TOOLS["search_recipes"].description
     assert "rating" in description and "notes" in description
+
+
+def test_main_search_hit_has_seeded_note(session, seeded, invoke):  # noqa: F811
+    recipe = make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
+    store = InMemoryStore()
+    add_note(store, recipe.id, "Too salty\nlast time", "chat", None, complaint=True)
+    (hit,) = invoke("search_recipes", store=store)["hits"]
+    assert hit["notes"] == [{"text": "Too salty last time", "complaint": True}]
