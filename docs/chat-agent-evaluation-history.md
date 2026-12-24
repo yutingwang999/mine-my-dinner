@@ -348,4 +348,4 @@ Only the new set was run: `scenarios_memory_planning.yaml` with `library_memory_
 
 **Workflow** (reference): it missed 1, 2, 3, 8 and 11 at least once over the two runs and passed 4–7 both times, so those four do not need memory to pass on the workflow.
 
-**Decision:** neither run is of record. 4b does not meet the changed bar (two misses besides the deferred one); what follows is settled with the user.
+**Decision:** neither run is of record. 4b does not meet the changed bar (two misses besides the deferred one). The user recorded those two as known issues and moved on to the held-out set without another development run (2026-12-24).
