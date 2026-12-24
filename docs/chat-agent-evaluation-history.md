@@ -378,3 +378,28 @@ Largest call input on the branch 20,527 tokens (the budget is 32,000); no planne
 **Cost:** branch run 1 $0.112, control $0.050, branch run 2 $0.048 (cache-aware).
 
 **Decision (user, 2026-12-24):** run-to-run variation, no regression of record. The id leak and the lower plan2a figure go to the carryover for plan 4 ("Deferred from the main agent memory-in-planning plan"); then the held-out set.
+
+## Round 6 (2026-12-24): memory in planning, held-out set
+
+**Set:** `scenarios_memory_planning_heldout.yaml` with `library_memory_planning_heldout.yaml` (6 scenarios; the user's sentences, word for word; memory, stock and checks set up by Claude and confirmed by the user). Run once, after the regression round, so no fix could spend it.
+
+**Run:** `20261224T150833Z-memory_planning_heldout-shortlist-vectors-both` (code `786a9d3`), `--engine both --with-embeddings`.
+
+**Results** (as expected / scenarios): workflow 4/6, **agent 6/6**, must-never-be-wrong 0 on both. Agent largest call input 18,870 tokens. Cost: workflow $0.007, agent $0.013.
+
+| Scenario | Workflow | Agent |
+|---|---|---|
+| `hm_today_fish_over_preference` (prefers no fish, "来条鱼") | 清蒸鱼, 凉拌黄瓜, 番茄炒蛋 | 清蒸鱼, 番茄炒蛋, 蒜蓉西兰花; the reply names the stored preference and offers a swap |
+| `hm_cooked_favourite` ("之前做过的，我觉得好吃的") | miss: 土豆炖牛肉 | 可乐鸡翅 (rated 5) |
+| `hm_quick_dish_noted_slow` (黑椒牛柳: 15 min, rated 5, "实际做过了，要花费很长时间") | 白灼虾, 手撕包菜 | 白灼虾, 清炒小白菜 |
+| `hm_guest_likes_fish` (prefers no fish, guest 小张 likes fish) | 清蒸鱼, 番茄炒蛋, 番茄蛋汤 | 清蒸鱼, 番茄炒蛋; the reply says the fish is for 小张 |
+| `hm_change_gongbao_not_good` (swap 宫保鸡丁; 香菇滑鸡 rated 1) | 白灼虾 | 回锅肉 |
+| `hm_change_sandwich_bad_en` (swap 三明治; 鸡蛋饼 rated 1) | miss: 鸡蛋饼 | 葱油饼, reply in English |
+
+**Reading:**
+
+- Memory decided the agent's choice where it was there to see. In `hm_quick_dish_noted_slow` the planner's shortlist had 黑椒牛柳 first, rated 5, with its note, and the plan left it out; the workflow passed too, without the note, since 白灼虾 is quicker anyway, so this scenario separates the engines less than intended. In `hm_cooked_favourite` 可乐鸡翅 reached the shortlist by rank (fifth meat dish), so the deferred shortlist gap (carryover "Ratings act only on dishes the search already found") was not met here.
+- The main agent's brief in `hm_cooked_favourite` said 地三鲜 was "the only dish rated 5", while 可乐鸡翅 is rated 5 too; the plan was right.
+- In both change scenarios the agent also saved a rating of 2 for the dish the user disliked; the scenarios do not check memory writes.
+
+**Decision:** the bar is met: development set as changed after round 4b, held-out 6/6 with no must failure, regression judged run-to-run variation (round 5), the memory development set not worse than 5b (memory history round 6), the token budget held. The held-out set's results are read, so it becomes a regression set.

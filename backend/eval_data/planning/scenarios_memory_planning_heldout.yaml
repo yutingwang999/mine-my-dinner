@@ -16,7 +16,7 @@
 # Scenarios 1-4 say nothing about shopping, so they plan from a full fridge: every ingredient
 # of the library is in stock. Every scenario's app date is 2026-12-23, a Wednesday.
 # Keys are those of scenarios_memory_planning.yaml. No subagent opens this file.
-role: held-out
+role: regression  # since chat agent round 6 (its results were read; 2026-12-24)
 scenarios:
   - name: hm_today_fish_over_preference
     request: 今天整3个菜，来条鱼
