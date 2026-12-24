@@ -1,0 +1,40 @@
+"""What the user's memory says about a dish, for the agent engine's planning: the rating and
+the newest notes. Facts come by code (search hits and the shortlist), never through a tool."""
+
+from collections.abc import Sequence
+
+from langgraph.store.base import BaseStore
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from minemydinner.memory.store import planning_notes
+from minemydinner.models.planning import Rating
+
+NOTE_TEXT_MAX = 60
+NOTES_PER_DISH = 2
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())[:NOTE_TEXT_MAX]
+
+
+def dish_memory(
+    session: Session, store: BaseStore, recipe_ids: Sequence[int]
+) -> dict[int, dict]:
+    """For every id, `{"rating": int | None, "notes": [...]}`. Notes are those of
+    `planning_notes`, each text on one line cut to NOTE_TEXT_MAX characters; one query reads
+    all the ratings."""
+    ids = list(dict.fromkeys(recipe_ids))
+    scores: dict[int, int | None] = {}
+    if ids:
+        rows = session.execute(
+            select(Rating.recipe_id, Rating.score).where(Rating.recipe_id.in_(ids))
+        )
+        scores = {recipe_id: score for recipe_id, score in rows}
+    out: dict[int, dict] = {}
+    for recipe_id in ids:
+        notes = [
+            {**note, "text": _one_line(note["text"])} for note in planning_notes(store, recipe_id)
+        ]
+        out[recipe_id] = {"rating": scores.get(recipe_id), "notes": notes}
+    return out

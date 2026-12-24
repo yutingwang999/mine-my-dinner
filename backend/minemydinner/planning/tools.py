@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 
 from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, tool
+from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -21,6 +22,7 @@ from minemydinner.constants import CATEGORIES, DISH_TYPES, STOCK_LEVELS
 from minemydinner.llm.client import LLMClient
 from minemydinner.models import Recipe
 from minemydinner.planning.context import MealConstraints, load_planning_context
+from minemydinner.planning.dish_memory import dish_memory
 from minemydinner.planning.fingerprint import spec_fingerprint
 from minemydinner.planning.inventory import (
     InventoryChange,
@@ -56,6 +58,8 @@ class PlannerDeps:
     time_limit_min: int | None = None
     exclude_recent_days: int | None = None
     query: str | None = None
+    # The memory Store, set only on the agent engine: search hits then carry the dish's notes.
+    memory_store: BaseStore | None = None
 
 
 def _stricter(*limits: int | None) -> int | None:
@@ -311,8 +315,14 @@ def search_recipes_tool(
             prefer_use=_names(deps.must_use, deps.prefer_use),
             makeable_only=deps.mode == "fridge_only",
         )
+        hits: list = result.hits
+        if deps.memory_store is not None:
+            memory = dish_memory(session, deps.memory_store, [h.id for h in hits])
+            hits = [
+                {**_default(hit), "notes": memory[hit.id]["notes"]} for hit in hits
+            ]
         return {
-            "hits": result.hits,
+            "hits": hits,
             "left_out_unknown_allergens": [e.title for e in result.left_out_unknown_allergens],
             "semantic_paused": result.semantic_paused,
             "unresolved_must_use": result.unresolved_must_use,

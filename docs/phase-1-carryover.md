@@ -53,7 +53,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
 | Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
-| **Total** | **322** | **48** | **12** | **148** |
+| Deferred from the main agent memory-in-planning plan | 5 | 0 | 0 | 0 |
+| **Total** | **327** | **48** | **12** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1548,3 +1549,11 @@ Decisions and minor findings deferred during the task reviews of the main agent 
   - Status (2026-12-07): done in Task 9 of this plan. On the agent engine the runner opens `offered_scope(thread_id)` around the graders' `load_planning_context` calls (`final_rule_breaks`, `_diner_failures`), and the final plan's rule check (`_final_rule_failures`) now runs on every agent turn, not only on a follow-up diner card, so an offered allergy counts in `must_failures`. Workflow grading is unchanged. The setup helpers that build a fixed first plan or apply hand edits (`replace_first_plan`, `apply_edits`) still load the context without the scope.
 
 </details>
+
+## Deferred from the main agent memory-in-planning plan
+
+- `Open` **A page edit keeps a note's complaint marker (→ any later touch of the recipe page's notes).** `update_note` (`memory/store.py`) changes the text and keeps the marker, so "太咸了" edited to "盐刚好" still reads as a complaint in planning.
+- `Open` **`NOTES_PER_DISH` is not used by the note selection (task 1 review) (→ the final review of this plan).** `planning/dish_memory.py` defines `NOTES_PER_DISH = 2`, while `planning_notes` in `memory/store.py` hard-codes 2; the two can drift apart. Pass the count in, or keep one constant.
+- `Open` **The main agent's `search_recipes` test sees no notes (task 1 review) (→ the final review of this plan).** `test_main_search_carries_notes` checks only that `notes` is there: the fixture's Store is private, so the list is always empty. Seed a note in a known Store and check its text and marker.
+- `Open` **The workflow search test checks key order, not values (task 1 review) (→ the final review of this plan).** `test_workflow_search_and_shortlist_unchanged` compares the hit's keys; comparing the whole hit with a direct `search_recipes` call would pin the bytes.
+- `Open` **One Store search per hit (task 1 review) (→ the tool decoupling plan, or when searches get slow).** `dish_memory` reads each dish's notes with its own Store search, so a 20-hit search makes 20 Store reads; ratings are one query.

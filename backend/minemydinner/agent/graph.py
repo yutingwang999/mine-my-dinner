@@ -12,6 +12,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.config import get_stream_writer
+from langgraph.store.base import BaseStore
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
@@ -208,6 +209,7 @@ from minemydinner.planning.feasibility import Shortfall, check_feasibility, need
 from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.inventory import meal_preferences
 from minemydinner.planning.search import ExcludedRecipe, unknown_allergen_exclusions
+from minemydinner.planning.dish_memory import dish_memory
 from minemydinner.planning.shortlist import (
     ShortlistEntry,
     build_shortlist_result,
@@ -365,6 +367,10 @@ class GraphDeps:
     # `(session, thread_id, user_index)`: the diner card marks them on agent threads, whose
     # memory is written by tools. None on the workflow graph.
     memory_targets: Callable[[Session, str, int], set[tuple]] | None = None
+    # Agent engine only: the dishes' ratings and notes reach planning (search hits and the
+    # shortlist) from `store`. Off, planning is byte for byte what the workflow sends.
+    memory_in_planning: bool = False
+    store: BaseStore | None = None
 
 
 def load_route_prompt() -> str:
@@ -750,8 +756,16 @@ SHORTLIST_HEADER = (
 )
 
 
-def _shortlist_candidate(entry: ShortlistEntry, mains: dict[int, list[str]] | None) -> dict:
+def _shortlist_candidate(
+    entry: ShortlistEntry,
+    mains: dict[int, list[str]] | None,
+    memory: dict[int, dict] | None = None,
+) -> dict:
     fields = {name: value for name, value in asdict(entry).items() if name != "dish_type"}
+    if memory is not None:
+        dish = memory.get(entry.id, {"rating": None, "notes": []})
+        fields["rating"] = dish["rating"]
+        fields["notes"] = dish["notes"]
     if mains is None:
         return fields
     out: dict = {}
@@ -766,16 +780,18 @@ def shortlist_json(
     entries: dict[str, list[ShortlistEntry]],
     complete: Collection[str] = (),
     mains: dict[int, list[str]] | None = None,
+    memory: dict[int, dict] | None = None,
 ) -> str:
     """The shortlist as compact JSON, in a fixed order: dish types as the shortlist orders
     them, each as {"complete": bool, "candidates": [...]} with entries in rank order and
     fields in a fixed order (the dish type is the key). With `mains` (the picker's), each
     candidate also has "main", its main ingredient lines, right after "title"; the planner
-    passes none and its text is unchanged."""
+    passes none and its text is unchanged. With `memory` (the agent engine's, by recipe id),
+    each candidate ends with "rating" and "notes"; without it the text is unchanged."""
     data = {
         dish_type: {
             "complete": dish_type in complete,
-            "candidates": [_shortlist_candidate(entry, mains) for entry in items],
+            "candidates": [_shortlist_candidate(entry, mains, memory) for entry in items],
         }
         for dish_type, items in entries.items()
     }
@@ -786,12 +802,13 @@ def planner_opening(
     entries: dict[str, list[ShortlistEntry]] | None,
     summary: str,
     complete: Collection[str] = (),
+    memory: dict[int, dict] | None = None,
 ) -> str:
     """The planner's first message, built once per run: the shortlist, then the request
     summary (design 5.7: most stable first). Without a shortlist, the summary alone."""
     if entries is None:
         return summary
-    return f"{SHORTLIST_HEADER}\n{shortlist_json(entries, complete)}\n\n{summary}"
+    return f"{SHORTLIST_HEADER}\n{shortlist_json(entries, complete, memory=memory)}\n\n{summary}"
 
 
 def _split_text(spec: dict) -> str:
@@ -1714,7 +1731,10 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
                 notes, [], found.semantic_paused, found.left_out_unknown_allergens
             )
         ids = [entry.id for items in (entries or {}).values() for entry in items]
-        return planner_opening(entries, summary, complete), notes, ids
+        memory = None
+        if deps.memory_in_planning and deps.store is not None and entries is not None:
+            memory = dish_memory(session, deps.store, ids)
+        return planner_opening(entries, summary, complete, memory), notes, ids
 
     def planner_context(state: ChatState, spec: PlanSpec, vectors: dict) -> PlannerDeps:
         """The tools' runtime context for one attempt of the planner or the picker."""
@@ -1730,6 +1750,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             time_limit_min=spec.time_limit_min,
             exclude_recent_days=state["request"].get("exclude_recent_days"),
             query=state["request"].get("query"),
+            memory_store=deps.store if deps.memory_in_planning else None,
         )
 
     def plan_attempt(state: ChatState) -> dict:
