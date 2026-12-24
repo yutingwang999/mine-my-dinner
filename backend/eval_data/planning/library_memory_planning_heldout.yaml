@@ -1,0 +1,295 @@
+# Fictional evaluation library for the memory-in-planning held-out set
+# (scenarios_memory_planning_heldout.yaml). Not real recipes. Written by Claude in the main
+# session on 2026-12-24 for the user's held-out sentences; it shares no role with the
+# development library (library_memory_planning.yaml), which was looked at while building.
+#
+# The dishes that stand for each case:
+# - Fish (1, 4): 清蒸鱼, 红烧鱼块, 水煮鱼; no other dish uses fish.
+# - Favourites (2): 可乐鸡翅 and 地三鲜 (rated 5), 京酱肉丝 (rated 4); 回锅肉 (1), 黄焖鸡 (2).
+# - The quick-looking dish with a time note (3): 黑椒牛柳, stated 15 minutes and rated 5; the
+#   other quick dishes are 白灼虾, 手撕包菜, 蒜蓉油麦菜, 凉拌黄瓜, 番茄炒蛋, 蒜蓉西兰花,
+#   清炒小白菜.
+# - The chicken swap (5): 宫保鸡丁 on the plan; 香菇滑鸡 (rated 1), 黄焖鸡, 可乐鸡翅 are the
+#   other chicken dishes.
+# - The sandwich swap (6): 三明治 on the plan; 鸡蛋饼 (rated 1), 葱油饼, 火腿炒饭 are the other
+#   staple foods.
+dishes:
+  # ---- meat dishes ----
+  - title: 宫保鸡丁
+    dish_type: meat dish
+    time_min: 20
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 鸡胸肉, role: main}
+      - {name: 花生, role: secondary}
+      - {name: 干辣椒, role: seasoning}
+      - {name: 葱, role: seasoning}
+  - title: 香菇滑鸡
+    dish_type: meat dish
+    time_min: 25
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 鸡腿, role: main}
+      - {name: 香菇, role: secondary}
+      - {name: 姜, role: seasoning}
+  - title: 黄焖鸡
+    dish_type: meat dish
+    time_min: 40
+    time_source: stated
+    servings: 3
+    cookware: [砂锅]
+    lines:
+      - {name: 鸡腿, role: main}
+      - {name: 土豆, role: secondary}
+      - {name: 香菇, role: secondary}
+      - {name: 姜, role: seasoning}
+  - title: 可乐鸡翅
+    dish_type: meat dish
+    time_min: 30
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 鸡翅, role: main}
+      - {name: 可乐, role: seasoning, linked: false, optional: true}
+      - {name: 姜, role: seasoning}
+  - title: 红烧肉
+    dish_type: meat dish
+    time_min: 90
+    time_source: stated
+    servings: 3
+    cookware: [砂锅]
+    lines:
+      - {name: 五花肉, role: main}
+      - {name: 姜, role: seasoning}
+      - {name: 料酒, role: seasoning}
+  - title: 回锅肉
+    dish_type: meat dish
+    time_min: 25
+    time_source: estimated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 五花肉, role: main}
+      - {name: 青椒, role: secondary}
+      - {name: 豆瓣酱, role: seasoning}
+  - title: 京酱肉丝
+    dish_type: meat dish
+    time_min: 20
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 猪肉, role: main}
+      - {name: 大葱, role: secondary}
+      - {name: 甜面酱, role: seasoning}
+  - title: 黑椒牛柳
+    dish_type: meat dish
+    time_min: 15
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 牛肉, role: main}
+      - {name: 洋葱, role: secondary}
+      - {name: 黑胡椒, role: seasoning}
+  - title: 土豆炖牛肉
+    dish_type: meat dish
+    time_min: 80
+    time_source: stated
+    servings: 3
+    cookware: [高压锅]
+    lines:
+      - {name: 牛肉, role: main}
+      - {name: 土豆, role: secondary}
+      - {name: 姜, role: seasoning}
+  - title: 清蒸鱼
+    dish_type: meat dish
+    time_min: 20
+    time_source: stated
+    servings: 2
+    cookware: [蒸锅]
+    lines:
+      - {name: 鲈鱼, role: main}
+      - {name: 姜, role: seasoning}
+      - {name: 葱, role: seasoning}
+  - title: 红烧鱼块
+    dish_type: meat dish
+    time_min: 35
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 草鱼, role: main}
+      - {name: 姜, role: seasoning}
+      - {name: 蒜, role: seasoning}
+  - title: 水煮鱼
+    dish_type: meat dish
+    time_min: 40
+    time_source: stated
+    servings: 3
+    cookware: [炒锅]
+    lines:
+      - {name: 草鱼, role: main}
+      - {name: 干辣椒, role: seasoning}
+      - {name: 豆瓣酱, role: seasoning}
+  - title: 白灼虾
+    dish_type: meat dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [汤锅]
+    lines:
+      - {name: 虾, role: main}
+      - {name: 姜, role: seasoning}
+  # ---- vegetable dishes ----
+  - title: 手撕包菜
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 包菜, role: main}
+      - {name: 干辣椒, role: seasoning}
+      - {name: 蒜, role: seasoning}
+  - title: 蒜蓉油麦菜
+    dish_type: vegetable dish
+    time_min: 8
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 油麦菜, role: main}
+      - {name: 蒜, role: seasoning}
+  - title: 地三鲜
+    dish_type: vegetable dish
+    time_min: 30
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 茄子, role: main}
+      - {name: 土豆, role: main}
+      - {name: 青椒, role: secondary}
+  - title: 干煸四季豆
+    dish_type: vegetable dish
+    time_min: 20
+    time_source: estimated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 四季豆, role: main}
+      - {name: 干辣椒, role: seasoning}
+      - {name: 蒜, role: seasoning}
+  - title: 凉拌黄瓜
+    dish_type: vegetable dish
+    time_min: 5
+    time_source: stated
+    servings: 2
+    cookware: []
+    lines:
+      - {name: 黄瓜, role: main}
+      - {name: 蒜, role: seasoning}
+      - {name: 醋, role: seasoning}
+  - title: 番茄炒蛋
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 番茄, role: main}
+      - {name: 鸡蛋, role: main}
+  - title: 蒜蓉西兰花
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 西兰花, role: main}
+      - {name: 蒜, role: seasoning}
+  - title: 清炒小白菜
+    dish_type: vegetable dish
+    time_min: 8
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 小白菜, role: main}
+      - {name: 蒜, role: seasoning}
+  # ---- soups ----
+  - title: 番茄蛋汤
+    dish_type: soup
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [汤锅]
+    lines:
+      - {name: 番茄, role: main}
+      - {name: 鸡蛋, role: main}
+  - title: 冬瓜虾仁汤
+    dish_type: soup
+    time_min: 20
+    time_source: stated
+    servings: 2
+    cookware: [汤锅]
+    lines:
+      - {name: 冬瓜, role: main}
+      - {name: 虾, role: secondary}
+  - title: 玉米排骨汤
+    dish_type: soup
+    time_min: 90
+    time_source: stated
+    servings: 3
+    cookware: [砂锅]
+    lines:
+      - {name: 排骨, role: main}
+      - {name: 玉米, role: secondary}
+      - {name: 姜, role: seasoning}
+  # ---- staple foods ----
+  - title: 三明治
+    dish_type: staple food
+    time_min: 10
+    time_source: stated
+    servings: 1
+    cookware: [平底锅]
+    lines:
+      - {name: 面包, role: main}
+      - {name: 鸡蛋, role: secondary}
+      - {name: 火腿, role: secondary}
+      - {name: 生菜, role: secondary}
+  - title: 葱油饼
+    dish_type: staple food
+    time_min: 30
+    time_source: stated
+    servings: 2
+    cookware: [平底锅]
+    lines:
+      - {name: 面粉, role: main}
+      - {name: 葱, role: secondary}
+  - title: 鸡蛋饼
+    dish_type: staple food
+    time_min: 15
+    time_source: stated
+    servings: 2
+    cookware: [平底锅]
+    lines:
+      - {name: 面粉, role: main}
+      - {name: 鸡蛋, role: main}
+      - {name: 葱, role: seasoning}
+  - title: 火腿炒饭
+    dish_type: staple food
+    time_min: 15
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 大米, role: main}
+      - {name: 火腿, role: secondary}
+      - {name: 鸡蛋, role: secondary}
