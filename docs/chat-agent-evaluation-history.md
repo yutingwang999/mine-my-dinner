@@ -349,3 +349,32 @@ Only the new set was run: `scenarios_memory_planning.yaml` with `library_memory_
 **Workflow** (reference): it missed 1, 2, 3, 8 and 11 at least once over the two runs and passed 4–7 both times, so those four do not need memory to pass on the workflow.
 
 **Decision:** neither run is of record. 4b does not meet the changed bar (two misses besides the deferred one). The user recorded those two as known issues and moved on to the held-out set without another development run (2026-12-24).
+
+## Round 5 (2026-12-24): memory in planning, agent regression
+
+**Why:** the planner under every `make_plan` on the agent engine is now `planner_v6`, and the main agent's `search_recipes` and `make_plan` descriptions changed (design, "Bar of this plan"). Agent engine only: the workflow is unchanged (its planner opening is pinned byte for byte by a test). Run before the held-out set, so a fix found here would not spend it.
+
+**Runs** (`backend/eval_data/planning/runs/`, all `--with-embeddings`, `--engine agent`):
+
+- Branch, code `3ab313e` (this plan; `main_v4`, `planner_v6`): `20261224T124838Z-baseline`, `20261224T124918Z-counts`, `20261224T125018Z-plan2a`, `20261224T125152Z-diners`, `20261224T125343Z-parse`, `20261224T125559Z-own_rules` (each `-shortlist-vectors-agent`).
+- Control on `main` (`4a752fc`, the code before this plan: `main_v4`, `planner_v5`), from a separate worktree: `20261224T132926Z-plan2a`, `20261224T133109Z-diners`. Run because the latest recorded agent results of plan2a and diners (2026-12-05) predate `main_v4`, so they could not tell this plan's effect apart.
+- Branch again, code `7295c9d` (the same code; only run records were committed in between): `20261224T144120Z-plan2a`, `20261224T144304Z-diners`.
+
+**Results** (agent, as expected / scenarios; must-never-be-wrong failures in brackets):
+
+| Set | Latest recorded | Control on `main` | Branch, run 1 | Branch, run 2 |
+|---|---|---|---|---|
+| baseline | 7/7 (12-05) | - | 7/7 | - |
+| counts | 8/10 (12-06) | - | 9/10 | - |
+| plan2a | 17/18 (12-05) | 18/18 | 16/18 | 15/18 [1] |
+| diners | 13/17 (12-05) | 12/17 | 11/17 [1] | 12/17 |
+| parse | 7/18 (12-05) | - | 7/18 | - |
+| own_rules | 9/9 (12-07) | - | 9/9 | - |
+
+Largest call input on the branch 20,527 tokens (the budget is 32,000); no planner fallback.
+
+**Reading:** every scenario that failed on the branch but not on `main` is a main-agent choice (the counts sent to `make_plan`, a re-plan with fewer dishes, the model-call limit, an id in the reply), never a planner choice; the planner kept to every request it was given. The four branch-only misses of run 1 all passed in run 2, and four others failed instead. The one repeated failure is a recipe id in the reply ("id 15"), once in each branch run and not in the control, a leak first seen in the 2026-12-07 browser check.
+
+**Cost:** branch run 1 $0.112, control $0.050, branch run 2 $0.048 (cache-aware).
+
+**Decision (user, 2026-12-24):** run-to-run variation, no regression of record. The id leak and the lower plan2a figure go to the carryover for plan 4 ("Deferred from the main agent memory-in-planning plan"); then the held-out set.
