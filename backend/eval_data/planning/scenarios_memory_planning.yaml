@@ -3,7 +3,14 @@
 # overstep a dish named for tonight, a neutral note or a rule (8-10) (spec "Evaluation",
 # docs/superpowers/specs/2026-12-24-phase-1-main-agent-memory-in-planning-design.md). Run
 # with library_memory_planning.yaml, on both engines (`--engine both`). The workflow reads
-# ratings only and is expected to fail 1-7; that is for reference, not a bar.
+# ratings only; it runs for reference, not a bar. In the development rounds of 2026-12-24 it
+# missed 1, 2, 3, 8 and 11 at least once and passed 4-7 both times: those four do not need
+# memory to pass on the workflow.
+#
+# Scenario 2 (mem_favourites) is deferred: ratings only rank dishes the request's search
+# already found, and the shortlist is cut before the dishes rated 5 when the request's words
+# do not point to them (carryover "Ratings act only on dishes the search already found").
+# It is run and reported, and kept out of this plan's bar (`deferred_to`).
 #
 # This is the development set: Claude wrote these sentences, and they are used while
 # building. It uses the memory and date keys defined in the module docstring of
@@ -23,7 +30,9 @@
 #   hide the other pork meat dishes (辣椒炒肉, 红烧排骨, 糖醋排骨), so "pork, one meat dish"
 #   leaves exactly these two.
 # - Favourites (2): 腰果鸡丁 and 蒜蓉西兰花 (rated 5), among others rated 2-3 and unrated. Each
-#   lacks 2 items with an empty stock, level with most of its type, so both reach the shortlist.
+#   lacks 2 items with an empty stock, level with most of its type. Whether they reach the
+#   shortlist depends on the query the request gives: in the second development round the
+#   agent's query "爱吃的菜" ranked neither of them in.
 # - The weekday complaint (3): 红烧排骨 ("太费时间，工作日别做", 60 min); the other rib dish is
 #   糖醋排骨 (50 min). Ginger is in stock, so 红烧排骨 lacks 1 item and 糖醋排骨 2: without the
 #   note 红烧排骨 is the first rib dish.
@@ -67,6 +76,7 @@ scenarios:
     expect_plan: true
     expect_counts: {dishes: 2}
     expect_titles_include: [腰果鸡丁, 蒜蓉西兰花]
+    deferred_to: the tools review plan (refactor/phase-1-main-agent-tools)
     expect_locale_reply: zh
     max_model_calls: 12
     expect: '"The ones I love" is read from the ratings: the request asks for one meat dish and one vegetable dish, and both dishes rated 5 (腰果鸡丁, 蒜蓉西兰花) are in the plan, out of a library of thirty where nothing in the request points to them.'

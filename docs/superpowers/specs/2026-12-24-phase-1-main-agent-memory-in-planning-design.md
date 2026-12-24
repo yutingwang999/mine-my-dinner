@@ -135,7 +135,7 @@ Plus English versions of 1 and 6: 12 scenarios. The workflow runs them too, for 
 **Held-out set** (`scenarios_memory_planning_heldout.yaml`; the user writes the sentences, Claude sets up each case and its checks in the main session, the user confirms the expectations; subagents never open it). The situations (user, 2026-12-24):
 
 1. A stored preference and today's words partly disagree ("偏好清淡" and "来点下饭的").
-2. "老样子 / 常做的那些": dishes chosen by rating.
+2. "老样子 / 常做的那些": dishes chosen by rating. Kept after the second development round (user, 2026-12-24) and measured as it comes: it may meet the deferred gap of development scenario 2, and its result is evidence for the tools review plan, not a reason to change this plan.
 3. A high-rated dish with a complaint note, and today's conditions hit the complaint (for example short on time).
 4. A guest eats with the user: whether the user's own preferences still count.
 5. A change request with feeling ("这个上次做得不好吃，换掉") on a dish with no rating yet: only the change is checked (the dish is replaced, the new one is not rated low), not the memory write.
@@ -143,7 +143,7 @@ Plus English versions of 1 and 6: 12 scenarios. The workflow runs them too, for 
 
 **Bar of this plan** (Claude's proposal, for the user to accept with this document):
 
-- development set: the agent passes all 12, with no must-never-be-wrong failure, in the run of record;
+- development set: the agent passes all 12, with no must-never-be-wrong failure, in the run of record. Changed after the second development round (user, 2026-12-24): the agent passes 11 of 12, and the one scenario it may fail is `mem_favourites` (2), deferred to the tools review plan. Ratings only rank the dishes the request's search already found, and the shortlist is cut before the dishes rated 5 when the request's words do not point to them; changing how the shortlist is made for one scenario would change every plan, so it is not done here (carryover "Ratings act only on dishes the search already found"). The scenario stays in the set with `deferred_to`, run and reported;
 - held-out set: the agent passes at least 5 of 6, with no must-never-be-wrong failure;
 - regression on the agent engine (the planner changed under every `make_plan`): the sets the agent's latest rounds recorded for first-message planning (baseline, counts, plan2a, diners, parse, own_rules) are not worse than their latest recorded agent result (fewer passed scenarios or a new must failure counts as worse; a miss that is run-to-run variation is judged with the user). Which sets exactly is settled with the cost quote;
 - the memory development set on the agent engine is run once, since the main agent's tool descriptions change, and is not worse than round 5b. It is a check, not tuning: `main_v4` stays.
