@@ -1,0 +1,156 @@
+"""The planner's opening on the agent engine: the date, the taste preferences, the user's
+words and the assistant's brief follow the request summary. The workflow's opening is
+unchanged."""
+
+from datetime import date
+from unittest.mock import patch
+
+from langchain_core.messages import AIMessage, HumanMessage
+from sqlalchemy import delete
+
+from minemydinner.agent.graph import GraphDeps, build_graph
+from minemydinner.agent.planner_memory import PREFERENCE_TEXT_MAX, memory_lines, turn_words
+from minemydinner.agent.records import PlanningRecorder
+from minemydinner.agent.request import ACTION_MESSAGES, set_request_style
+from minemydinner.memory.store import add_taste_preference
+from minemydinner.models import AppPreference, Diner
+from langgraph.checkpoint.memory import InMemorySaver
+from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client
+from tests.planningfakes import rollback_session_factory
+from tests.recipefakes import seeded  # noqa: F401
+from tests.test_main_engine import (  # noqa: F401
+    PLAN_ARGS,
+    env,
+    make_plan_call,
+    say,
+    veg,
+)
+
+TODAY = date(2026, 12, 24)
+BRIEF = "The user usually likes light food, but asked for spicy today: follow today."
+EXACT = (
+    "Today: 2026-12-24 (Thursday)\n"
+    "The user's taste preferences (soft, the user's own):\n"
+    "- 喜欢清淡\n"
+    'The user\'s words this turn: "今天想吃辣的"\n'
+    f"The assistant's brief: {BRIEF}"
+)
+
+
+def test_memory_lines_exact():
+    assert memory_lines(TODAY, ["喜欢清淡"], "今天想吃辣的", BRIEF) == EXACT
+    assert memory_lines(TODAY, [], None, None) == (
+        "Today: 2026-12-24 (Thursday)\n"
+        "The user's taste preferences (soft, the user's own): none\n"
+        "The user's words this turn: none\n"
+        "The assistant's brief: none"
+    )
+
+
+def test_memory_lines_cut_preference():
+    out = memory_lines(TODAY, ["喜" * 120], None, None).split("\n")
+    (line,) = [x for x in out if x.startswith("- ")]
+    assert len(line) <= PREFERENCE_TEXT_MAX
+    assert PREFERENCE_TEXT_MAX == 80
+
+
+def test_turn_words():
+    assert turn_words([HumanMessage("first"), AIMessage("ok"), HumanMessage("今天想吃辣的")]) == (
+        "今天想吃辣的"
+    )
+    for texts in ACTION_MESSAGES.values():
+        for message in texts.values():
+            assert turn_words([HumanMessage("x"), HumanMessage(message)]) is None
+    assert turn_words([AIMessage("hi")]) is None
+
+
+def planner_openings(env) -> list[str]:
+    """The planner's first human message of each planner call (the main agent's system
+    prompt starts with "# Role")."""
+    return [
+        next(m.content for m in batch if m.type == "human")
+        for batch in env.model.sent
+        if batch and not (batch[0].type == "system" and batch[0].content.startswith("# Role"))
+        and any(m.type == "human" for m in batch)
+    ]
+
+
+def test_agent_opening_has_memory_lines(env, veg):  # noqa: F811
+    add_taste_preference(env.store, "喜欢清淡", None)
+    args = {"brief": BRIEF, "request": {"dishes": 1, "soups": 0}}
+    with patch("minemydinner.agent.planner_memory.app_today", return_value=TODAY):
+        say(env, "今天想吃辣的", [make_plan_call(args), final_proposal([veg.id]), AIMessage("ok")])
+    (opening,) = planner_openings(env)
+    assert opening.endswith(f"\n\n{EXACT}")
+    shortlist = opening.index("{")
+    summary = opening.index("Today:")
+    assert shortlist < summary
+
+
+def test_button_plan_has_no_words(env, veg):  # noqa: F811
+    args = {"brief": "One dish.", "request": {"dishes": 1, "soups": 0}}
+    say(env, "今天想吃辣的", [make_plan_call(args), final_proposal([veg.id]), AIMessage("ok")])
+    env.model.sent.clear()
+    say(
+        env,
+        ACTION_MESSAGES["en"]["switch_to_shopping"],
+        [final_proposal([veg.id]), AIMessage("ok")],
+    )
+    openings = planner_openings(env)
+    assert openings, "the button turn ran no plan flow"
+    assert "The user's words this turn: none" in openings[0]
+    assert "The assistant's brief: none" in openings[0]
+
+
+def test_workflow_opening_unchanged(tmp_path, session, seeded, veg):  # noqa: F811
+    session.execute(delete(AppPreference))
+    session.flush()
+    set_request_style(session, "plan_then_adjust")
+    model = ScriptedChatModel(
+        structured={
+            "Intent": [{"intent": "plan"}],
+            "FollowUpReading": [{"kind": "new_meal"}],
+            "ParsedRequest": [{"dishes": 1}],
+        },
+        replies=[final_proposal([veg.id])],
+    )
+    factory = rollback_session_factory(session)
+    client = make_llm_client(tmp_path, factory, model)
+    deps = GraphDeps(factory, client, PlanningRecorder(factory))
+    graph = build_graph(deps, InMemorySaver())
+    config = {"configurable": {"thread_id": "wf-1"}}
+    graph.invoke({"messages": [HumanMessage("one dish")], "locale": "en"}, config)
+    (call,) = [b for b in model.sent if b and "PlanProposal" in b[0].content]
+    opening = next(m.content for m in call if m.type == "human")
+    expected = (
+        "Shortlist: candidates from the user's library for each dish type this meal needs, "
+        "best first, as JSON keyed by dish type.\n"
+        '{"meat dish":{"complete":true,"candidates":[]},"vegetable dish":{"complete":true,'
+        f'"candidates":[{{"id":{veg.id},"title":"清炒白菜","time_min":null,"time_source":null,'
+        '"servings":2,"missing":[],"missing_cookware":[],"uses_expiring":[],"dislikes":[]}]}}\n\n'
+        "Plan this meal.\n"
+        "Reply locale: en\n"
+        "Mode: fridge_only\n"
+        "Headcount: 1\n"
+        "Dishes (meat plus vegetable): 1\n"
+        "Split: none (any mix of meat and vegetable dishes)\n"
+        "Soups: 0\n"
+        "Staple foods: 0, desserts: 0, snacks: 0\n"
+        "Every count is exact unless it says at least, at most, or a range.\n"
+        "Time limit: none\n"
+        "Filled by default: headcount, mode\n"
+        "Diners' dietary limits:\n"
+        "- none recorded"
+    )
+    assert opening == expected
+
+
+def test_opening_memory_text_is_prepared(env, veg, session):  # noqa: F811
+    friend = Diner(display_name="小王", is_self=False)
+    session.add(friend)
+    session.flush()
+    add_taste_preference(env.store, "小王喜欢清淡", None)
+    args = {"brief": "One dish.", "request": {"dishes": 1, "soups": 0}}
+    say(env, "一道菜", [make_plan_call(args), final_proposal([veg.id]), AIMessage("ok")])
+    (opening,) = planner_openings(env)
+    assert "Diner 2喜欢清淡" in opening and "小王" not in opening

@@ -195,7 +195,9 @@ from minemydinner.agent.request import (
 )
 from minemydinner.agent.state import ChatState
 from minemydinner.llm.client import map_strings
+from minemydinner.agent.planner_memory import memory_lines, planner_today
 from minemydinner.memory.apply import memory_rule_targets
+from minemydinner.memory.store import list_taste_preferences
 from minemydinner.memory.conflict import conflict_question, gated_decisions, with_replacements
 from minemydinner.memory.turns import (
     MEMORY_WAIT_SECONDS,
@@ -1734,7 +1736,14 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         memory = None
         if deps.memory_in_planning and deps.store is not None and entries is not None:
             memory = dish_memory(session, deps.store, ids)
-        return planner_opening(entries, summary, complete, memory), notes, ids
+        opening = planner_opening(entries, summary, complete, memory)
+        if deps.memory_in_planning and deps.store is not None:
+            preferences = [p.text for p in list_taste_preferences(deps.store)]
+            lines = memory_lines(
+                planner_today(), preferences, state.get("planner_words"), state.get("planner_brief")
+            )
+            opening = f"{opening}\n\n{lines}"
+        return opening, notes, ids
 
     def planner_context(state: ChatState, spec: PlanSpec, vectors: dict) -> PlannerDeps:
         """The tools' runtime context for one attempt of the planner or the picker."""

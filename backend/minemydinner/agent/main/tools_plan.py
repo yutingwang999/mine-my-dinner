@@ -17,6 +17,7 @@ from minemydinner.agent.main.counts import (
 )
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.planner_memory import turn_words
 from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest
 from minemydinner.agent.saving_flow import save_newest
 
@@ -58,7 +59,13 @@ def _plan_status(card: dict) -> str:
 )
 def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
     # The diner card's total starts from the headcount this request states.
-    return plan_meal(runtime, request.model_dump(), request.headcount, brief=brief)
+    return plan_meal(
+        runtime,
+        request.model_dump(),
+        request.headcount,
+        brief=brief,
+        words=turn_words(runtime.state["messages"]),
+    )
 
 
 def plan_meal(
@@ -67,6 +74,7 @@ def plan_meal(
     headcount: int | None,
     *,
     brief: str | None = None,
+    words: str | None = None,
     target: MealTarget | None = None,
     flow_extra: dict[str, Any] | None = None,
     payload_extra: dict[str, Any] | None = None,
@@ -106,6 +114,8 @@ def plan_meal(
         "locale": state.get("locale") or "en",
         "request": request,
         "parsed_headcount": headcount,
+        "planner_words": words,
+        "planner_brief": brief,
         **(flow_extra or {}),
     }
     # The flow's interrupts (style question, diner card) pause the turn here; on resume the
