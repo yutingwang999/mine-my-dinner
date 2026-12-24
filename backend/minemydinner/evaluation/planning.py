@@ -5,6 +5,15 @@ fictional recipe library, runs each scenario on a fresh thread with the real pla
 (task `planning_eval`, counted and capped), prints the results, and empties the app tables.
 `--engine` runs the scenarios on the workflow graph, the main agent (its own model calls on
 task `chat_agent_eval`), or both.
+
+Memory and date keys of a scenario (all optional; titles are library titles):
+- `ratings`: {title: score 1-5}, the dish ratings the scenario starts with.
+- `notes`: {title: [{text, complaint?}]}, newest first. An entry with no `complaint` is a page
+  note (stored with no marker); any other is a chat note, with its marker.
+- `preferences`: [text], the active taste preferences, in order.
+- `today`: a date, the app date of every turn (the real date when absent).
+Ratings are seeded on both engines; notes and preferences on the agent engine only (the
+workflow reads no memory Store).
 """
 
 import argparse
@@ -19,20 +28,22 @@ import uuid
 from collections import Counter
 import re
 from collections.abc import Callable, Collection, Iterator, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
-from datetime import datetime, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import yaml
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.store.base import BaseStore
 from langgraph.store.memory import InMemoryStore
 from langgraph.types import Command
 from sqlalchemy import create_engine, delete, func, inspect, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
+from unittest import mock
 
 from minemydinner.agent.checkpoint import open_checkpointer
 from minemydinner.agent.edits import EditError, newest_reply_id
@@ -47,7 +58,15 @@ from minemydinner.agent.graph import (
 from minemydinner.agent.diners import DinerAnswer, GuestAnswer, RuleChoice, settled_from_plan
 from minemydinner.agent.main.engine import build_main_graph, main_context
 from minemydinner.agent.main.offered import offered_scope
+from minemydinner.agent.main import turn as main_turn
 from minemydinner.agent.main.turn import AGENT_FINISH_NODE
+from minemydinner.agent import planner_memory
+from minemydinner.memory.store import (
+    PREFERENCES,
+    SEARCH_LIMIT,
+    delete_recipe_notes,
+)
+from minemydinner.memory.store import _notes_namespace as notes_namespace
 from minemydinner.agent.labels import (
     Friend,
     find_friends,
@@ -60,6 +79,7 @@ from minemydinner.agent.plan_card import client_card, meal_constraints
 from minemydinner.agent.change_text import carried_overrides, open_conflict_ids
 from minemydinner.agent.request import (
     ACTION_MESSAGES,
+    AGENT_PLANNER_PROMPT_VERSION,
     MAIN_PROMPT_VERSION,
     REQUEST_STYLES,
     ParsedRequest,
@@ -84,6 +104,7 @@ from minemydinner.models import (
     LlmCall,
     MemoryWrite,
     PlanningRun,
+    Rating,
     Recipe,
     RecipeCookware,
     RecipeIngredient,
@@ -419,6 +440,11 @@ class Scenario:
     # a note on a dish, not a lasting rule). Checked on the agent engine only; the workflow
     # engine ignores it.
     expect_no_memory: bool = False
+    # ---- memory in planning (the keys are defined in the module docstring) ----
+    ratings: dict[str, int] = field(default_factory=dict)
+    notes: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    preferences: list[str] = field(default_factory=list)
+    today: date | None = None
 
 
 def _ratio(part: float, whole: int) -> float:
@@ -1096,6 +1122,9 @@ def check_titles(scenarios: Sequence[Scenario], library_titles: Collection[str])
     """Refuse a follow-up key that names a dish the library does not hold."""
     for scenario in scenarios:
         problems = title_problems(scenario, library_titles)
+        known = set(library_titles)
+        problems += [f"ratings: {t}" for t in scenario.ratings if t not in known]
+        problems += [f"notes: {t}" for t in scenario.notes if t not in known]
         if problems:
             raise ValueError(f"Scenario {scenario.name}: not library titles: {problems}")
 
@@ -1245,8 +1274,65 @@ def reset_scenario_state(session: Session, scenario: Scenario) -> None:
         session.flush()
         for item in friend.get("rules") or []:
             session.add(_rule_row(session, diner.id, item))
+    session.execute(delete(Rating))
+    for title, score in scenario.ratings.items():
+        session.add(Rating(recipe_id=_recipe_id(session, title), score=score))
     session.commit()
     set_request_style(session, scenario.request_style)
+
+
+def _recipe_id(session: Session, title: str) -> int:
+    recipe_id = session.scalar(select(Recipe.id).where(Recipe.title == title))
+    if recipe_id is None:
+        raise ValueError(f"{title} is not a library dish")
+    return recipe_id
+
+
+SEEDED_AT = datetime(2020, 1, 1, tzinfo=UTC)
+
+
+def reset_scenario_memory(store: BaseStore, session: Session, scenario: Scenario) -> None:
+    """Empty every library dish's notes and the taste preferences in `store`, then seed the
+    scenario's. `created_at` is explicit and falls with the list position, so the lists read
+    newest first as written. A note with no `complaint` is a page note with no marker."""
+    for recipe_id in session.scalars(select(Recipe.id)):
+        delete_recipe_notes(store, recipe_id)
+    for item in store.search(PREFERENCES, limit=SEARCH_LIMIT):
+        store.delete(PREFERENCES, item.key)
+
+    def at(index: int, count: int) -> str:
+        return (SEEDED_AT + timedelta(minutes=count - index)).isoformat()
+
+    for index, text in enumerate(scenario.preferences):
+        when = at(index, len(scenario.preferences))
+        store.put(PREFERENCES, f"scenario-preference-{index}", {
+            "text": text, "created_at": when, "confirmed_at": when,
+            "status": "active", "replaced_by": None, "write_id": None,
+        })
+    for title, notes in scenario.notes.items():
+        recipe_id = _recipe_id(session, title)
+        for index, note in enumerate(notes):
+            value: dict[str, Any] = {
+                "text": note["text"], "created_at": at(index, len(notes)),
+                "source": "chat" if "complaint" in note else "page", "write_id": None,
+            }
+            if "complaint" in note:
+                value["complaint"] = bool(note["complaint"])
+            store.put(notes_namespace(recipe_id), f"scenario-note-{index}", value)
+
+
+@contextmanager
+def scenario_date(today: date | None) -> Iterator[None]:
+    """The app date of every turn set to `today` (no change when None): the context block's
+    date and the planner's opening read it. The Store's and records' times stay real."""
+    if today is None:
+        yield
+        return
+    with (
+        mock.patch.object(main_turn, "app_today", lambda settings: today),
+        mock.patch.object(planner_memory, "app_today", lambda settings: today),
+    ):
+        yield
 
 
 # ---- running ----
@@ -1769,6 +1855,8 @@ def run_scenario(
     started = time.perf_counter()
     with factory() as session:
         reset_scenario_state(session, scenario)
+        if agent:
+            reset_scenario_memory(graph.context.store, session, scenario)
         watermark = session.scalar(select(func.coalesce(func.max(LlmCall.id), 0)))
     thread_id = str(uuid.uuid4())
     config = {"configurable": {"thread_id": thread_id}}
@@ -1820,6 +1908,8 @@ def run_scenario(
             call_mark = session.scalar(select(func.coalesce(func.max(LlmCall.id), 0)))
         follow_up_sent = True
 
+    date_scope = ExitStack()
+    date_scope.enter_context(scenario_date(scenario.today))
     try:
         if scenario.library_exclude:
             hidden = hide_dishes(factory, scenario.library_exclude)
@@ -1900,6 +1990,7 @@ def run_scenario(
         # Includes AllModelsFailed and MonthlyCapExceeded: record it and go on.
         note = f"failed: {type(error).__name__}"
     finally:
+        date_scope.close()
         if hidden is not None:
             bring_back(factory, hidden)
     # The button was never offered a chance: the turn before it stopped (a question with no
@@ -2577,10 +2668,13 @@ def agent_conditions(client: LLMClient) -> dict[str, Any]:
 
     task = client.config.tasks.get(AGENT_EVAL_TASK)
     prompt = PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md"
+    planner_prompt = PROMPT_DIR / f"{AGENT_PLANNER_PROMPT_VERSION}.md"
     return {
         "model": client.config.models[task.primary].model if task else None,
         "prompt_version": MAIN_PROMPT_VERSION,
         "prompt_sha256": hashlib.sha256(prompt.read_bytes()).hexdigest(),
+        "planner_prompt_version": AGENT_PLANNER_PROMPT_VERSION,
+        "planner_prompt_sha256": hashlib.sha256(planner_prompt.read_bytes()).hexdigest(),
         "tools_version": MAIN_TOOLS_VERSION,
         "constants": {
             "MAIN_MODEL_CALL_LIMIT": main_engine.MAIN_MODEL_CALL_LIMIT,

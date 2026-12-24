@@ -53,8 +53,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
 | Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
-| Deferred from the main agent memory-in-planning plan | 12 | 0 | 0 | 0 |
-| **Total** | **334** | **48** | **12** | **148** |
+| Deferred from the main agent memory-in-planning plan | 14 | 0 | 0 | 0 |
+| **Total** | **336** | **48** | **12** | **148** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1564,3 +1564,5 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **No test for a multi-line preference or empty words (task 2 review) (→ the final review of this plan).** Whitespace joining of a cut preference and `words=""` giving `none` are untested.
 - `Open` **`planner_v6` wording a small model may misread (task 3 review) (→ this plan's development round, while `planner_v6` is not yet frozen).** "The preferences are soft taste." does not say what soft means (prefer dishes that fit them, never required); "a dish whose complaint today's conditions would hit … when another dish fits" may be read as any dish in the library. Change it only if the round's misses point there.
 - `Open` **`planner_v6` gives no tie-break between memory and the other soft signals (task 3 review) (→ this plan's development round).** Nothing says how a rating weighs against expiring stock, fewer missing ingredients or soft dislikes. Also: a stored preference that names a friend reaches the opening with the friend's label ("Diner 2喜欢清淡"), while the prompt calls the preferences the user's own.
+- `Open` **The planning runner imports the Store's private note namespace too (task 4 review) (→ the tool decoupling plan, with "The memory runner imports private helpers").** `evaluation/planning.py` imports `_notes_namespace` as `notes_namespace`, as `evaluation/memory.py` does; give it a public name in `memory/store.py`.
+- `Open` **Scenario memory keys are not checked when a scenario file loads (task 4 review) (→ any later touch of `evaluation/planning.py`).** A quoted `today` stays a string and fails mid-run, a note without `text` fails at seeding, and a score outside 1–5 is caught only by the database. Check them in `load_scenarios`, before any paid call.
