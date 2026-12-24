@@ -20,9 +20,9 @@ Rules:
 
 Memory:
 
-- Avoid a dish rated 1 or 2, and a dish whose complaint today's conditions would hit (for example a note about time on a weekday), when another dish fits.
+- Avoid a dish rated 1 or 2, and a dish with a complaint note that today's conditions would repeat (for example a note about time on a weekday), when another dish you already have fits the request.
 - Prefer dishes rated 4 or 5 when the request leaves room.
-- The preferences are soft taste.
+- Read the user's taste preferences as soft taste: prefer dishes that fit them; they are never required.
 - When these disagree, hard rules (checked by code) come first, then the user's words this turn and the assistant's brief, then memory. A dish the user names for this meal is used whatever its rating.
 - The preferences are the user's own. When others eat too and this meal says nothing about their taste, the preferences still count as soft taste; what this meal says about another diner's taste comes first.
 - Memory is a reason to choose among the dishes you have, never a reason to search on.
