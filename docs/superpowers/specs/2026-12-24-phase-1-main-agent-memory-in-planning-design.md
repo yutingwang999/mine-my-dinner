@@ -48,7 +48,9 @@ The planner and the planner's search tool are shared: the workflow's `planner` n
 
 ### Dish memory on each hit (user, 2026-12-24: option B)
 
-Each hit and each shortlist candidate gains two fields, right after its existing fields:
+Search hits already carry `rating` today (`RecipeHit.rating`, `planning/search.py`), on both engines: the planner's and the picker's `search_recipes` and the main agent's `search_recipes` all return it, and no prompt explains it. Shortlist candidates have none. So with the switch on, shortlist candidates gain `rating` and `notes`, and search hits gain `notes`; the workflow's search hits keep their `rating` as today (correction found while planning, 2026-12-24).
+
+The two fields:
 
 - `rating`: the dish's score (1–5), or `null` when it has none.
 - `notes`: a list of the dish's notes, each `{"text": ...}` with `"complaint": true` or `"complaint": false` when the note has a marker. A note with no marker (written on the recipe page, or saved before the marker existed) has **no `complaint` field** (user, 2026-12-24). The text is the planner's only clue for those.
@@ -69,8 +71,8 @@ The opening keeps its order of most stable first: shortlist, then today's reques
 
 - `The user's taste preferences (soft, the user's own):` followed by every active preference, one line each, cut to about 80 characters (Claude's call), or `none`.
 - `Today:` today's date and weekday (`app_today`), as the main agent's context block gives them (user, 2026-12-24). A model knows no date unless told, and some memory depends on it ("太费时间，工作日别做"). It comes after the shortlist and the request lines, so the daily change leaves the cached start of the opening alone.
-- `The user's words this turn:` this turn's user message, quoted, when the user typed it. It is `none` when the turn's message is a next-action button's fixed text or the flow reuses an earlier request ("plan again") (user, 2026-12-24): the button's change is already in the request lines, and the fixed text is not the user's wish. A typed message that leads to a remade plan (for example "再加两个人" through `change_diners`) is quoted.
-- `The assistant's brief:` the brief `make_plan` was called with, or `none` when the flow was started without one (a button, "plan again", a diner change that remakes the plan).
+- `The user's words this turn:` this turn's user message, quoted, when the user typed it. It is `none` when the turn's message is a next-action button's fixed text or the flow reuses an earlier request ("plan again") (user, 2026-12-24): the button's change is already in the request lines, and the fixed text is not the user's wish. On the agent engine only `make_plan` and `apply_button` start the plan flow (`change_diners` never remakes a plan: it returns `remake_advised` and the agent may call `make_plan`; correction found while planning, 2026-12-24). So `make_plan` quotes the newest user message unless it is a button's fixed text (`action_of`), and `apply_button` sends `none`.
+- `The assistant's brief:` the brief `make_plan` was called with, or `none` from `apply_button`.
 
 A retry message after failed checks is unchanged. The fallback proposal (no answer from the planner) is unchanged: it ignores memory.
 
@@ -110,7 +112,7 @@ A retry message after failed checks is unchanged. The fallback proposal (no answ
 
 The keys are documented in the new scenario file's header, as earlier sets do.
 
-**Change turns on the agent engine (user, 2026-12-24).** A change the main agent makes (`search_recipes` then `change_plan`) writes no planner run, so today the runner finds no run for the judged turn and fails the scenario (carryover "Change turns on the agent engine make no planner run…", → plan 4). This plan adds a narrow check for the agent engine only: when the judged turn has no planner run, `expect_removed` and `expect_titles_none` (and `expect_titles_include`, which works the same way) are checked against the thread's final card in the checkpoint state. Nothing else of change-turn scoring is built here; plan 4 builds the rest on top of it. Development scenario 7 and held-out situation 5 are scored this way.
+**Change turns on the agent engine (user, 2026-12-24).** A change the main agent makes (`search_recipes` then `change_plan`) writes no planner run, so today the runner finds no run for the judged turn and fails the scenario (carryover "Change turns on the agent engine make no planner run…", → plan 4). The check wanted: when the judged turn has no planner run, `expect_removed`, `expect_titles_none` and `expect_titles_include` are checked against the thread's final card. Found while planning (2026-12-24): the runner already does this. The titles are read from the shown card in the checkpoint state (`_shown_plan`), `expect_removed` compares the plan before and after from the state (`TurnFacts.before` / `after`), and `expect_plan` is skipped for a turn with no run; `own_allergy_shrimp_on_plan` passed this way in chat agent round 3. The failing change scenarios of earlier rounds fail on `expect_route` and other keys that need a planner run. So this plan adds a test that pins this for a change-only scenario on the agent engine and no new scoring code, unless that test finds a gap. Nothing else of change-turn scoring is built here. Development scenario 7 and held-out situation 5 use only those keys.
 
 **Development set** (`scenarios_memory_planning.yaml` with `library_memory_planning.yaml`, Claude writes it; user, 2026-12-24). Memory should change the plan:
 
