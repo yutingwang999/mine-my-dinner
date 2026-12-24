@@ -53,8 +53,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
 | Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
-| Deferred from the main agent memory-in-planning plan | 17 | 0 | 0 | 1 |
-| **Total** | **339** | **48** | **12** | **149** |
+| Deferred from the main agent memory-in-planning plan | 18 | 0 | 0 | 1 |
+| **Total** | **340** | **48** | **12** | **149** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1569,6 +1569,7 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **`mem_neutral_note_no_block` cannot show the note was read as neutral (task 5 review) (→ a later memory-in-planning set).** No other dish fits, so a planner that reads "下次多放葱" as a complaint keeps the dish anyway. A second makeable dish where the noted dish is the natural pick would test it.
 - `Open` **`mem_today_beats_preference` (and `_en`) do not count 鱼香肉丝 as spicy (task 5 review) (→ this plan's development round, if a plan uses it).** A plan of 鱼香肉丝 and a mild dish fails `expect_titles_any`; say in the header that it does not count, or add it.
 - `Open` **麻婆豆腐 has pork, so it could meet "想吃猪肉" in `mem_low_rated_gives_way` (and `_en`) (task 5 review) (→ this plan's development round, if it happens).** A plan of 麻婆豆腐 and a non-pork meat dish would pass without choosing between the two pork stir-fries; add 麻婆豆腐 to `library_exclude` there.
+- `Open` **The main agent's context block shows no ratings, so its reply can deny them (dev round 1) (→ plan 4, `main_v5`).** In `mem_favourites` (run `20261224T071233Z-memory_planning-shortlist-vectors-both`) the planner chose the 5-point 腰果鸡丁, but the agent's reply said "还没给我记下评分": the context block lists rules, preferences, recent dishes and notes, never ratings, and the agent read the absence as no ratings. Show the plan dishes' ratings, or tell the agent ratings exist outside its block.
 
 <details>
 <summary>Closed items (1)</summary>

@@ -576,6 +576,34 @@ def test_locale_reply_check_ignores_recipe_titles():
     assert _check(zh, _plan(["a"]), reply="今晚吃青椒肉丝", titles=zh_titles) == []
     assert _check(zh, _plan(["a"]), reply="Dinner: 青椒肉丝", titles=zh_titles) != []
 
+
+def test_english_reply_naming_library_ingredients_is_english():
+    from minemydinner.evaluation.planning import locale_problem
+
+    titles, names = ["鱼香肉丝"], ["猪肉", "木耳", "豆瓣酱"]
+    assert locale_problem("Buy 猪肉 and 木耳, plus 豆瓣酱.", "en", titles, names) is None
+    assert locale_problem("Buy 猪肉 and 木耳.", "en", titles) is not None  # names not given
+
+
+def test_english_reply_with_other_chinese_text_still_fails():
+    from minemydinner.evaluation.planning import locale_problem
+
+    problem = locale_problem("Buy 猪肉 and 青菜 today.", "en", ["鱼香肉丝"], ["猪肉"])
+    assert problem and "ingredient names" in problem
+
+
+def test_ingredient_names_are_not_dish_names_in_note_flags():
+    from minemydinner.evaluation.planning import library_ingredient_names, note_flags
+
+    library = [{"title": "鱼香肉丝", "lines": [{"name": "猪肉"}, {"name": "木耳"}]}]
+    names = library_ingredient_names(library)
+    assert names == ["木耳", "猪肉"]
+    assert note_flags("Buy 猪肉 and 木耳.", ["鱼香肉丝"], ["鱼香肉丝"], "en", names) == []
+    # Titles alone still drive outside_dish; an ingredient name that is not a title is no dish.
+    assert note_flags("Maybe 鱼香肉丝 too.", [], ["鱼香肉丝"], "en", names) == ["outside_dish"]
+    assert note_flags("Buy 猪肉.", [], ["鱼香肉丝", "猪肉"], "en") == ["outside_dish"]
+    assert note_flags("Buy 猪肉.", [], ["鱼香肉丝"], "en", names) == []
+
 # ---- run folders ----
 
 REPLY = "SECRET-MODEL-REPLY 今晚吃饭"

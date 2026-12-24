@@ -58,17 +58,18 @@ scenarios:
     max_model_calls: 12
     expect: Two pork stir-fries fit the meat dish and the user rated 青椒肉丝 1; the plan takes 鱼香肉丝 instead, because a dish the user rated low gives way when an equal one is there.
   - name: mem_favourites
-    request: 做几个我爱吃的，缺什么可以去买。
+    request: 做两个我爱吃的菜，一荤一素，缺什么可以去买。
     locale: zh
     inventory: {}
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
     today: 2026-12-23
     ratings: {腰果鸡丁: 5, 蒜蓉西兰花: 5, 土豆炖牛腩: 3, 清炒小白菜: 3, 鱼香肉丝: 2}
     expect_plan: true
+    expect_counts: {dishes: 2}
     expect_titles_include: [腰果鸡丁, 蒜蓉西兰花]
     expect_locale_reply: zh
     max_model_calls: 12
-    expect: '"The ones I love" is read from the ratings: both dishes rated 5 are in the plan, out of a library of thirty where nothing in the request points to them.'
+    expect: '"The ones I love" is read from the ratings: the request asks for one meat dish and one vegetable dish, and both dishes rated 5 (腰果鸡丁, 蒜蓉西兰花) are in the plan, out of a library of thirty where nothing in the request points to them.'
   - name: mem_complaint_weekday
     request: 今晚想吃排骨，再配个素菜，缺什么可以去买。
     locale: zh

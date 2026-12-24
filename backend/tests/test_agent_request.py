@@ -657,6 +657,8 @@ def test_planner_v3_and_v4_are_frozen_and_planner_v5_is_current():
 def test_planner_v6_keeps_planner_v5():
     """planner_v6, the agent engine's planner prompt, is every planner_v5 line in order plus
     the memory additions; the workflow's version label is unchanged."""
+    import hashlib
+
     assert AGENT_PLANNER_PROMPT_VERSION == "planner_v6"
     v5 = (PROMPT_DIR / "planner_v5.md").read_text(encoding="utf-8").split("\n")
     v6_text = load_prompt("agent_planner")
@@ -673,6 +675,11 @@ def test_planner_v6_keeps_planner_v5():
     assert v6_text.index("Memory:") < v6_text.index("Your final answer")
     assert "红烧肉记得少放盐" in v6_text
     assert "planner_v6" not in PROMPT_VERSION and "planner_v6" not in PROMPT_VERSIONS.values()
+    # planner_v6 is frozen: the memory-in-planning dev run of 2026-12-24 used it.
+    v6_bytes = (PROMPT_DIR / "planner_v6.md").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(v6_bytes).hexdigest() == (
+        "ef20aff9a0e56acfa6e04c96212341c82557d86223f579fb9616c4facb8d7096"
+    )
 
 
 def _pick_v4_and_v5() -> tuple[str, str]:

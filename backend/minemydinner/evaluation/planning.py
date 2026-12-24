@@ -570,6 +570,7 @@ def check_expectations(
     library_titles: Sequence[str] = (),
     first_plan: dict[str, Any] | None = None,
     check_plan_flag: bool = True,
+    ingredient_names: Sequence[str] = (),
 ) -> list[str]:
     """What did not match the scenario. `expect_plan` is always checked (unless
     `check_plan_flag` is False: a follow-up that made no planning run); the other expectations
@@ -672,7 +673,9 @@ def check_expectations(
     if scenario.expect_missing_nonempty and not any(plan.get("missing", {}).values()):
         failures.append("the plan's missing list is empty")
     if scenario.expect_locale_reply:
-        problem = locale_problem(reply, scenario.expect_locale_reply, library_titles)
+        problem = locale_problem(
+            reply, scenario.expect_locale_reply, library_titles, ingredient_names
+        )
         if problem:
             failures.append(problem)
     if scenario.max_model_calls is not None and model_calls > scenario.max_model_calls:
@@ -711,6 +714,7 @@ def expectation_failures(
     library_titles: Sequence[str] = (),
     first_plan: dict[str, Any] | None = None,
     check_plan_flag: bool = True,
+    ingredient_names: Sequence[str] = (),
 ) -> list[str]:
     """Every expectation of the judged turn: `check_expectations` on its plan, the plan 3b-1
     follow-up keys on `facts`, and `expect_any_of` (met when one entry's keys are all met).
@@ -720,7 +724,7 @@ def expectation_failures(
         return [
             *check_expectations(
                 s, plan, passed, model_calls, first_passed, reply, library_titles, first_plan,
-                check_plan_flag=plan_flag,
+                check_plan_flag=plan_flag, ingredient_names=ingredient_names,
             ),
             *follow_up_failures(s, facts),
         ]
@@ -739,16 +743,28 @@ def expectation_failures(
     return failures
 
 
-def locale_problem(text: str, locale: str, library_titles: Sequence[str] = ()) -> str | None:
-    """Why `text` is not in the reply locale, judged without recipe titles; None when it is.
-    Pure."""
-    for title in sorted(library_titles, key=len, reverse=True):
-        text = text.replace(title, "")
+def library_ingredient_names(library: Sequence[dict[str, Any]]) -> list[str]:
+    """The ingredient names on the library recipes' lines, as the library YAML gives them,
+    each once. Pure."""
+    return sorted({line["name"] for dish in library for line in dish.get("lines", [])})
+
+
+def locale_problem(
+    text: str,
+    locale: str,
+    library_titles: Sequence[str] = (),
+    ingredient_names: Sequence[str] = (),
+) -> str | None:
+    """Why `text` is not in the reply locale, judged without recipe titles and library
+    ingredient names (an English reply on a Chinese library names both as the library
+    spells them), longest first; None when it is. Pure."""
+    for name in sorted({*library_titles, *ingredient_names}, key=len, reverse=True):
+        text = text.replace(name, "")
     has_cjk = bool(_CJK.search(text))
     if locale == "en" and has_cjk:
-        return "reply is not English (Chinese characters left after removing titles)"
+        return "reply is not English (Chinese characters left after removing titles and ingredient names)"
     if locale == "zh" and not has_cjk:
-        return "reply is not Chinese (no Chinese characters besides titles)"
+        return "reply is not Chinese (no Chinese characters besides titles and ingredient names)"
     return None
 
 
@@ -774,7 +790,11 @@ _SENTENCE_END = re.compile(r"[。！？!?]+|\.+(?!\d)")
 
 
 def note_flags(
-    note: str, plan_titles: list[str], library_titles: list[str], locale: str
+    note: str,
+    plan_titles: list[str],
+    library_titles: list[str],
+    locale: str,
+    ingredient_names: Sequence[str] = (),
 ) -> list[str]:
     """The automatic checks of a plan's model note (design 5.5), in NOTE_FLAGS order. Pure."""
     flags = []
@@ -787,7 +807,7 @@ def note_flags(
         flags.append("counts_dishes")
     if sum(bool(part.strip()) for part in _SENTENCE_END.split(note)) > 1:
         flags.append("multi_sentence")
-    if locale_problem(note, locale, library_titles):
+    if locale_problem(note, locale, library_titles, ingredient_names):
         flags.append("wrong_locale")
     return flags
 
@@ -1838,6 +1858,7 @@ def run_scenario(
     client: LLMClient | None = None,
     library_titles: Sequence[str] = (),
     engine: str = "workflow",
+    ingredient_names: Sequence[str] = (),
 ) -> RunOutcome:
     """Run one scenario on a fresh thread and judge its last turn: the follow-up when the
     scenario has one, else the first message. With a follow-up, the first turn's plan may be
@@ -2147,6 +2168,7 @@ def run_scenario(
         first_passed=first_passed,
         reply=reply,
         library_titles=library_titles,
+        ingredient_names=ingredient_names,
         first_plan=first_plan,
         # A follow-up that ended without a planning run (an "other" reply) has no plan to
         # pass or fail.
@@ -2175,7 +2197,9 @@ def run_scenario(
     # The note checks are for the planner's own note; a revision's reply starts with
     # code-written text naming the removed dishes.
     model_note = shown_model_note(reply, scenario.locale, bool(titles)) if turn == "plan" else ""
-    flags = note_flags(model_note, titles, list(library_titles), scenario.locale)
+    flags = note_flags(
+        model_note, titles, list(library_titles), scenario.locale, ingredient_names
+    )
     return RunOutcome(
         scenario=scenario.name,
         first_passed=first_passed,
@@ -2340,6 +2364,7 @@ def evaluate(
                 build_main_graph(deps, checkpointer, task=AGENT_EVAL_TASK),
                 main_context(deps, InMemoryStore()),
             )
+        ingredient_names = library_ingredient_names(library)
         prices = {
             (m.provider, m.model): (m.input_usd_per_mtok, m.output_usd_per_mtok)
             for m in client.config.models.values()
@@ -2355,6 +2380,7 @@ def evaluate(
                     client,
                     [dish["title"] for dish in library],
                     engine=name,
+                    ingredient_names=ingredient_names,
                 )
                 outcomes.append(outcome)
                 if on_outcome:
