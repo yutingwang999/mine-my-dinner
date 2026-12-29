@@ -19,7 +19,7 @@ from minemydinner.planning.composition import (
 )
 from minemydinner.planning.context import PlanningContext
 from minemydinner.planning.named import recipes_using
-from minemydinner.planning.search import FIRM_TIME_SOURCES, RecipeHit, search_recipes
+from minemydinner.planning.search import RecipeHit, over_time_limit, search_recipes
 from minemydinner.planning.stock import is_available
 from minemydinner.planning.validate import PlanSpec
 
@@ -109,11 +109,6 @@ def needed_dish_types(spec: PlanSpec) -> list[str]:
     return sorted({dish_type for unit in _units(spec) for dish_type in unit.dish_types})
 
 
-def _fits_time(hit: RecipeHit, limit: int) -> bool:
-    firm = hit.time_source in FIRM_TIME_SOURCES and hit.time_min is not None
-    return not firm or hit.time_min <= limit
-
-
 def _has_inventory(ctx: PlanningContext) -> bool:
     return any(ingredient_id not in ctx.always_in_stock for ingredient_id in ctx.stock)
 
@@ -192,7 +187,8 @@ def check_feasibility(
         # would not meet the limit.
         timed = (pool(unit, makeable_only=True) if stock_checks else []) or safe
         if spec.time_limit_min is not None and not any(
-            _fits_time(hit, spec.time_limit_min) for hit in timed
+            not over_time_limit(hit.time_min, hit.time_source, spec.time_limit_min)
+            for hit in timed
         ):
             found.append(
                 Shortfall("time_limit", unit.category, unit.needed, 0, minimum=unit.minimum)
