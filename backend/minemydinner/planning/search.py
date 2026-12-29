@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from minemydinner.extraction.normalize import all_terms, match_ingredient
 from minemydinner.llm.client import AllModelsFailed, LLMClient, MonthlyCapExceeded
-from minemydinner.models import MealPlan, MealPlanItem, Rating, Recipe, RecipeIngredient
+from minemydinner.models import Rating, Recipe, RecipeIngredient
 from minemydinner.agent.labels import current_table
 from minemydinner.planning.context import PlanningContext, diner_codes
 from minemydinner.planning.dietary import DietaryCheck, check_recipes
 from minemydinner.planning.named import recipes_using, uses_clause
+from minemydinner.planning.saved_plans import saved_plan_items
 from minemydinner.planning.stock import compute_missing, missing_cookware
 from minemydinner.planning.validate import EXPIRY_SOON_DAYS
 
@@ -202,15 +203,8 @@ def search_recipes(
             candidates = candidates.where(uses_clause(session, ctx, name, unresolved))
     if exclude_recent_days is not None:
         since = datetime.now(timezone.utc) - timedelta(days=exclude_recent_days)
-        recent = (
-            select(MealPlanItem.recipe_id)
-            .join(MealPlan, MealPlan.id == MealPlanItem.plan_id)
-            .where(MealPlan.confirmed_at >= since, MealPlanItem.recipe_id.is_not(None))
-        )
-        own_plan_id = ctx.constraints.own_plan_id
-        if own_plan_id is not None:
-            recent = recent.where(MealPlan.id != own_plan_id)
-        candidates = candidates.where(Recipe.id.not_in(recent))
+        recent = saved_plan_items(since, ctx.constraints.own_plan_id).subquery()
+        candidates = candidates.where(Recipe.id.not_in(select(recent.c.recipe_id)))
     by_id = {row.id: row for row in session.execute(candidates)}
     # Rating, then recency: the last tie-breaker.
     position = {recipe_id: index for index, recipe_id in enumerate(by_id)}
