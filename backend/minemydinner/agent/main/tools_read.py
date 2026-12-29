@@ -8,9 +8,12 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, tool
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.change_text import DISH_TYPE_WORDS
 from minemydinner.agent.main.context import label_table, rule_text, self_diner_id
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.plan_card import meal_constraints
+from minemydinner.constants import DISH_TYPES
+from minemydinner.dish_types import PLANNER_DISH_TYPES
 from minemydinner.planning.context import (
     MEAL_CODE,
     MEAL_KEY,
@@ -27,6 +30,29 @@ GET_RECIPE = "get_recipe"
 GET_INVENTORY = "get_inventory"
 SEARCH_LIMIT = 20
 _HIT_FIELDS = [f.name for f in dataclasses.fields(RecipeHit)]
+# The words a `dish_type` argument is also read from, folded to lower case.
+_TYPE_BY_WORD = {
+    **{word.lower(): kind for kind, words in DISH_TYPE_WORDS.items() for word in words},
+    "meat": "meat dish",
+    "vegetable": "vegetable dish",
+    "veg": "vegetable dish",
+    "staple": "staple food",
+    "other": "other",
+}
+
+
+def resolve_dish_type(value: str | None) -> tuple[str | None, bool]:
+    """`(dish type or None for no filter, ok)`. `ok` is False for a word that names no type;
+    an English plural (-s, -es) is read as its singular."""
+    if value is None or not value.strip():
+        return None, True
+    if value in DISH_TYPES:
+        return value, True
+    word = value.strip().lower()
+    for form in (word, word.removesuffix("s"), word.removesuffix("es")):
+        if form in _TYPE_BY_WORD:
+            return _TYPE_BY_WORD[form], True
+    return None, False
 
 
 def _constraints(session: Session, state: dict) -> MealConstraints:
@@ -84,6 +110,9 @@ def search_recipes_tool(
     state = runtime.state
 
     def body(session: Session) -> dict:
+        kind, known = resolve_dish_type(dish_type)
+        if not known:
+            return {"error": "unknown_dish_type", "dish_types": list(PLANNER_DISH_TYPES)}
         ctx = load_planning_context(session, _constraints(session, state))
         result = search_recipes(
             session,
@@ -92,7 +121,7 @@ def search_recipes_tool(
             query=query,
             max_time=max_time,
             must_use=must_use or None,
-            dish_types=[dish_type] if dish_type else None,
+            dish_types=[kind] if kind else None,
             limit=SEARCH_LIMIT,
             show_blocked=True,
         )
