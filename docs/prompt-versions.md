@@ -8,6 +8,14 @@ A prompt version that any record has used is never edited. Records are rows in t
 
 Only while no record has used a version may it be edited in place.
 
+## Prompt hashes in run records
+
+Changed 2026-12-29:
+
+- Run records written from this change on hash prompt files with CRLF read as LF (`prompt_sha256` in `backend/minemydinner/prompt_hash.py`), as the frozen-prompt tests do.
+- Earlier records keep their raw-byte hashes, except the main-prompt hash of memory evaluation runs on the agent engine, which already read CRLF as LF (since 2026-12-07).
+- For a file that was LF in the working tree both give the same value, so the `ef20…` hash of `planner_v6` in its development and held-out runs is its LF hash.
+
 ## The composite label
 
 `PROMPT_VERSIONS` maps each planning prompt in use to its current version, in the order route, parse, planner, follow_up, pick. `PROMPT_VERSION` joins them with `+`; today it is `route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6`. Every planning run records the whole label, so a new plan's record names the follow-up and pick versions too, and a change's record names the planner version, though each run uses only some of them. The revise prompts (`revise_v1` to `revise_v4`) stay as files, the record of the runs that used them; since plan 3b-2 Task 8 no step loads them, so they left the label.

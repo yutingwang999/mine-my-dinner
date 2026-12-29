@@ -238,6 +238,7 @@ from minemydinner.models import (
 from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.validate import validate_plan
+from minemydinner.prompt_hash import is_prompt_file, prompt_sha256
 from minemydinner.recipes.embedding import embedding_text, try_embed_recipe
 from minemydinner.seed import ensure_self_diner, seed_all
 from minemydinner.settings import app_zone, get_settings
@@ -1925,16 +1926,15 @@ def _file_info(path: Path) -> dict[str, str]:
         shown = path.resolve().relative_to(REPO_ROOT).as_posix()
     except ValueError:
         shown = path.name
+    if is_prompt_file(path):
+        return {"path": shown, "sha256": prompt_sha256(path)}
     return {"path": shown, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
 def prompt_files() -> dict[str, str]:
     """The sha256 of each prompt file the run uses: the memory, match and conflict prompts."""
     names = [MEMORY_PROMPT_VERSION, MATCH_PROMPT_VERSION, CONFLICT_PROMPT_VERSION]
-    return {
-        f"{name}.md": hashlib.sha256((PROMPT_DIR / f"{name}.md").read_bytes()).hexdigest()
-        for name in names
-    }
+    return {f"{name}.md": prompt_sha256(PROMPT_DIR / f"{name}.md") for name in names}
 
 
 def case_entries(
@@ -1974,8 +1974,7 @@ def case_entries(
 def main_prompt_sha256() -> str:
     """The sha256 of the main agent's prompt file with CRLF read as LF, so the hash does not
     depend on how a checkout writes line ends."""
-    raw = (AGENT_PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md").read_bytes().decode("utf-8")
-    return hashlib.sha256(raw.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+    return prompt_sha256(AGENT_PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md")
 
 
 def agent_run_conditions(

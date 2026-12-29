@@ -115,9 +115,8 @@ def test_no_date_changes_nothing():
 
 
 def test_agent_conditions_record_the_planner_prompt():
-    import hashlib
-
     from minemydinner.agent.request import AGENT_PLANNER_PROMPT_VERSION, PROMPT_DIR
+    from minemydinner.prompt_hash import prompt_sha256
 
     class Config:
         tasks: dict = {}
@@ -127,8 +126,7 @@ def test_agent_conditions_record_the_planner_prompt():
 
     conditions = agent_conditions(Client())
     assert conditions["planner_prompt_version"] == AGENT_PLANNER_PROMPT_VERSION == "planner_v6"
-    raw = (PROMPT_DIR / "planner_v6.md").read_bytes()
-    assert conditions["planner_prompt_sha256"] == hashlib.sha256(raw).hexdigest()
+    assert conditions["planner_prompt_sha256"] == prompt_sha256(PROMPT_DIR / "planner_v6.md")
 
 
 def test_change_only_scenario_judged_from_the_card():

@@ -145,6 +145,7 @@ from minemydinner.planning.shortlist import (
     main_groups,
 )
 from minemydinner.planning.validate import PlanSpec, validate_plan
+from minemydinner.prompt_hash import is_prompt_file, prompt_sha256
 from minemydinner.seed import seed_all
 from minemydinner.settings import Settings, get_settings
 
@@ -2583,6 +2584,8 @@ def _file_info(path: Path) -> dict[str, str]:
         shown = path.resolve().relative_to(REPO_ROOT).as_posix()
     except ValueError:
         shown = path.name
+    if is_prompt_file(path):
+        return {"path": shown, "sha256": prompt_sha256(path)}
     return {"path": shown, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
@@ -2652,7 +2655,7 @@ def run_info(
             "prompt_version": PROMPT_VERSION,
             "prompt_versions": dict(PROMPT_VERSIONS),
             "prompt_files": {
-                path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in prompt_files()
+                path.name: prompt_sha256(path) for path in prompt_files()
             },
             # Plan 3b-2 spec 6: each prompt's length in characters, as load_prompt reads it.
             "prompt_lengths": {
@@ -2698,9 +2701,9 @@ def agent_conditions(client: LLMClient) -> dict[str, Any]:
     return {
         "model": client.config.models[task.primary].model if task else None,
         "prompt_version": MAIN_PROMPT_VERSION,
-        "prompt_sha256": hashlib.sha256(prompt.read_bytes()).hexdigest(),
+        "prompt_sha256": prompt_sha256(prompt),
         "planner_prompt_version": AGENT_PLANNER_PROMPT_VERSION,
-        "planner_prompt_sha256": hashlib.sha256(planner_prompt.read_bytes()).hexdigest(),
+        "planner_prompt_sha256": prompt_sha256(planner_prompt),
         "tools_version": MAIN_TOOLS_VERSION,
         "constants": {
             "MAIN_MODEL_CALL_LIMIT": main_engine.MAIN_MODEL_CALL_LIMIT,

@@ -23,6 +23,7 @@ from minemydinner.agent.main.turn import GUARANTEE_REPLY, LIMIT_REPLY
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import MAIN_PROMPT_VERSION, set_request_style
 from minemydinner.models import AppPreference, Diner
+from minemydinner.prompt_hash import prompt_sha256
 from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client
 from tests.planningfakes import (
     L,
@@ -501,8 +502,6 @@ def test_save_plan_in_the_turn_that_made_the_plan_is_refused(env, veg):
 
 
 def test_used_main_prompts_are_frozen():
-    import hashlib
-
     from minemydinner.agent.request import PROMPT_DIR
 
     # Each was used by records, so a change is a new version, never an edit: main_v1 by
@@ -517,8 +516,7 @@ def test_used_main_prompts_are_frozen():
         "main_v4": "0d26ccb2d2147b892f5b3bc069a6870799f663679b5b8f60ed6154b9a844fcd1",
     }
     for version, digest in frozen.items():
-        text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
-        assert hashlib.sha256(text).hexdigest() == digest, version
+        assert prompt_sha256(PROMPT_DIR / f"{version}.md") == digest, version
 
 
 def test_main_prompt_names_every_tool():
