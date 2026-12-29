@@ -32,8 +32,17 @@ from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
-from minemydinner.agent.main.tools_memory import MEMORY_TOOL_NAMES, user_index
-from minemydinner.agent.main.tools_plan import SAVE_PLAN
+from minemydinner.agent.main.tools_change import CHANGE_PLAN, CONFIRM_CONFLICTS
+from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
+from minemydinner.agent.main.tools_counts import CHANGE_COUNTS
+from minemydinner.agent.main.tools_diners import CHANGE_DINERS
+from minemydinner.agent.main.tools_memory import (
+    MEMORY_TOOL_NAMES,
+    OFFER_ALLERGY,
+    SAVE_RULE,
+    user_index,
+)
+from minemydinner.agent.main.tools_plan import MAKE_PLAN, SAVE_PLAN
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
@@ -56,20 +65,20 @@ GUARANTEE_REPLY = {
 # Tools that raise interrupts: they run alone among non-memory calls. A memory call may run
 # beside one: a resume never runs a sibling twice, and if one is ever run again (a crash before
 # its result is saved), it writes nothing.
-SOLO_TOOLS = {"make_plan", "confirm_conflicts", "change_diners", APPLY_BUTTON}
+SOLO_TOOLS = {MAKE_PLAN, CONFIRM_CONFLICTS, CHANGE_DINERS, APPLY_BUTTON}
 # The memory tools that write a rule or allergy line: the line may fix the current plan
 # (`tools_memory._fix_plan`), and a plan made or changed after it must follow it. Of one model
 # message the first of them runs, and the message's other plan-writing and solo calls do not.
-RULE_TOOLS = frozenset({"save_rule", "offer_allergy"})
+RULE_TOOLS = frozenset({SAVE_RULE, OFFER_ALLERGY})
 # Tools that write the plan (`current_plan`, `plan_versions`, `turn_card`, which have no
 # reducer): one model message runs at most one of them.
 PLAN_WRITING_TOOLS = {
-    "make_plan",
-    "change_plan",
-    "confirm_conflicts",
-    "change_conditions",
-    "change_counts",
-    "change_diners",
+    MAKE_PLAN,
+    CHANGE_PLAN,
+    CONFIRM_CONFLICTS,
+    CHANGE_CONDITIONS,
+    CHANGE_COUNTS,
+    CHANGE_DINERS,
     APPLY_BUTTON,
     *RULE_TOOLS,
 }

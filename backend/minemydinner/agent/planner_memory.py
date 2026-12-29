@@ -10,6 +10,7 @@ from langchain_core.messages import BaseMessage, HumanMessage
 from minemydinner.agent.actions import action_of
 from minemydinner.agent.request import REPLAN_MESSAGE
 from minemydinner.settings import app_today, get_settings
+from minemydinner.text_lines import one_line
 
 PREFERENCE_TEXT_MAX = 80
 
@@ -20,10 +21,6 @@ def planner_today() -> date:
     return app_today(get_settings())
 
 
-def _one_line(text: str, limit: int) -> str:
-    return " ".join(text.split())[:limit]
-
-
 def memory_lines(
     today: date, preferences: Sequence[str], words: str | None, brief: str | None
 ) -> str:
@@ -31,7 +28,7 @@ def memory_lines(
     if preferences:
         lines.append(_PREFERENCES_HEADER)
         # "- " counts toward the limit: a line is at most PREFERENCE_TEXT_MAX characters.
-        lines.extend(f"- {_one_line(p, PREFERENCE_TEXT_MAX - 2)}" for p in preferences)
+        lines.extend(f"- {one_line(p, PREFERENCE_TEXT_MAX - 2)}" for p in preferences)
     else:
         lines.append(f"{_PREFERENCES_HEADER} none")
     quoted = f'"{words}"' if words else "none"
@@ -40,7 +37,7 @@ def memory_lines(
     return "\n".join(lines)
 
 
-def turn_words(messages: Sequence[BaseMessage]) -> str | None:
+def newest_user_words(messages: Sequence[BaseMessage]) -> str | None:
     """The newest user message's text, or None when it is a fixed text: a button's or "plan
     again"."""
     for message in reversed(messages):

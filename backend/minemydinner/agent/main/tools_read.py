@@ -17,11 +17,14 @@ from minemydinner.planning.context import (
     MealConstraints,
     load_planning_context,
 )
-from minemydinner.planning.dish_memory import dish_memory
+from minemydinner.planning.dish_memory import dish_memory, hit_notes
 from minemydinner.planning.inventory import inventory_snapshot
 from minemydinner.planning.search import BlockedHit, RecipeHit, recipe_detail, search_recipes
 from minemydinner.planning.tools import run_tool
 
+SEARCH_RECIPES = "search_recipes"
+GET_RECIPE = "get_recipe"
+GET_INVENTORY = "get_inventory"
 SEARCH_LIMIT = 20
 _HIT_FIELDS = [f.name for f in dataclasses.fields(RecipeHit)]
 
@@ -56,7 +59,7 @@ def _blocked(session: Session, state: dict, hit: BlockedHit) -> list[dict]:
 
 
 @tool(
-    "search_recipes",
+    SEARCH_RECIPES,
     description=(
         "Search the recipe library. Dishes a diner of the meal cannot eat are included, "
         "marked: blocked lists each diner and the rule that blocks the dish, and "
@@ -102,7 +105,7 @@ def search_recipes_tool(
                     **{name: getattr(hit, name) for name in _HIT_FIELDS},
                     "blocked": _blocked(session, state, hit),
                     "unknown_allergens": list(hit.blocked_unknown),
-                    "notes": memory[hit.id]["notes"],
+                    **hit_notes(memory, hit.id),
                 }
             )
         return {
@@ -115,7 +118,7 @@ def search_recipes_tool(
 
 
 @tool(
-    "get_recipe",
+    GET_RECIPE,
     description=(
         "Read one recipe: lines, cookware, tags, and a short steps summary. Returns "
         '{"error": "not_found"} for an unknown id.'
@@ -130,7 +133,7 @@ def get_recipe(runtime: ToolRuntime[MainDeps], recipe_id: int) -> dict:
 
 
 @tool(
-    "get_inventory",
+    GET_INVENTORY,
     description=(
         "List what is in stock: ingredients with amounts and expiry dates, the always-in-stock "
         "list, and the owned cookware."

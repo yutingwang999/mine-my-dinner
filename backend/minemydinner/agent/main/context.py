@@ -29,6 +29,7 @@ from minemydinner.planning.context import (
     load_planning_context,
 )
 from minemydinner.settings import get_settings
+from minemydinner.text_lines import one_line
 
 
 def self_diner_id(session: Session) -> int | None:
@@ -187,10 +188,6 @@ MEMORY_BLOCK_MAX_CHARS = 6000
 OFFERED_MARK = "(offered, not yet confirmed)"
 
 
-def _one_line(text: str) -> str:
-    return " ".join(text.split())
-
-
 def _rules_line(session: Session, locale: str) -> str:
     """The user's own rules: the saved ones, then the allergies offered in this thread that wait
     for the user's answer (marked). They are also among the "Who eats" rules of Diner 1 while
@@ -237,15 +234,15 @@ def _note_lines(session: Session, store: BaseStore, values: dict) -> list[tuple[
         if dish.recipe_id in shown or not notes:
             continue
         shown.add(dish.recipe_id)
-        body = "; ".join(f"{note.label} {_one_line(note.text)}" for note in notes)
-        lines.append((f"- {dish.recipe_id} {_one_line(dish.title)}: {body}", len(notes)))
+        body = "; ".join(f"{note.label} {one_line(note.text)}" for note in notes)
+        lines.append((f"- {dish.recipe_id} {one_line(dish.title)}: {body}", len(notes)))
     return lines
 
 
 def _memory_lines(session: Session, store: BaseStore, values: dict, locale: str) -> list[str]:
     rules = _rules_line(session, locale)
     preferences = [
-        f"- {item.key}: {_one_line(item.text)}" for item in list_taste_preferences(store)
+        f"- {item.key}: {one_line(item.text)}" for item in list_taste_preferences(store)
     ]
     recent = _recent_lines(recent_dishes(session, get_settings()))
     notes = _note_lines(session, store, values)

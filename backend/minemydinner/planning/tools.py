@@ -23,7 +23,7 @@ from minemydinner.dish_types import PlannerDishType
 from minemydinner.llm.client import LLMClient
 from minemydinner.models import Recipe
 from minemydinner.planning.context import MealConstraints, load_planning_context
-from minemydinner.planning.dish_memory import dish_memory
+from minemydinner.planning.dish_memory import dish_memory, hit_notes
 from minemydinner.planning.fingerprint import spec_fingerprint
 from minemydinner.planning.inventory import (
     InventoryChange,
@@ -319,9 +319,7 @@ def search_recipes_tool(
         hits: list = result.hits
         if deps.memory_store is not None:
             memory = dish_memory(session, deps.memory_store, [h.id for h in hits])
-            hits = [
-                {**_default(hit), "notes": memory[hit.id]["notes"]} for hit in hits
-            ]
+            hits = [{**_default(hit), **hit_notes(memory, hit.id)} for hit in hits]
         return {
             "hits": hits,
             "left_out_unknown_allergens": [e.title for e in result.left_out_unknown_allergens],

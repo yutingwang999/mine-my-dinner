@@ -21,11 +21,13 @@ from minemydinner.agent.main.changes import (
 )
 from minemydinner.agent.main.context import conflict_code, rule_text
 from minemydinner.agent.main.state import MainDeps
-from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.main.tool_message import has_dishes, no_plan_command, tool_message
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.models import Recipe
 from minemydinner.planning.context import load_planning_context
 
+CHANGE_PLAN = "change_plan"
+CONFIRM_CONFLICTS = "confirm_conflicts"
 # The key of the resume value that confirms conflicts: {"confirm": [Conflict dumps]}, the
 # conflicts the user saw and confirmed.
 CONFIRM = "confirm"
@@ -42,7 +44,7 @@ _ARGS_TEXT = (
 )
 
 
-def turn_words(state: dict) -> str:
+def turn_user_text(state: dict) -> str:
     """This turn's user text: the user's messages that started the turn."""
     before = state["messages"][: state.get("turn_start", 0)]
     words: list[str] = []
@@ -86,7 +88,7 @@ def _change(
             dict(state),
             change,
             confirmed,
-            turn_words(state),
+            turn_user_text(state),
             state.get("locale") or "en",
         )
         shown = [_model_conflict(session, state, c) for c in outcome.needs_confirmation]
@@ -137,13 +139,6 @@ def _result(
     return Command(update=update)
 
 
-def _no_plan(runtime: ToolRuntime[MainDeps]) -> Command | None:
-    plan = runtime.state.get("current_plan")
-    if plan and plan.get("recipes"):
-        return None
-    return Command(update={"messages": [tool_message(runtime, {"status": "no_plan"})]})
-
-
 def _confirmed(answer: Any) -> list[Conflict] | None:
     """The conflicts a resume value confirms; None for a decline (any other value)."""
     if not isinstance(answer, dict) or not isinstance(answer.get(CONFIRM), list):
@@ -155,7 +150,7 @@ def _confirmed(answer: Any) -> list[Conflict] | None:
 
 
 @tool(
-    "change_plan",
+    CHANGE_PLAN,
     description=(
         "Change the current plan by dish ids. " + _ARGS_TEXT + " Returns status changed "
         "(the dishes now, refused ids with reasons, and problems: rules the plan no longer "
@@ -172,9 +167,8 @@ def change_plan_tool(
     quote: str = "",
     user_removes: list[int] | None = None,
 ) -> Command:
-    stopped = _no_plan(runtime)
-    if stopped is not None:
-        return stopped
+    if not has_dishes(runtime.state.get("current_plan")):
+        return no_plan_command(runtime)
     change = AgentChange(
         remove=remove or [],
         add=add or [],
@@ -187,7 +181,7 @@ def change_plan_tool(
 
 
 @tool(
-    "confirm_conflicts",
+    CONFIRM_CONFLICTS,
     description=(
         "Make a change whose added dishes break a diner's rule or have unknown allergens, "
         "after asking the user: the user sees the conflicts and confirms or declines. Call "
@@ -204,9 +198,8 @@ def confirm_conflicts_tool(
     quote: str = "",
     user_removes: list[int] | None = None,
 ) -> Command:
-    stopped = _no_plan(runtime)
-    if stopped is not None:
-        return stopped
+    if not has_dishes(runtime.state.get("current_plan")):
+        return no_plan_command(runtime)
     change = AgentChange(
         remove=remove or [],
         add=add or [],

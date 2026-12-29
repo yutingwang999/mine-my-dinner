@@ -27,17 +27,18 @@ from minemydinner.agent.main.counts import (
     current_target,
     target_from_spec,
 )
+from minemydinner.agent.main.plan_counts import present_counts, states_counts
 from minemydinner.agent.main.state import MainDeps
-from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.main.tool_message import has_dishes, no_plan_command, tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
 from minemydinner.agent.main.tools_plan import conversation
 from minemydinner.agent.request import (
-    COUNT_FIELDS,
     ParsedRequest,
     apply_defaults,
     request_problem,
 )
-from minemydinner.planning.composition import count_categories
+
+CHANGE_DINERS = "change_diners"
 
 
 def _adopt_labels(labels: dict | None) -> None:
@@ -57,13 +58,9 @@ def changed_request(base: dict, people: dict, headcount: int) -> dict:
     the whole count group (checked for a contradiction by `condition_change`); the target's
     counts then replace them (`planned_request`)."""
     request = {**base, "headcount": headcount}
-    if _states_counts(people):
+    if states_counts(people):
         request.update({name: people.get(name) for name in COUNT_GROUP})
     return request
-
-
-def _states_counts(people: dict) -> bool:
-    return any(people.get(name) is not None for name in COUNT_FIELDS)
 
 
 def _new_target(
@@ -83,7 +80,7 @@ def _new_target(
     reports it (`request_problem`, as `make_plan`'s gate)."""
     new = int(request["headcount"])
     moved = apply_count_change(target, HeadcountChange(old=old, new=new), present, table)
-    if not _states_counts(people):
+    if not states_counts(people):
         return moved, (moved.dishes, moved.soups) != (target.dishes, target.soups)
     parsed = ParsedRequest.model_validate(request)
     if request_problem(parsed, exact_sides_below_total=False, table=table):
@@ -101,7 +98,7 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
     recipes = plan["recipes"]
     ids = [r["id"] for r in recipes]
     breaking = {d.recipe_id: d.reason for d in [*change.removed, *change.kept_conflicts]}
-    present = count_categories(r["dish_type"] for r in recipes)
+    present = present_counts(recipes)
     kept = {"dishes": change.target.dishes, "soups": change.target.soups}
     must = must_change(breaking, present, kept, {r["id"]: r["dish_type"] for r in recipes})
     locked = locked_ids(plan) - open_conflict_ids(plan)
@@ -109,7 +106,7 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
 
 
 @tool(
-    "change_diners",
+    CHANGE_DINERS,
     description=(
         "Change who eats on the current plan: people join or leave, the headcount changes, "
         "or someone's allergies or avoided foods are stated. Call it alone, never beside "
@@ -130,8 +127,8 @@ def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainD
     deps = runtime.context
     state = runtime.state
     plan = state.get("current_plan")
-    if not plan or not plan.get("recipes"):
-        return Command(update={"messages": [tool_message(runtime, {"status": "no_plan"})]})
+    if not has_dishes(plan):
+        return no_plan_command(runtime)
     locale = state.get("locale") or "en"
     base = state.get("plan_request") or {}
     stated = people.model_dump()
@@ -161,7 +158,7 @@ def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainD
         # Without the dishes deleted from the library, as `condition_change` and the
         # workflow's people turn count them.
         live, _ = live_plan(session, plan)
-        present = count_categories(r["dish_type"] for r in live["recipes"])
+        present = present_counts(live["recipes"])
         request = changed_request(base, stated, new)
         target, defaults_moved = _new_target(
             current_target(state), old, request, stated, present, load_default_table(session)

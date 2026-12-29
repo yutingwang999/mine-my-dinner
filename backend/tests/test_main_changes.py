@@ -11,7 +11,8 @@ from tests.planningfakes import L, make_recipe, rule, self_diner, stock
 from tests.recipefakes import by_zh, seeded  # noqa: F401
 from minemydinner.agent.diners import SettledDiners
 from minemydinner.agent.main import turn
-from tests.test_main_conditions import beef, greens, plan_state  # noqa: F401
+from minemydinner.agent.request import ACTION_MESSAGES
+from tests.test_main_conditions import beef, conditions_call, greens, plan_state  # noqa: F401
 from tests.test_main_engine import (  # noqa: F401
     call,
     calls,
@@ -216,6 +217,27 @@ def test_not_in_library_refused(env, veg):
 def test_no_plan(env):
     out = say(env, "add dish 1", [change(add=[1]), AIMessage("No plan yet.")])
     assert result(out, "change_plan") == {"status": "no_plan"}
+
+
+def test_no_plan_payloads(env, beef):
+    # Each tool that needs a plan, called with none, returns today's payload.
+    model_calls = {
+        "change_plan": {"add": [1]},
+        "confirm_conflicts": {"add": [1]},
+        "change_conditions": {"avoid_add": ["牛肉"]},
+        "change_counts": {"changes": [{"op": "add", "category": "meat_dishes"}]},
+        "change_diners": {"people": {"headcount": 2}},
+    }
+    for name, args in model_calls.items():
+        out = say(env, "change it", [calls(call(name, args)), AIMessage("No plan yet.")])
+        assert result(out, name) == {"status": "no_plan"}, name
+        assert not out.get("current_plan"), name
+    # apply_button: a kept card over a plan with no dish.
+    plan_state(env, [beef])
+    changed = say(env, "no beef tonight", [conditions_call(avoid_add=["牛肉"]), AIMessage("Ok.")])
+    assert changed["current_plan"]["recipes"] == [] and changed["current_plan"]["plan_kept"]
+    out = say(env, ACTION_MESSAGES["en"]["fewer_dishes"], [AIMessage("Nothing to change.")])
+    assert result(out, "apply_button") == {"status": "no_plan", "button": "fewer_dishes"}
 
 
 def test_resume_does_not_write_twice(env, session, veg):

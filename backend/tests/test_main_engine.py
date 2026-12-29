@@ -531,6 +531,13 @@ def test_main_prompt_names_every_tool():
     assert missing == []
 
 
+def test_tool_sets_use_defined_names():
+    from minemydinner.agent.main.tools import ALL_TOOLS
+
+    names = {t.name for t in ALL_TOOLS}
+    assert turn.SOLO_TOOLS | turn.PLAN_WRITING_TOOLS | turn.RULE_TOOLS <= names
+
+
 def test_main_v4_keeps_main_v3():
     from minemydinner.agent.request import PROMPT_DIR
 

@@ -28,11 +28,12 @@ from minemydinner.agent.main.counts import (
     apply_count_change,
     current_target,
 )
+from minemydinner.agent.main.plan_counts import present_counts
 from minemydinner.agent.main.state import MainDeps
-from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.main.tool_message import has_dishes, no_plan_command, tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
-from minemydinner.planning.composition import count_categories
 
+CHANGE_COUNTS = "change_counts"
 _COUNT = "Exact number of {}; leave out to keep it."
 
 
@@ -109,7 +110,7 @@ def count_op(arg: SetArg | AddArg | RemoveArg | SwapArg | RelaxSplitArg) -> Coun
 
 
 @tool(
-    "change_counts",
+    CHANGE_COUNTS,
     args_schema=CountChangeArgs,
     description=(
         "Change how many dishes the meal asks for, only when the user says so. add/remove move "
@@ -121,13 +122,13 @@ def count_op(arg: SetArg | AddArg | RemoveArg | SwapArg | RelaxSplitArg) -> Coun
 def change_counts_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:
     state = runtime.state
     plan = state.get("current_plan")
-    if not plan or not plan.get("recipes"):
-        return Command(update={"messages": [tool_message(runtime, {"status": "no_plan"})]})
+    if not has_dishes(plan):
+        return no_plan_command(runtime)
     args = CountChangeArgs.model_validate(fields)
     with runtime.context.session_factory() as session:
         live, _ = live_plan(session, plan)
         # No dish changes between the ops: each reads the same present counts.
-        present = count_categories(r["dish_type"] for r in live["recipes"])
+        present = present_counts(live["recipes"])
         table = load_default_table(session)
         target = current_target(state)
         try:
