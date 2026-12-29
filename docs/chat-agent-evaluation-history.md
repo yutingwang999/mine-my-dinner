@@ -409,3 +409,18 @@ Largest call input on the branch 20,527 tokens (the budget is 32,000); no planne
 - Worked as designed: a low rating ("葱爆拆骨肉太难吃了，给 1 分": 1 point; a new thread with the same request planned 辣椒炒肚, not the rated dish); a preference ("我口味偏清淡": a preference, not a rule; the next plans were light, and the planner's opening and the brief carried it); today's words over it ("今天想吃辣的": 辣椒炒肚 and 水煮生菜). The planner's opening had today's date (2026-12-25, Friday), the preference and the user's words.
 - Half: a time complaint on a quick-looking dish ("糖醋小排实际做起来很费时间，工作日别做"; 糖醋小排 is stated as 30 minutes). The next plan on a weekday still chose 糖醋小排; its reply named the note and offered a quicker rib dish. The main agent saved the note with `complaint: false`, so the planner read it as no complaint; in the same turn it also swapped the plan to 红烧排骨 and said future weekday plans would avoid the dish.
 - Misses, in `docs/phase-1-carryover.md` ("Deferred from the main agent memory-in-planning plan"): the complaint marker set wrong; `search_recipes` with `dish_type: "meat"` returned no hits without an error, so the agent said no other meat dish fit; the planner's note named 蒜苗炒肉 (id 35) for a plan of 葱爆拆骨肉 (id 36), not shown to the user; the known text beside a tool call reached the reply again.
+
+## Round 7 (2026-12-30): favourites, development set
+
+**Why:** `make_plan` takes a `favourites` switch (`liked`, `often`, `both`), the shortlist puts favourites first per dish type, and the planner on the agent engine is now `planner_v7` (design `docs/superpowers/specs/2026-12-29-phase-1-main-agent-favourites-design.md`). Agent engine only: the favourites keys are ignored on the workflow.
+
+**Runs** (`backend/eval_data/planning/runs/`, code `2330812`, `--engine agent --with-embeddings`):
+
+- `20261229T173527Z-favourites-shortlist-vectors-agent`: `scenarios_favourites.yaml` (12 scenarios, new).
+- `20261229T173637Z-memory_planning-shortlist-vectors-agent`: `scenarios_memory_planning.yaml` (12 scenarios; `mem_favourites` is no longer deferred).
+
+**Results** (agent, as expected / scenarios): favourites **11/12**, memory_planning **12/12**, must-never-be-wrong 0 on both, first-pass 1.00 on favourites. Largest call input 19,036 tokens (the budget is 32,000). `mem_favourites` planned 腰果鸡丁 and 蒜蓉西兰花, as expected.
+
+**The miss, `fav_often`** ("就做家里常做的那几样，一荤一素"; 土豆烧鸡块 unrated and 清炒小白菜 rated 2, each in 2 saved plans of the last 90 days): the switch was set to `often` and both dishes were first in their dish type with `"saved_plans_90d": 2`; the opening had "The user asks for: dishes they cook often". The planner chose 土豆烧鸡块 and 清炒蘑菇 (unrated, no mark), against the `planner_v7` sentence that a candidate with the mark is not passed over for a low rating, also when an unrated dish fits as well. The plan passed every check; only the expected titles failed. One run, so it is not yet known whether this is variation or the sentence is too weak.
+
+**Cost:** favourites $0.0205, memory_planning $0.0198 (cache-aware; $0.171 and $0.195 uncached).
