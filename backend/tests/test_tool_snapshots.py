@@ -19,9 +19,13 @@ from langchain_core.messages import AIMessage
 from langgraph.store.memory import InMemoryStore
 from sqlalchemy import delete
 
+from minemydinner.agent import follow_up
 from minemydinner.agent.main.context import context_block
+from minemydinner.constants import DISH_TYPES
+from minemydinner.dish_types import PLANNER_DISH_TYPES
 from minemydinner.memory.store import PREFERENCES
 from minemydinner.models import AppPreference, Rating
+from minemydinner.planning import tools as planning_tools
 from tests.agentfakes import final_proposal
 from tests.planningfakes import L, make_recipe, rule, self_diner
 from tests.recipefakes import seeded  # noqa: F401
@@ -50,23 +54,17 @@ def test_versions_are_pinned():
     assert current_versions() == VERSIONS
 
 
-F1 = "F1: dish type Literal order depends on import order; fixed by A0b"
+def test_dish_type_literals_are_one():
+    assert follow_up.DishType is planning_tools.SearchDishType
+    assert set(PLANNER_DISH_TYPES) == set(DISH_TYPES) - {"other"}
 
 
 @pytest.mark.parametrize(
     "first",
     [
         pytest.param("minemydinner.main", id="app_first"),
-        pytest.param(
-            "minemydinner.agent.main.tools",
-            id="main_tools_first",
-            marks=pytest.mark.xfail(strict=True, reason=F1),
-        ),
-        pytest.param(
-            "minemydinner.evaluation.memory",
-            id="memory_runner_first",
-            marks=pytest.mark.xfail(strict=True, reason=F1),
-        ),
+        pytest.param("minemydinner.agent.main.tools", id="main_tools_first"),
+        pytest.param("minemydinner.evaluation.memory", id="memory_runner_first"),
     ],
 )
 def test_specs_in_fresh_process(first):

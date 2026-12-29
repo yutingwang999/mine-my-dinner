@@ -18,7 +18,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from minemydinner.agent.labels import current_table
-from minemydinner.constants import CATEGORIES, DISH_TYPES, STOCK_LEVELS
+from minemydinner.constants import CATEGORIES, STOCK_LEVELS
+from minemydinner.dish_types import PlannerDishType
 from minemydinner.llm.client import LLMClient
 from minemydinner.models import Recipe
 from minemydinner.planning.context import MealConstraints, load_planning_context
@@ -145,7 +146,7 @@ def _plain(value: Any) -> Any:
 Category = Literal[CATEGORIES]  # type: ignore[valid-type]
 StockLevel = Literal[STOCK_LEVELS]  # type: ignore[valid-type]
 # The "other" type (drinks, sauces) is never counted, so search cannot ask for it alone.
-SearchDishType = Literal[tuple(t for t in DISH_TYPES if t != "other")]  # type: ignore[valid-type]
+SearchDishType = PlannerDishType
 MAX_EXCLUDE_IDS = 50
 RecipeIds = Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=20)]
 

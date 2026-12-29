@@ -14,11 +14,12 @@ from minemydinner.agent.change_rules import COUNT_GROUP, fold, unset
 from minemydinner.agent.labels import SELF_LABEL, LabelTable
 from minemydinner.agent.request import ReadAvoidGroup
 from minemydinner.constants import CATEGORIES
+from minemydinner.dish_types import PlannerDishType
 from minemydinner.planning.fingerprint import schema_version
 
 # The dish types an add may name: the keys of `CATEGORY_OF_DISH_TYPE` (plan 3b-2 (two) spec
 # 5.7 (3)); the schema carries them to the model as an enum.
-DishType = Literal["meat dish", "vegetable dish", "soup", "staple food", "dessert", "snack"]
+DishType = PlannerDishType
 
 
 class ReadRemoval(BaseModel):
