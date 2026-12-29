@@ -64,10 +64,16 @@ def _constraints(session: Session, state: dict) -> MealConstraints:
 
 
 def _blocked(session: Session, state: dict, hit: BlockedHit) -> list[dict]:
+    return diner_conflicts(session, state, hit.conflicts)
+
+
+def diner_conflicts(session: Session, state: dict, conflicts: list[dict]) -> list[dict]:
+    """Rule conflicts (`BlockedHit.conflicts`, by diner key) as the model reads them: each
+    diner's label and the rule's text, once each."""
     table = label_table(session, state)
     locale = state.get("locale") or "en"
     found: list[dict] = []
-    for conflict in hit.conflicts:
+    for conflict in conflicts:
         key = conflict["diner_key"]
         entry = {
             "diner": MEAL_CODE if key == MEAL_KEY else table.label_for(key),

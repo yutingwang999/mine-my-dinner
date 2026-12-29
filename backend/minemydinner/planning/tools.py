@@ -37,6 +37,9 @@ from minemydinner.planning.stock import missing_cookware
 
 logger = logging.getLogger(__name__)
 
+# The field that ends a favourite's shortlist candidate or search hit on the agent engine.
+FAVOURITE_MARK = "saved_plans_90d"
+
 
 @dataclass
 class PlannerDeps:
@@ -64,6 +67,10 @@ class PlannerDeps:
     # Called with where the read failed ("planner_search") when the memory Store cannot be
     # read, so the run record gets an event; set only on the agent engine.
     on_memory_unavailable: Callable[[str], None] | None = None
+    # Agent engine, when the request's favourites switch is set: every favourite dish found,
+    # recipe id to its saved plans in the last 90 days. A search hit of one with no missing
+    # cookware then ends with "saved_plans_90d".
+    favourites: dict[int, int] | None = None
 
 
 def _stricter(*limits: int | None) -> int | None:
@@ -257,6 +264,15 @@ def get_inventory(
     return run_tool(runtime.context, lambda s: inventory_snapshot(s, category, sort_by_expiry))
 
 
+def _with_favourite_mark(hit: Any, favourites: dict[int, int]) -> Any:
+    """A hit as a dict ending with "saved_plans_90d" when it is a favourite with no missing
+    cookware (the planner could not choose one that misses cookware); any other hit as given."""
+    data = hit if isinstance(hit, dict) else _default(hit)
+    if data["id"] not in favourites or data["missing_cookware"]:
+        return hit
+    return {**data, FAVOURITE_MARK: favourites[data["id"]]}
+
+
 @tool(
     "search_recipes",
     args_schema=SearchRecipesArgs,
@@ -325,6 +341,8 @@ def search_recipes_tool(
             memory = dish_memory(session, deps.memory_store, [h.id for h in hits])
             hits = [{**_default(hit), **hit_notes(memory, hit.id)} for hit in hits]
             memory_out = memory_fields(memory)
+        if deps.favourites:
+            hits = [_with_favourite_mark(hit, deps.favourites) for hit in hits]
         return {
             "hits": hits,
             "left_out_unknown_allergens": [e.title for e in result.left_out_unknown_allergens],

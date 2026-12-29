@@ -71,6 +71,13 @@ class ChatState(TypedDict):
     planner_brief: str | None
     # The recipe ids the shortlist offered, in opening order, for the retry message.
     shortlist_ids: list[int]
+    # Agent engine, when the request's `favourites` switch is set: what the run did with the
+    # user's favourite dishes, set once per run with the opening: `value` (the switch),
+    # `added` ([{"id", "title"}], put first in the shortlist), `left_out` (`LeftOut` dicts,
+    # over-cap ones included; both None when no shortlist was built) and `saved_plans_90d` ([[id, count]] of every favourite found,
+    # for the planner's search). None when the switch is off and on the workflow; the plan
+    # flow's input clears it, so a run never reads an earlier run's.
+    favourites_outcome: dict | None
     retries: int
     # The change in progress (plan 3b-2 spec 5.4-5.6): `from_version`, `deleted`, `plan_ids`
     # (the plan it changes), the `frame` (Frame dump), the `reading` it was built from (on a

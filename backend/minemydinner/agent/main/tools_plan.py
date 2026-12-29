@@ -19,6 +19,7 @@ from minemydinner.agent.main import schemas
 from minemydinner.agent.main.plan_counts import states_counts
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.main.tools_read import diner_conflicts
 from minemydinner.agent.planner_memory import newest_user_words
 from minemydinner.agent.saving_flow import save_newest
 
@@ -34,6 +35,30 @@ def conversation(messages: list) -> list:
         for m in messages
         if isinstance(m, HumanMessage) or (isinstance(m, AIMessage) and not m.tool_calls)
     ]
+
+
+def favourites_fields(deps: MainDeps, output: dict) -> dict[str, Any]:
+    """What the result says of the favourites switch, from the run's outcome: the favourites
+    left out by tonight's conditions (`favourites_left_out`, title and reason; a rule's also
+    names the diners and rules, by label), without those past the cap; or `favourites_none`
+    when no favourite was found for tonight's dish types. Nothing when the switch is off or
+    no shortlist was built."""
+    outcome = output.get("favourites_outcome")
+    if outcome is None or outcome["added"] is None:
+        # The switch is off, or no shortlist was built: nothing to say.
+        return {}
+    if not outcome["added"] and not outcome["left_out"]:
+        return {"favourites_none": True}
+    shown = [item for item in outcome["left_out"] if item["reason"] != "over_cap"]
+    left_out: list[dict[str, Any]] = [
+        {"title": item["title"], "reason": item["reason"]} for item in shown
+    ]
+    if any(item["reason"] == "rule" for item in shown):
+        with deps.session_factory() as session:
+            for entry, item in zip(left_out, shown, strict=True):
+                if item["reason"] == "rule":
+                    entry["diners"] = diner_conflicts(session, output, item["detail"])
+    return {"favourites_left_out": left_out} if left_out else {}
 
 
 def _plan_status(card: dict) -> str:
@@ -119,6 +144,9 @@ def plan_meal(
         "parsed_headcount": headcount,
         "planner_words": words,
         "planner_brief": brief,
+        # Set by the run's opening when the favourites switch is on; cleared here, so a
+        # result never reads an earlier run's.
+        "favourites_outcome": None,
         **(flow_extra or {}),
     }
     # The flow's interrupts (style question, diner card) pause the turn here; on resume the
@@ -174,6 +202,7 @@ def plan_meal(
         "missing": card.get("missing") or {},
         "defaults_used": output.get("defaults_used") or [],
         **count_view(target, spec, dish_types),
+        **favourites_fields(deps, output),
         **extra,
     }
     update = {key: output.get(key) for key in PERSISTENT_KEYS if key != "reply_plans"}
