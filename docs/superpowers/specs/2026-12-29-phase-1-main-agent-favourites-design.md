@@ -106,6 +106,15 @@ A copy of `planner_v6` with these changes only, used on the agent engine for eve
 - `make_plan`'s result gains `favourites_left_out: [{"title": ..., "reason": ...}]`, only when the switch is set and the list is not empty, so the main agent can tell the user why a favourite is missing.
 - The plan run records an event `{"kind": "favourites", "value": ..., "added": [titles], "left_out": [{title, reason}]}` (labels only, no names); `left_out` also holds the `over_cap` dishes, which the result does not.
 
+### Reuse, not repeat
+
+The tools review plan (PR #28) removed duplicated tool code; this plan adds none back:
+
+- **Saved plans.** The often count and the recency filter (`exclude_recent_days`, `planning/search.py`) read saved plans through one shared query or helper, with one meaning of a saved plan, its date (`confirmed_at`) and the thread's own plan left out.
+- **Ratings.** The liked set reads the `Rating` table the way `planning/dish_memory.py` does. Ratings and saved plans are SQL tables in the recipes' own database, not Store memory, so `read_memory` does not wrap them: a database error fails the step as every other SQL read does today (the tools plan's Task 8 kept that line).
+- **Left-out reasons.** Hard-rule and unknown-allergen reasons come from `search_recipes(show_blocked=True)` (`BlockedHit`), the search the main agent and the plan card already use. Time, fridge-only, recency, `all_use` and cookware reasons are worked out with the functions the search and the shortlist already use (the time check, `compute_missing`, `missing_cookware`, the shared saved-plan helper, the `all_use` filter), applied to the left-out dish against the request's conditions; no second copy of a rule check is written.
+- The A0 snapshots stay the guard: with the switch off, every tool spec but `main_tools` and every result snapshot are unchanged.
+
 ### Evaluation
 
 Decided with the user (2026-12-29):
