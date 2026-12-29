@@ -628,10 +628,8 @@ def test_planner_v3_and_v4_are_frozen_and_planner_v5_is_current():
 def test_planner_v6_keeps_planner_v5():
     """planner_v6, the agent engine's planner prompt, is every planner_v5 line in order plus
     the memory additions; the workflow's version label is unchanged."""
-    assert AGENT_PLANNER_PROMPT_VERSION == "planner_v6"
     v5 = (PROMPT_DIR / "planner_v5.md").read_text(encoding="utf-8").split("\n")
-    v6_text = load_prompt("agent_planner")
-    assert v6_text == (PROMPT_DIR / "planner_v6.md").read_text(encoding="utf-8")
+    v6_text = (PROMPT_DIR / "planner_v6.md").read_text(encoding="utf-8")
     v6 = v6_text.split("\n")
     position = 0
     for line in v5:
@@ -648,6 +646,57 @@ def test_planner_v6_keeps_planner_v5():
     assert prompt_sha256(PROMPT_DIR / "planner_v6.md") == (
         "ef20aff9a0e56acfa6e04c96212341c82557d86223f579fb9616c4facb8d7096"
     )
+
+
+# The planner_v6 lines planner_v7 changes (favourites plan, spec "planner_v7", points 2-4).
+PLANNER_V6_CHANGED_LINES = (
+    "- Avoid a dish rated 1 or 2, and a dish with a complaint note that today's conditions "
+    "would repeat (for example a note about time on a weekday), when another dish you already "
+    "have fits the request.",
+    "- When these disagree, hard rules (checked by code) come first, then the user's words this "
+    "turn and the assistant's brief, then memory. A dish the user names for this meal is used "
+    "whatever its rating.",
+    "Your final answer is the PlanProposal tool: recipe_ids holds the chosen recipe ids; "
+    "wish_met is true when the chosen dishes fit the wish line, false when they do not, and left "
+    "out when the request has no wish line; and note holds one sentence to the user with one "
+    "practical tip about cooking this plan (which dish to start first, which takes longest, or "
+    'how the dishes go together), written in the reply locale given in the request ("zh" is '
+    'Chinese, "en" is English). Do not count or list the plan\'s dishes in the note, because the '
+    "plan card already shows them. Name no dish that is not in the plan and suggest no swaps. Do "
+    "not make allergy safety claims in the note. When wish_met is false, do not say in the note "
+    "that the wish was not met: code already tells the user first.",
+)
+
+
+def test_planner_v7_keeps_planner_v6():
+    """planner_v7, the agent engine's planner prompt, is every planner_v6 line in order except
+    three changed lines, plus the favourites paragraph; the workflow keeps planner_v5."""
+    assert AGENT_PLANNER_PROMPT_VERSION == "planner_v7"
+    v6 = (PROMPT_DIR / "planner_v6.md").read_text(encoding="utf-8").split("\n")
+    v7_text = load_prompt("agent_planner")
+    assert v7_text == (PROMPT_DIR / "planner_v7.md").read_text(encoding="utf-8")
+    v7 = v7_text.split("\n")
+    for line in PLANNER_V6_CHANGED_LINES:
+        assert line in v6, f"not a planner_v6 line: {line[:60]}"
+        assert line not in v7, f"planner_v7 did not change: {line[:60]}"
+        # A change adds to the line: every sentence of the planner_v6 line is still there.
+        for sentence in line.removeprefix("- ").rstrip(".").split(". "):
+            assert sentence in v7_text, f"planner_v7 lost: {sentence[:60]}"
+    position = 0
+    for line in v6:
+        if line in PLANNER_V6_CHANGED_LINES:
+            continue
+        assert line in v7[position:], f"planner_v7 lost or moved: {line[:60]}"
+        position = v7.index(line, position) + 1
+    assert len(v7) == len(v6) + 1  # one new line: the favourites paragraph
+    assert '"saved_plans_90d"' in v7_text and '"The user asks for:"' in v7_text
+    assert "做两个我爱吃的川菜" in v7_text
+    assert "cook often" in v7_text and "low rating" in v7_text
+    assert "unrated dish that fits as well" in v7_text
+    assert "shortlist or a search" in v7_text
+    assert v7_text.index("saved_plans_90d") > v7_text.index("Memory:")
+    assert v7_text.index("saved_plans_90d") < v7_text.index("Your final answer")
+    assert "planner_v7" not in PROMPT_VERSION and "planner_v7" not in PROMPT_VERSIONS.values()
 
 
 def _pick_v4_and_v5() -> tuple[str, str]:

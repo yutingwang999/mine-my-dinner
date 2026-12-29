@@ -219,13 +219,13 @@ def test_opening_memory_text_is_prepared(env, veg, session):  # noqa: F811
     assert "Diner 2喜欢清淡" in opening and "小王" not in opening
 
 
-def test_agent_planner_loads_v6():
+def test_agent_planner_loads_v7():
     deps = GraphDeps(None, None, None)
     with patch("minemydinner.agent.planner._build_agent") as build:
         build_planner(replace(deps, memory_in_planning=True))
         build_planner(deps)
     on, off = (call.args[1] for call in build.call_args_list)
-    assert on == (PROMPT_DIR / "planner_v6.md").read_text(encoding="utf-8")
+    assert on == (PROMPT_DIR / "planner_v7.md").read_text(encoding="utf-8")
     assert off == (PROMPT_DIR / "planner_v5.md").read_text(encoding="utf-8")
 
 
@@ -250,17 +250,17 @@ def _workflow_plan(tmp_path, session, veg) -> list:  # noqa: F811
     return model.sent
 
 
-def test_agent_plan_run_records_planner_v6(env, veg):  # noqa: F811
+def test_agent_plan_run_records_planner_v7(env, veg):  # noqa: F811
     args = {"brief": "One dish.", "request": {"dishes": 1, "soups": 0}}
     say(env, "一道菜", [make_plan_call(args), final_proposal([veg.id]), AIMessage("ok")])
     runs = [r for r in runs_in_test(env.session) if r.prompt_version != MAIN_PROMPT_VERSION]
     (run,) = runs
-    assert run.prompt_version == AGENT_PLANNER_PROMPT_VERSION == "planner_v6"
+    assert run.prompt_version == AGENT_PLANNER_PROMPT_VERSION == "planner_v7"
     # Unchanged by this plan (the spec quotes the older 13717db45c8b of planner_v5's time).
     assert run.tools_version == TOOLS_VERSION == "879ee251b6eb"
-    v6 = (PROMPT_DIR / "planner_v6.md").read_text(encoding="utf-8")
+    v7 = (PROMPT_DIR / "planner_v7.md").read_text(encoding="utf-8")
     systems = [b[0].content for b in env.model.sent if b and b[0].type == "system"]
-    assert v6 in systems
+    assert v7 in systems
 
 
 def test_workflow_plan_run_records_prompt_version(tmp_path, session, seeded, veg):  # noqa: F811

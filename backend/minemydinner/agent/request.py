@@ -33,7 +33,7 @@ PROMPT_VERSION = "+".join(PROMPT_VERSIONS.values())
 MAIN_PROMPT_VERSION = "main_v4"
 # The planner's prompt on the agent engine, where memory reaches planning. Not part of
 # PROMPT_VERSIONS: the agent's planner runs record it alone, the workflow keeps its label.
-AGENT_PLANNER_PROMPT_VERSION = "planner_v6"
+AGENT_PLANNER_PROMPT_VERSION = "planner_v7"
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 
 # The fixed message of "plan again" (spec 5.7); code reuses the previous parsed request for it.

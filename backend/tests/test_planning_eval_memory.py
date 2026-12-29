@@ -125,8 +125,8 @@ def test_agent_conditions_record_the_planner_prompt():
         config = Config()
 
     conditions = agent_conditions(Client())
-    assert conditions["planner_prompt_version"] == AGENT_PLANNER_PROMPT_VERSION == "planner_v6"
-    assert conditions["planner_prompt_sha256"] == prompt_sha256(PROMPT_DIR / "planner_v6.md")
+    assert conditions["planner_prompt_version"] == AGENT_PLANNER_PROMPT_VERSION == "planner_v7"
+    assert conditions["planner_prompt_sha256"] == prompt_sha256(PROMPT_DIR / "planner_v7.md")
 
 
 def test_change_only_scenario_judged_from_the_card():
