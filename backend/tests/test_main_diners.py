@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage
 
 from minemydinner.agent.default_table import save_default_table
 from minemydinner.agent.edits import Add, Remove, apply_edit
+from minemydinner.agent.main import engine
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import (
     REPLAN_MESSAGE,
@@ -493,6 +494,43 @@ def test_two_to_three_people_then_plan_again(env, default_plan, meat, veg, soup)
     planned = again["current_plan"]["spec"]
     assert (planned["dishes"], planned["soups"]) == (2, 1)
     assert sorted(ids(again["current_plan"])) == sorted(wanted)
+
+
+def flow_requests(monkeypatch) -> list[dict]:
+    """The request of every plan flow run from here on, in order."""
+    sent: list[dict] = []
+    build = engine.build_plan_flow
+
+    def build_recording(deps):
+        flow = build(deps)
+        invoke = flow.invoke
+
+        def record(flow_input, *args, **kwargs):
+            sent.append(flow_input["request"])
+            return invoke(flow_input, *args, **kwargs)
+
+        flow.invoke = record
+        return flow
+
+    monkeypatch.setattr(engine, "build_plan_flow", build_recording)
+    return sent
+
+
+@pytest.mark.parametrize("diners_between", [False, True])
+def test_plan_again_keeps_favourites(env, monkeypatch, meat, veg, diners_between):
+    sent = flow_requests(monkeypatch)
+    plan_state(env, [meat, veg], favourites="liked")
+    assert sent[-1]["favourites"] == "liked"
+    if diners_between:
+        out = headcount_to(env, 2)
+        assert tool_result(out)["status"] == "changed"
+        assert out["request"]["favourites"] == "liked"
+        assert out["plan_request"]["favourites"] == "liked"
+    before = len(sent)
+    again = say(env, REPLAN_MESSAGE["en"], [final_proposal([meat.id, veg.id]), AIMessage("Again.")])
+    assert json.loads(tool_results(again, "apply_button")[-1].content)["status"] == "planned"
+    assert len(sent) == before + 1 and sent[-1]["favourites"] == "liked"
+    assert again["plan_request"]["favourites"] == "liked"
 
 
 def test_three_to_five_people_keeps_the_soup(env, meat, veg, soup):

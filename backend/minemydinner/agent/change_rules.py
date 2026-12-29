@@ -135,6 +135,8 @@ _CARRIED_CONDITIONS = (
     "all_use",
     "exclude_recent_days",
     "meal_avoid",
+    # The main agent's switch only (`PlanRequest`); the workflow's parse never states it.
+    "favourites",
 )
 # The count fields a request states as one group: a new total never keeps an old split.
 COUNT_GROUP = (*COUNT_FIELDS, "meat_bound", "vegetable_bound", "range_fields")

@@ -228,6 +228,15 @@ def test_counts_do_not_carry_into_a_message_that_states_a_count():
     assert all(filled.get(name) is None for name in ("dishes", "meat_dishes", "meat_bound"))
 
 
+def test_carry_unstated_keeps_favourites():
+    from minemydinner.agent.change_rules import carry_unstated
+
+    plan_request = {**PLAN_REQUEST, "favourites": "often"}
+    assert carry_unstated({"dishes": None}, plan_request)["favourites"] == "often"
+    # A request without the key on either side gets none.
+    assert "favourites" not in carry_unstated({"dishes": 2}, PLAN_REQUEST)
+
+
 def test_no_plan_request_changes_nothing():
     from minemydinner.agent.change_rules import carry_unstated
 

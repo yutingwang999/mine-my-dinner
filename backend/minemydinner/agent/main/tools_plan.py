@@ -59,7 +59,7 @@ def _plan_status(card: dict) -> str:
     ),
 )
 def make_plan_tool(
-    brief: str, request: schemas.ParsedRequest, runtime: ToolRuntime[MainDeps]
+    brief: str, request: schemas.PlanRequest, runtime: ToolRuntime[MainDeps]
 ) -> Command:
     # The diner card's total starts from the headcount this request states.
     return plan_meal(
