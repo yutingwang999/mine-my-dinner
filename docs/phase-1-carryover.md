@@ -54,6 +54,7 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
 | Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
 | Deferred from the main agent memory-in-planning plan | 24 | 0 | 0 | 5 |
+| Deferred from the main agent tools review plan | 0 | 0 | 0 | 0 |
 | **Total** | **346** | **48** | **12** | **153** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
@@ -1595,3 +1596,7 @@ Decisions and minor findings deferred during the task reviews of the main agent 
   - Status (2026-12-25): done in the final review fix wave (`turn_words` reads `message.text` and treats the "plan again" texts as fixed text too).
 
 </details>
+
+## Deferred from the main agent tools review plan
+
+Decisions and minor findings deferred during the task reviews of the main agent tools review plan (the tool refactor on `refactor/phase-1-main-agent-tools`; plan `docs/superpowers/plans/2026-12-29-phase-1-main-agent-tools.md`).

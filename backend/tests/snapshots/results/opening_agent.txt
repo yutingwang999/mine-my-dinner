@@ -1,0 +1,22 @@
+Shortlist: candidates from the user's library for each dish type this meal needs, best first, as JSON keyed by dish type.
+{"meat dish":{"complete":true,"candidates":[]},"vegetable dish":{"complete":true,"candidates":[{"id":<id:清炒白菜>,"title":"清炒白菜","time_min":null,"time_source":null,"servings":2,"missing":[],"missing_cookware":[],"uses_expiring":[],"dislikes":[],"rating":4,"notes":[{"text":"孩子们很喜欢"},{"text":"太咸了 下次少放盐","complaint":true}]}]}}
+
+Plan this meal.
+Reply locale: en
+Mode: fridge_only
+Headcount: 1
+Dishes (meat plus vegetable): 1
+Split: none (any mix of meat and vegetable dishes)
+Soups: 0
+Staple foods: 0, desserts: 0, snacks: 0
+Every count is exact unless it says at least, at most, or a range.
+Time limit: none
+Filled by default: headcount, mode
+Diners' dietary limits:
+- none recorded
+
+Today: 2026-12-24 (Thursday)
+The user's taste preferences (soft, the user's own):
+- 喜欢清淡
+The user's words this turn: "今天想吃辣的"
+The assistant's brief: One light dish.

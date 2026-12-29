@@ -29,7 +29,7 @@ TOOLS = {t.name: t for t in READ_TOOLS}
 def invoke(session):
     factory = rollback_session_factory(session)
 
-    def run(name, args=None, state=None, store=None):
+    def run(name, args=None, state=None, store=None, raw=False):
         deps = MainDeps(
             session_factory=factory,
             client=FakeEmbedClient(),
@@ -49,7 +49,9 @@ def invoke(session):
         )
         call = {"name": name, "args": {**(args or {}), "runtime": runtime}, "id": "call-1"}
         call["type"] = "tool_call"
-        return json.loads(TOOLS[name].invoke(call).content)
+        content = TOOLS[name].invoke(call).content
+        # raw: the ToolMessage content as the model sees it (the result snapshots).
+        return content if raw else json.loads(content)
 
     return run
 

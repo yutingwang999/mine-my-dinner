@@ -1,0 +1,3529 @@
+{
+  "specs": {
+    "main_tools": [
+      {
+        "name": "search_recipes",
+        "description": "Search the recipe library. Dishes a diner of the meal cannot eat are included, marked: blocked lists each diner and the rule that blocks the dish, and unknown_allergens lists ingredient lines whose allergens could not be checked. Both are empty when the dish is free to use. Returns up to 20 hits, each with missing ingredients, missing cookware, expiring stock it uses and dislikes, plus semantic_paused (true when meaning-based search was unavailable) and unresolved_must_use (must_use names the dictionary does not know). Each hit also carries rating (the user's score 1-5, or null) and notes (the dish's newest notes; complaint true marks something that went wrong, a note without it is read from its text).",
+        "args": {
+          "description": "Search the recipe library. Dishes a diner of the meal cannot eat are included, marked: blocked lists each diner and the rule that blocks the dish, and unknown_allergens lists ingredient lines whose allergens could not be checked. Both are empty when the dish is free to use. Returns up to 20 hits, each with missing ingredients, missing cookware, expiring stock it uses and dislikes, plus semantic_paused (true when meaning-based search was unavailable) and unresolved_must_use (must_use names the dictionary does not know). Each hit also carries rating (the user's score 1-5, or null) and notes (the dish's newest notes; complaint true marks something that went wrong, a note without it is read from its text).",
+          "properties": {
+            "query": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Query"
+            },
+            "dish_type": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Dish Type"
+            },
+            "max_time": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Time"
+            },
+            "must_use": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Must Use"
+            }
+          },
+          "title": "search_recipes",
+          "type": "object"
+        }
+      },
+      {
+        "name": "get_recipe",
+        "description": "Read one recipe: lines, cookware, tags, and a short steps summary. Returns {\"error\": \"not_found\"} for an unknown id.",
+        "args": {
+          "description": "Read one recipe: lines, cookware, tags, and a short steps summary. Returns {\"error\": \"not_found\"} for an unknown id.",
+          "properties": {
+            "recipe_id": {
+              "title": "Recipe Id",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "recipe_id"
+          ],
+          "title": "get_recipe",
+          "type": "object"
+        }
+      },
+      {
+        "name": "get_inventory",
+        "description": "List what is in stock: ingredients with amounts and expiry dates, the always-in-stock list, and the owned cookware.",
+        "args": {
+          "description": "List what is in stock: ingredients with amounts and expiry dates, the always-in-stock list, and the owned cookware.",
+          "properties": {},
+          "title": "get_inventory",
+          "type": "object"
+        }
+      },
+      {
+        "name": "make_plan",
+        "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used.",
+        "args": {
+          "$defs": {
+            "AvoidItem": {
+              "description": "A named ingredient or ingredient group a person avoids.",
+              "properties": {
+                "name": {
+                  "description": "The ingredient or group as the user said it.",
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "title": "Name",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "restriction for doesn't eat, can't eat, or an allergy outside the allergen list; dislike for doesn't like.",
+                  "enum": [
+                    "restriction",
+                    "dislike"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ],
+              "title": "AvoidItem",
+              "type": "object"
+            },
+            "ParsedRequest": {
+              "description": "What the user asked for in this conversation. A null field was not stated.",
+              "properties": {
+                "others_mentioned": {
+                  "default": false,
+                  "description": "True when the user says anyone else is eating.",
+                  "title": "Others Mentioned",
+                  "type": "boolean"
+                },
+                "headcount": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How many people eat, the user included, if stated.",
+                  "title": "Headcount"
+                },
+                "dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Total number of meat plus vegetable dishes, if stated. Soups, staples, desserts and snacks are not part of it. Leave null when the user gives only a meat or vegetable count without a total.",
+                  "title": "Dishes"
+                },
+                "soups": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of soups, if stated.",
+                  "title": "Soups"
+                },
+                "meat_dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of meat dishes, if the user names it.",
+                  "title": "Meat Dishes"
+                },
+                "vegetable_dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of vegetable dishes, if the user names it.",
+                  "title": "Vegetable Dishes"
+                },
+                "meat_bound": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "exact",
+                        "at_least",
+                        "at_most"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How meat_dishes binds: exact for a plain number, at_least or at_most when the user says so. Null when meat_dishes is null.",
+                  "title": "Meat Bound"
+                },
+                "vegetable_bound": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "exact",
+                        "at_least",
+                        "at_most"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How vegetable_dishes binds: exact for a plain number, at_least or at_most when the user says so. Null when vegetable_dishes is null.",
+                  "title": "Vegetable Bound"
+                },
+                "staples": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of staple foods (rice, noodles, fried rice, buns), if stated.",
+                  "title": "Staples"
+                },
+                "desserts": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of desserts, if stated.",
+                  "title": "Desserts"
+                },
+                "snacks": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of snacks, if stated.",
+                  "title": "Snacks"
+                },
+                "range_fields": {
+                  "description": "Count fields filled from the lower end of a range the user gave (\"two or three dishes\" gives dishes 2 and lists dishes here).",
+                  "items": {
+                    "enum": [
+                      "dishes",
+                      "soups",
+                      "meat_dishes",
+                      "vegetable_dishes",
+                      "staples",
+                      "desserts",
+                      "snacks"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Range Fields",
+                  "type": "array"
+                },
+                "mode": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "fridge_only",
+                        "shopping"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "fridge_only to cook only from what is at home; shopping when buying is fine.",
+                  "title": "Mode"
+                },
+                "time_limit_min": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Cooking time limit in minutes, if stated.",
+                  "title": "Time Limit Min"
+                },
+                "query": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "What the user feels like eating, in their own words.",
+                  "title": "Query"
+                },
+                "must_use": {
+                  "description": "Ingredients the user insists on using in the meal: at least one dish must use each of them.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "title": "Must Use",
+                  "type": "array"
+                },
+                "prefer_use": {
+                  "description": "Ingredients the user would like to use up or prefers; only a preference.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "title": "Prefer Use",
+                  "type": "array"
+                },
+                "all_use": {
+                  "description": "Ingredients that every dish of the meal must use.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "title": "All Use",
+                  "type": "array"
+                },
+                "exclude_recent_days": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Avoid dishes cooked in the last N days, only if asked.",
+                  "title": "Exclude Recent Days"
+                },
+                "meal_avoid": {
+                  "description": "Ingredients or ingredient groups the user does not want at this meal only (\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to query) and never a lasting rule of a person (\"我不吃肉\" goes to self_rules).",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "title": "Meal Avoid",
+                  "type": "array"
+                },
+                "avoid_groups": {
+                  "description": "The words of meal_avoid that mean a whole kind of food, each with its dictionary category. A word that means one food is not listed.",
+                  "items": {
+                    "$ref": "#/$defs/ReadAvoidGroup"
+                  },
+                  "maxItems": 10,
+                  "title": "Avoid Groups",
+                  "type": "array"
+                },
+                "counts_stated_now": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "True when the newest user message itself states or changes a count of any category, as a number (\"4个菜就够了\") or relative to the plan (\"再加一道吧\"). False when the newest message states no count, even if the count fields carry counts from earlier messages. The app note about the current plan never makes it true.",
+                  "title": "Counts Stated Now"
+                },
+                "guests": {
+                  "description": "People eating who are named or described but are not saved friends (never a \"Diner N\" label), each with the allergies, avoided ingredients, and diet words the user stated. Taste preferences go to query, never to avoid.",
+                  "items": {
+                    "$ref": "#/$defs/StatedGuest"
+                  },
+                  "maxItems": 10,
+                  "title": "Guests",
+                  "type": "array"
+                },
+                "friend_rules": {
+                  "description": "New allergies, avoided ingredients, or diet words the user states for a saved friend, who appears as a \"Diner N\" label. Taste preferences go to query.",
+                  "items": {
+                    "$ref": "#/$defs/StatedFriendRules"
+                  },
+                  "maxItems": 10,
+                  "title": "Friend Rules",
+                  "type": "array"
+                },
+                "self_rules": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/StatedRules"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Allergies, avoided ingredients, or diet words the user states for themselves; null when none. Taste preferences go to query, never to avoid."
+                }
+              },
+              "title": "ParsedRequest",
+              "type": "object"
+            },
+            "ReadAvoidGroup": {
+              "description": "A word of `meal_avoid` that means a whole kind of food, with its dictionary category\n(plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the\ndictionary's categories must not fail the whole reading (a schema failure moves it to the\nfallback model); code ignores such a value and matches the word as one food\n(`plan_card.meal_rules`).",
+              "properties": {
+                "word": {
+                  "description": "The word, exactly as it appears in meal_avoid.",
+                  "title": "Word",
+                  "type": "string"
+                },
+                "category": {
+                  "description": "The dictionary category the word covers: one of vegetable, fruit, mushroom, meat, seafood, egg and dairy, soy product, staple food, nut, seasoning, other.",
+                  "title": "Category",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "word",
+                "category"
+              ],
+              "title": "ReadAvoidGroup",
+              "type": "object"
+            },
+            "StatedFriendRules": {
+              "description": "A new rule the user stated for a saved friend.",
+              "properties": {
+                "allergens": {
+                  "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+                  "items": {
+                    "enum": [
+                      "crustaceans",
+                      "shellfish",
+                      "fish",
+                      "egg",
+                      "milk",
+                      "peanut",
+                      "tree nut",
+                      "soy",
+                      "wheat",
+                      "sesame"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Allergens",
+                  "type": "array"
+                },
+                "avoid": {
+                  "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+                  "items": {
+                    "$ref": "#/$defs/AvoidItem"
+                  },
+                  "maxItems": 10,
+                  "title": "Avoid",
+                  "type": "array"
+                },
+                "diet_words": {
+                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "title": "Diet Words",
+                  "type": "array"
+                },
+                "code": {
+                  "description": "The friend's label as it appears in the chat, such as \"Diner 2\".",
+                  "title": "Code",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code"
+              ],
+              "title": "StatedFriendRules",
+              "type": "object"
+            },
+            "StatedGuest": {
+              "description": "Someone eating who is not a saved friend (saved friends appear as \"Diner N\").",
+              "properties": {
+                "allergens": {
+                  "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+                  "items": {
+                    "enum": [
+                      "crustaceans",
+                      "shellfish",
+                      "fish",
+                      "egg",
+                      "milk",
+                      "peanut",
+                      "tree nut",
+                      "soy",
+                      "wheat",
+                      "sesame"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Allergens",
+                  "type": "array"
+                },
+                "avoid": {
+                  "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+                  "items": {
+                    "$ref": "#/$defs/AvoidItem"
+                  },
+                  "maxItems": 10,
+                  "title": "Avoid",
+                  "type": "array"
+                },
+                "diet_words": {
+                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "title": "Diet Words",
+                  "type": "array"
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "The person as the user named them, or null when unnamed.",
+                  "title": "Name"
+                },
+                "already_eating": {
+                  "default": false,
+                  "description": "True when the words are about someone the who-eats lines already include; false when the person joins now.",
+                  "title": "Already Eating",
+                  "type": "boolean"
+                }
+              },
+              "title": "StatedGuest",
+              "type": "object"
+            },
+            "StatedRules": {
+              "description": "Rules the user stated in the chat for one person. Nothing here applies before the\ndiner card is confirmed.",
+              "properties": {
+                "allergens": {
+                  "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+                  "items": {
+                    "enum": [
+                      "crustaceans",
+                      "shellfish",
+                      "fish",
+                      "egg",
+                      "milk",
+                      "peanut",
+                      "tree nut",
+                      "soy",
+                      "wheat",
+                      "sesame"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Allergens",
+                  "type": "array"
+                },
+                "avoid": {
+                  "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+                  "items": {
+                    "$ref": "#/$defs/AvoidItem"
+                  },
+                  "maxItems": 10,
+                  "title": "Avoid",
+                  "type": "array"
+                },
+                "diet_words": {
+                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "title": "Diet Words",
+                  "type": "array"
+                }
+              },
+              "title": "StatedRules",
+              "type": "object"
+            }
+          },
+          "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used.",
+          "properties": {
+            "brief": {
+              "title": "Brief",
+              "type": "string"
+            },
+            "request": {
+              "$ref": "#/$defs/ParsedRequest"
+            }
+          },
+          "required": [
+            "brief",
+            "request"
+          ],
+          "title": "make_plan",
+          "type": "object"
+        }
+      },
+      {
+        "name": "save_plan",
+        "description": "Save the newest plan card as the meal's plan, as the card's save button does. Returns {\"status\": ...}: saved; already (saved and unchanged); blocked (a dish has an open conflict with a rule); nothing (no card with dishes); not_shown_yet (the plan was made or changed in this turn; the user has not seen it).",
+        "args": {
+          "description": "Save the newest plan card as the meal's plan, as the card's save button does. Returns {\"status\": ...}: saved; already (saved and unchanged); blocked (a dish has an open conflict with a rule); nothing (no card with dishes); not_shown_yet (the plan was made or changed in this turn; the user has not seen it).",
+          "properties": {},
+          "title": "save_plan",
+          "type": "object"
+        }
+      },
+      {
+        "name": "change_plan",
+        "description": "Change the current plan by dish ids. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message that ask to drop a locked dish; a locked dish is removed only with them. You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Returns status changed (the dishes now, refused ids with reasons, and problems: rules the plan no longer meets), unchanged (everything refused), no_plan, or needs_confirmation: a dish to add breaks a diner's rule or has unknown allergens. Then nothing changed; ask with confirm_conflicts and the same arguments if the user wants the dish.",
+        "args": {
+          "$defs": {
+            "ReplacePair": {
+              "description": "One dish replaced by another, in its place.",
+              "properties": {
+                "out": {
+                  "title": "Out",
+                  "type": "integer"
+                },
+                "in": {
+                  "title": "In",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "out",
+                "in"
+              ],
+              "title": "ReplacePair",
+              "type": "object"
+            }
+          },
+          "description": "Change the current plan by dish ids. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message that ask to drop a locked dish; a locked dish is removed only with them. You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Returns status changed (the dishes now, refused ids with reasons, and problems: rules the plan no longer meets), unchanged (everything refused), no_plan, or needs_confirmation: a dish to add breaks a diner's rule or has unknown allergens. Then nothing changed; ask with confirm_conflicts and the same arguments if the user wants the dish.",
+          "properties": {
+            "remove": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Remove"
+            },
+            "add": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Add"
+            },
+            "replace": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/ReplacePair"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Replace"
+            },
+            "quote": {
+              "default": "",
+              "title": "Quote",
+              "type": "string"
+            },
+            "user_removes": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "User Removes"
+            }
+          },
+          "title": "change_plan",
+          "type": "object"
+        }
+      },
+      {
+        "name": "confirm_conflicts",
+        "description": "Make a change whose added dishes break a diner's rule or have unknown allergens, after asking the user: the user sees the conflicts and confirms or declines. Call it alone, only when the user wants the dish. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message that ask to drop a locked dish; a locked dish is removed only with them. You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Returns the result of change_plan, or {\"status\": \"declined\"} when the user declined (nothing changed).",
+        "args": {
+          "$defs": {
+            "ReplacePair": {
+              "description": "One dish replaced by another, in its place.",
+              "properties": {
+                "out": {
+                  "title": "Out",
+                  "type": "integer"
+                },
+                "in": {
+                  "title": "In",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "out",
+                "in"
+              ],
+              "title": "ReplacePair",
+              "type": "object"
+            }
+          },
+          "description": "Make a change whose added dishes break a diner's rule or have unknown allergens, after asking the user: the user sees the conflicts and confirms or declines. Call it alone, only when the user wants the dish. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message that ask to drop a locked dish; a locked dish is removed only with them. You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Returns the result of change_plan, or {\"status\": \"declined\"} when the user declined (nothing changed).",
+          "properties": {
+            "remove": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Remove"
+            },
+            "add": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Add"
+            },
+            "replace": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/ReplacePair"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Replace"
+            },
+            "quote": {
+              "default": "",
+              "title": "Quote",
+              "type": "string"
+            },
+            "user_removes": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "User Removes"
+            }
+          },
+          "title": "confirm_conflicts",
+          "type": "object"
+        }
+      },
+      {
+        "name": "change_conditions",
+        "description": "Change the conditions of the current plan: mode, time limit, ingredients to use, and this meal's avoidances. Give only what the user changes. Counts change with change_counts. Code applies it: dishes that now break a rule or this meal's avoidance are removed, unless the user added or kept them (then they stay as kept_conflicts). Returns status changed with removed and kept_conflicts (each with the rule it breaks), target (the counts the meal asks for), present (the plan's counts), count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus (category: how many dishes the plan has over the target; remove them with change_plan, or ask which), must_unmet (named ingredients no dish uses) and warnings (stock, cookware, time); unchanged; unclear with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this meal did not avoid.",
+        "args": {
+          "$defs": {
+            "ReadAvoidGroup": {
+              "description": "A word of `meal_avoid` that means a whole kind of food, with its dictionary category\n(plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the\ndictionary's categories must not fail the whole reading (a schema failure moves it to the\nfallback model); code ignores such a value and matches the word as one food\n(`plan_card.meal_rules`).",
+              "properties": {
+                "word": {
+                  "description": "The word, exactly as it appears in meal_avoid.",
+                  "title": "Word",
+                  "type": "string"
+                },
+                "category": {
+                  "description": "The dictionary category the word covers: one of vegetable, fruit, mushroom, meat, seafood, egg and dairy, soy product, staple food, nut, seasoning, other.",
+                  "title": "Category",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "word",
+                "category"
+              ],
+              "title": "ReadAvoidGroup",
+              "type": "object"
+            }
+          },
+          "description": "Change the conditions of the current plan: mode, time limit, ingredients to use, and this meal's avoidances. Give only what the user changes. Counts change with change_counts. Code applies it: dishes that now break a rule or this meal's avoidance are removed, unless the user added or kept them (then they stay as kept_conflicts). Returns status changed with removed and kept_conflicts (each with the rule it breaks), target (the counts the meal asks for), present (the plan's counts), count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus (category: how many dishes the plan has over the target; remove them with change_plan, or ask which), must_unmet (named ingredients no dish uses) and warnings (stock, cookware, time); unchanged; unclear with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this meal did not avoid.",
+          "properties": {
+            "mode": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fridge_only",
+                    "shopping"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Set only when the message changes it: fridge_only or shopping.",
+              "title": "Mode"
+            },
+            "time_limit_min": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A new time limit in minutes, only when the message states one.",
+              "title": "Time Limit Min"
+            },
+            "clear_time_limit": {
+              "default": false,
+              "description": "True when the message removes the time limit.",
+              "title": "Clear Time Limit",
+              "type": "boolean"
+            },
+            "must_use": {
+              "description": "Ingredients the message says must be used. Empty when it states none.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Must Use",
+              "type": "array"
+            },
+            "prefer_use": {
+              "description": "Ingredients the message prefers. Empty when it states none.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Prefer Use",
+              "type": "array"
+            },
+            "any_mix": {
+              "default": false,
+              "description": "True only when the message says meat and vegetable dishes may come in any mix.",
+              "title": "Any Mix",
+              "type": "boolean"
+            },
+            "no_longer_must_use": {
+              "description": "Ingredients the conditions require that the message says no longer need to be used. Empty when it takes none back.",
+              "items": {
+                "type": "string"
+              },
+              "title": "No Longer Must Use",
+              "type": "array"
+            },
+            "avoid_add": {
+              "description": "Things to leave out of this meal from now on, for no one in particular.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Avoid Add",
+              "type": "array"
+            },
+            "avoid_remove": {
+              "description": "This meal's avoidances the user takes back, in any language. Naming one food of a whole kind of food the meal avoids takes back the whole kind.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Avoid Remove",
+              "type": "array"
+            },
+            "avoid_groups": {
+              "description": "The words of avoid_add that mean a whole kind of food, each with its dictionary category. A word that means one food is not listed.",
+              "items": {
+                "$ref": "#/$defs/ReadAvoidGroup"
+              },
+              "title": "Avoid Groups",
+              "type": "array"
+            }
+          },
+          "title": "change_conditions",
+          "type": "object"
+        }
+      },
+      {
+        "name": "change_counts",
+        "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives exact numbers (\"一共做 4 道\"); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish.",
+        "args": {
+          "$defs": {
+            "AddArg": {
+              "description": "More dishes of a category; a meat or vegetable dish raises the total with it.",
+              "properties": {
+                "op": {
+                  "const": "add",
+                  "title": "Op",
+                  "type": "string"
+                },
+                "category": {
+                  "enum": [
+                    "meat_dishes",
+                    "vegetable_dishes",
+                    "dishes",
+                    "soups",
+                    "staples",
+                    "desserts",
+                    "snacks"
+                  ],
+                  "title": "Category",
+                  "type": "string"
+                },
+                "n": {
+                  "default": 1,
+                  "minimum": 1,
+                  "title": "N",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "op",
+                "category"
+              ],
+              "title": "AddArg",
+              "type": "object"
+            },
+            "RelaxSplitArg": {
+              "description": "Meat and vegetable dishes mix freely within the total.",
+              "properties": {
+                "op": {
+                  "const": "relax_split",
+                  "title": "Op",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "title": "RelaxSplitArg",
+              "type": "object"
+            },
+            "RemoveArg": {
+              "description": "Fewer dishes of a category; a meat or vegetable dish lowers the total with it.",
+              "properties": {
+                "op": {
+                  "const": "remove",
+                  "title": "Op",
+                  "type": "string"
+                },
+                "category": {
+                  "enum": [
+                    "meat_dishes",
+                    "vegetable_dishes",
+                    "dishes",
+                    "soups",
+                    "staples",
+                    "desserts",
+                    "snacks"
+                  ],
+                  "title": "Category",
+                  "type": "string"
+                },
+                "n": {
+                  "default": 1,
+                  "minimum": 1,
+                  "title": "N",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "op",
+                "category"
+              ],
+              "title": "RemoveArg",
+              "type": "object"
+            },
+            "SetArg": {
+              "description": "Exact counts the user states. A total frees the meat/vegetable split unless sides are\ngiven with it.",
+              "properties": {
+                "op": {
+                  "const": "set",
+                  "title": "Op",
+                  "type": "string"
+                },
+                "dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Exact number of main dishes; leave out to keep it.",
+                  "title": "Dishes"
+                },
+                "meat_dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Exact number of meat dishes; leave out to keep it.",
+                  "title": "Meat Dishes"
+                },
+                "vegetable_dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Exact number of vegetable dishes; leave out to keep it.",
+                  "title": "Vegetable Dishes"
+                },
+                "soups": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Exact number of soups; leave out to keep it.",
+                  "title": "Soups"
+                },
+                "staples": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Exact number of staples; leave out to keep it.",
+                  "title": "Staples"
+                },
+                "desserts": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Exact number of desserts; leave out to keep it.",
+                  "title": "Desserts"
+                },
+                "snacks": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Exact number of snacks; leave out to keep it.",
+                  "title": "Snacks"
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "title": "SetArg",
+              "type": "object"
+            },
+            "SwapArg": {
+              "description": "One dish moves to side `to` from the other side; the total stays.",
+              "properties": {
+                "op": {
+                  "const": "swap",
+                  "title": "Op",
+                  "type": "string"
+                },
+                "to": {
+                  "enum": [
+                    "meat_dishes",
+                    "vegetable_dishes"
+                  ],
+                  "title": "To",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "op",
+                "to"
+              ],
+              "title": "SwapArg",
+              "type": "object"
+            }
+          },
+          "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives exact numbers (\"一共做 4 道\"); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish.",
+          "properties": {
+            "changes": {
+              "description": "The changes in the order the user asked for them.",
+              "items": {
+                "discriminator": {
+                  "mapping": {
+                    "add": "#/$defs/AddArg",
+                    "relax_split": "#/$defs/RelaxSplitArg",
+                    "remove": "#/$defs/RemoveArg",
+                    "set": "#/$defs/SetArg",
+                    "swap": "#/$defs/SwapArg"
+                  },
+                  "propertyName": "op"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/SetArg"
+                  },
+                  {
+                    "$ref": "#/$defs/AddArg"
+                  },
+                  {
+                    "$ref": "#/$defs/RemoveArg"
+                  },
+                  {
+                    "$ref": "#/$defs/SwapArg"
+                  },
+                  {
+                    "$ref": "#/$defs/RelaxSplitArg"
+                  }
+                ]
+              },
+              "title": "Changes",
+              "type": "array"
+            }
+          },
+          "required": [
+            "changes"
+          ],
+          "title": "change_counts",
+          "type": "object"
+        }
+      },
+      {
+        "name": "change_diners",
+        "description": "Change who eats on the current plan: people join or leave, the headcount changes, or someone's allergies or avoided foods are stated. Call it alone, never beside another tool. people: only the people facts the user stated (headcount, others_mentioned, guests, friend_rules, self_rules); counts only when the user states them. The user confirms the people on a card first. Returns skipped (the user skipped the card; nothing changed); changed with removed and kept_conflicts (dishes that break the new people's rules, each with the rule), target, present, count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus, must_unmet, warnings, headcount (before and after), defaults_moved (only when the default counts for the new headcount moved the target: tell the user) and remake_advised (most of the plan had to change: consider make_plan for a new meal, or ask the user); unchanged; unclear with the problem; or no_plan.",
+        "args": {
+          "$defs": {
+            "AvoidItem": {
+              "description": "A named ingredient or ingredient group a person avoids.",
+              "properties": {
+                "name": {
+                  "description": "The ingredient or group as the user said it.",
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "title": "Name",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "restriction for doesn't eat, can't eat, or an allergy outside the allergen list; dislike for doesn't like.",
+                  "enum": [
+                    "restriction",
+                    "dislike"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ],
+              "title": "AvoidItem",
+              "type": "object"
+            },
+            "ParsedRequest": {
+              "description": "What the user asked for in this conversation. A null field was not stated.",
+              "properties": {
+                "others_mentioned": {
+                  "default": false,
+                  "description": "True when the user says anyone else is eating.",
+                  "title": "Others Mentioned",
+                  "type": "boolean"
+                },
+                "headcount": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How many people eat, the user included, if stated.",
+                  "title": "Headcount"
+                },
+                "dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Total number of meat plus vegetable dishes, if stated. Soups, staples, desserts and snacks are not part of it. Leave null when the user gives only a meat or vegetable count without a total.",
+                  "title": "Dishes"
+                },
+                "soups": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of soups, if stated.",
+                  "title": "Soups"
+                },
+                "meat_dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of meat dishes, if the user names it.",
+                  "title": "Meat Dishes"
+                },
+                "vegetable_dishes": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of vegetable dishes, if the user names it.",
+                  "title": "Vegetable Dishes"
+                },
+                "meat_bound": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "exact",
+                        "at_least",
+                        "at_most"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How meat_dishes binds: exact for a plain number, at_least or at_most when the user says so. Null when meat_dishes is null.",
+                  "title": "Meat Bound"
+                },
+                "vegetable_bound": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "exact",
+                        "at_least",
+                        "at_most"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How vegetable_dishes binds: exact for a plain number, at_least or at_most when the user says so. Null when vegetable_dishes is null.",
+                  "title": "Vegetable Bound"
+                },
+                "staples": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of staple foods (rice, noodles, fried rice, buns), if stated.",
+                  "title": "Staples"
+                },
+                "desserts": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of desserts, if stated.",
+                  "title": "Desserts"
+                },
+                "snacks": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Number of snacks, if stated.",
+                  "title": "Snacks"
+                },
+                "range_fields": {
+                  "description": "Count fields filled from the lower end of a range the user gave (\"two or three dishes\" gives dishes 2 and lists dishes here).",
+                  "items": {
+                    "enum": [
+                      "dishes",
+                      "soups",
+                      "meat_dishes",
+                      "vegetable_dishes",
+                      "staples",
+                      "desserts",
+                      "snacks"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Range Fields",
+                  "type": "array"
+                },
+                "mode": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "fridge_only",
+                        "shopping"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "fridge_only to cook only from what is at home; shopping when buying is fine.",
+                  "title": "Mode"
+                },
+                "time_limit_min": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Cooking time limit in minutes, if stated.",
+                  "title": "Time Limit Min"
+                },
+                "query": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "What the user feels like eating, in their own words.",
+                  "title": "Query"
+                },
+                "must_use": {
+                  "description": "Ingredients the user insists on using in the meal: at least one dish must use each of them.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "title": "Must Use",
+                  "type": "array"
+                },
+                "prefer_use": {
+                  "description": "Ingredients the user would like to use up or prefers; only a preference.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "title": "Prefer Use",
+                  "type": "array"
+                },
+                "all_use": {
+                  "description": "Ingredients that every dish of the meal must use.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "title": "All Use",
+                  "type": "array"
+                },
+                "exclude_recent_days": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Avoid dishes cooked in the last N days, only if asked.",
+                  "title": "Exclude Recent Days"
+                },
+                "meal_avoid": {
+                  "description": "Ingredients or ingredient groups the user does not want at this meal only (\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to query) and never a lasting rule of a person (\"我不吃肉\" goes to self_rules).",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "title": "Meal Avoid",
+                  "type": "array"
+                },
+                "avoid_groups": {
+                  "description": "The words of meal_avoid that mean a whole kind of food, each with its dictionary category. A word that means one food is not listed.",
+                  "items": {
+                    "$ref": "#/$defs/ReadAvoidGroup"
+                  },
+                  "maxItems": 10,
+                  "title": "Avoid Groups",
+                  "type": "array"
+                },
+                "counts_stated_now": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "True when the newest user message itself states or changes a count of any category, as a number (\"4个菜就够了\") or relative to the plan (\"再加一道吧\"). False when the newest message states no count, even if the count fields carry counts from earlier messages. The app note about the current plan never makes it true.",
+                  "title": "Counts Stated Now"
+                },
+                "guests": {
+                  "description": "People eating who are named or described but are not saved friends (never a \"Diner N\" label), each with the allergies, avoided ingredients, and diet words the user stated. Taste preferences go to query, never to avoid.",
+                  "items": {
+                    "$ref": "#/$defs/StatedGuest"
+                  },
+                  "maxItems": 10,
+                  "title": "Guests",
+                  "type": "array"
+                },
+                "friend_rules": {
+                  "description": "New allergies, avoided ingredients, or diet words the user states for a saved friend, who appears as a \"Diner N\" label. Taste preferences go to query.",
+                  "items": {
+                    "$ref": "#/$defs/StatedFriendRules"
+                  },
+                  "maxItems": 10,
+                  "title": "Friend Rules",
+                  "type": "array"
+                },
+                "self_rules": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/StatedRules"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Allergies, avoided ingredients, or diet words the user states for themselves; null when none. Taste preferences go to query, never to avoid."
+                }
+              },
+              "title": "ParsedRequest",
+              "type": "object"
+            },
+            "ReadAvoidGroup": {
+              "description": "A word of `meal_avoid` that means a whole kind of food, with its dictionary category\n(plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the\ndictionary's categories must not fail the whole reading (a schema failure moves it to the\nfallback model); code ignores such a value and matches the word as one food\n(`plan_card.meal_rules`).",
+              "properties": {
+                "word": {
+                  "description": "The word, exactly as it appears in meal_avoid.",
+                  "title": "Word",
+                  "type": "string"
+                },
+                "category": {
+                  "description": "The dictionary category the word covers: one of vegetable, fruit, mushroom, meat, seafood, egg and dairy, soy product, staple food, nut, seasoning, other.",
+                  "title": "Category",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "word",
+                "category"
+              ],
+              "title": "ReadAvoidGroup",
+              "type": "object"
+            },
+            "StatedFriendRules": {
+              "description": "A new rule the user stated for a saved friend.",
+              "properties": {
+                "allergens": {
+                  "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+                  "items": {
+                    "enum": [
+                      "crustaceans",
+                      "shellfish",
+                      "fish",
+                      "egg",
+                      "milk",
+                      "peanut",
+                      "tree nut",
+                      "soy",
+                      "wheat",
+                      "sesame"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Allergens",
+                  "type": "array"
+                },
+                "avoid": {
+                  "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+                  "items": {
+                    "$ref": "#/$defs/AvoidItem"
+                  },
+                  "maxItems": 10,
+                  "title": "Avoid",
+                  "type": "array"
+                },
+                "diet_words": {
+                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "title": "Diet Words",
+                  "type": "array"
+                },
+                "code": {
+                  "description": "The friend's label as it appears in the chat, such as \"Diner 2\".",
+                  "title": "Code",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code"
+              ],
+              "title": "StatedFriendRules",
+              "type": "object"
+            },
+            "StatedGuest": {
+              "description": "Someone eating who is not a saved friend (saved friends appear as \"Diner N\").",
+              "properties": {
+                "allergens": {
+                  "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+                  "items": {
+                    "enum": [
+                      "crustaceans",
+                      "shellfish",
+                      "fish",
+                      "egg",
+                      "milk",
+                      "peanut",
+                      "tree nut",
+                      "soy",
+                      "wheat",
+                      "sesame"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Allergens",
+                  "type": "array"
+                },
+                "avoid": {
+                  "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+                  "items": {
+                    "$ref": "#/$defs/AvoidItem"
+                  },
+                  "maxItems": 10,
+                  "title": "Avoid",
+                  "type": "array"
+                },
+                "diet_words": {
+                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "title": "Diet Words",
+                  "type": "array"
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "The person as the user named them, or null when unnamed.",
+                  "title": "Name"
+                },
+                "already_eating": {
+                  "default": false,
+                  "description": "True when the words are about someone the who-eats lines already include; false when the person joins now.",
+                  "title": "Already Eating",
+                  "type": "boolean"
+                }
+              },
+              "title": "StatedGuest",
+              "type": "object"
+            },
+            "StatedRules": {
+              "description": "Rules the user stated in the chat for one person. Nothing here applies before the\ndiner card is confirmed.",
+              "properties": {
+                "allergens": {
+                  "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+                  "items": {
+                    "enum": [
+                      "crustaceans",
+                      "shellfish",
+                      "fish",
+                      "egg",
+                      "milk",
+                      "peanut",
+                      "tree nut",
+                      "soy",
+                      "wheat",
+                      "sesame"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Allergens",
+                  "type": "array"
+                },
+                "avoid": {
+                  "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+                  "items": {
+                    "$ref": "#/$defs/AvoidItem"
+                  },
+                  "maxItems": 10,
+                  "title": "Avoid",
+                  "type": "array"
+                },
+                "diet_words": {
+                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "title": "Diet Words",
+                  "type": "array"
+                }
+              },
+              "title": "StatedRules",
+              "type": "object"
+            }
+          },
+          "description": "Change who eats on the current plan: people join or leave, the headcount changes, or someone's allergies or avoided foods are stated. Call it alone, never beside another tool. people: only the people facts the user stated (headcount, others_mentioned, guests, friend_rules, self_rules); counts only when the user states them. The user confirms the people on a card first. Returns skipped (the user skipped the card; nothing changed); changed with removed and kept_conflicts (dishes that break the new people's rules, each with the rule), target, present, count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus, must_unmet, warnings, headcount (before and after), defaults_moved (only when the default counts for the new headcount moved the target: tell the user) and remake_advised (most of the plan had to change: consider make_plan for a new meal, or ask the user); unchanged; unclear with the problem; or no_plan.",
+          "properties": {
+            "people": {
+              "$ref": "#/$defs/ParsedRequest"
+            }
+          },
+          "required": [
+            "people"
+          ],
+          "title": "change_diners",
+          "type": "object"
+        }
+      },
+      {
+        "name": "apply_button",
+        "description": "Code runs this for the plan card's buttons and the plan-again message; never call it yourself. Its result has the shape of change_conditions (the button changed the current plan) or make_plan (it planned a new meal), with the button's name; unchanged when the button changed nothing (a one-dish meal cannot lose a dish); problem when the counts cannot change so; no_card when no card had a button to press, or when you called it.",
+        "args": {
+          "description": "Code runs this for the plan card's buttons and the plan-again message; never call it yourself. Its result has the shape of change_conditions (the button changed the current plan) or make_plan (it planned a new meal), with the button's name; unchanged when the button changed nothing (a one-dish meal cannot lose a dish); problem when the counts cannot change so; no_card when no card had a button to press, or when you called it.",
+          "properties": {},
+          "title": "apply_button",
+          "type": "object"
+        }
+      },
+      {
+        "name": "save_rating",
+        "description": "Save the user's rating of a dish they ate, from clear praise or blame. The id comes from the context block or a search. Returns the line written, or {\"error\": \"not_in_library\"}.",
+        "args": {
+          "description": "Save the user's rating of a dish they ate, from clear praise or blame. The id comes from the context block or a search. Returns the line written, or {\"error\": \"not_in_library\"}.",
+          "properties": {
+            "recipe_id": {
+              "description": "The rated dish's recipe id.",
+              "title": "Recipe Id",
+              "type": "integer"
+            },
+            "score": {
+              "description": "very bad 1, bad 2, so-so 3, good 4, very good 5.",
+              "maximum": 5,
+              "minimum": 1,
+              "title": "Score",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "recipe_id",
+            "score"
+          ],
+          "title": "save_rating",
+          "type": "object"
+        }
+      },
+      {
+        "name": "save_note",
+        "description": "Save the user's advice about a dish for next time. same and replaces name one of that dish's listed note labels; any other label is saved as a new note. Returns the line written, or {\"error\": \"not_in_library\"}.",
+        "args": {
+          "description": "Save the user's advice about a dish for next time. same and replaces name one of that dish's listed note labels; any other label is saved as a new note. Returns the line written, or {\"error\": \"not_in_library\"}.",
+          "properties": {
+            "recipe_id": {
+              "description": "The dish's recipe id.",
+              "title": "Recipe Id",
+              "type": "integer"
+            },
+            "text": {
+              "description": "Short advice for next time, in the user's language (\"咸了，减盐\").",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            },
+            "complaint": {
+              "description": "true when the note says something was wrong with the dish.",
+              "title": "Complaint",
+              "type": "boolean"
+            },
+            "action": {
+              "description": "add for a new note; same when it repeats one of the dish's listed notes; replaces when it contradicts or updates one of them.",
+              "enum": [
+                "add",
+                "same",
+                "replaces"
+              ],
+              "title": "Action",
+              "type": "string"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The dish's listed note label (\"n2\") for same or replaces.",
+              "title": "Target"
+            }
+          },
+          "required": [
+            "recipe_id",
+            "text",
+            "complaint",
+            "action"
+          ],
+          "title": "save_note",
+          "type": "object"
+        }
+      },
+      {
+        "name": "save_rule",
+        "description": "Save the user's own lasting rule about one food: restriction (doesn't eat) or dislike (doesn't like). Never for an allergy (use offer_allergy), another person's rule, or this meal only. Returns the line written. When the current plan has dishes that break the rule, code removes them (removed, with count_gaps and count_surplus as change_conditions returns them; fill the gaps with change_plan) and keeps dishes the user added or kept (kept_conflicts, each with the rule it breaks; say so and ask whether to swap them). With problem (a code as change_conditions names it), the plan was not fixed: fix the request or ask the user.",
+        "args": {
+          "description": "Save the user's own lasting rule about one food: restriction (doesn't eat) or dislike (doesn't like). Never for an allergy (use offer_allergy), another person's rule, or this meal only. Returns the line written. When the current plan has dishes that break the rule, code removes them (removed, with count_gaps and count_surplus as change_conditions returns them; fill the gaps with change_plan) and keeps dishes the user added or kept (kept_conflicts, each with the rule it breaks; say so and ask whether to swap them). With problem (a code as change_conditions names it), the plan was not fixed: fix the request or ask the user.",
+          "properties": {
+            "food": {
+              "description": "The one food, as the user said it.",
+              "maxLength": 40,
+              "minLength": 1,
+              "title": "Food",
+              "type": "string"
+            },
+            "kind": {
+              "description": "restriction for doesn't eat (不吃); dislike for doesn't like (不爱吃).",
+              "enum": [
+                "restriction",
+                "dislike"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "food",
+            "kind"
+          ],
+          "title": "save_rule",
+          "type": "object"
+        }
+      },
+      {
+        "name": "offer_allergy",
+        "description": "Offer to save the user's own allergy. Nothing is saved until the user confirms the line; until then it counts as the user's rule in this conversation. Returns the line written. The current plan's dishes that break it are removed or kept as save_rule says.",
+        "args": {
+          "description": "Offer to save the user's own allergy. Nothing is saved until the user confirms the line; until then it counts as the user's rule in this conversation. Returns the line written. The current plan's dishes that break it are removed or kept as save_rule says.",
+          "properties": {
+            "food": {
+              "description": "The one food, as the user said it.",
+              "maxLength": 40,
+              "minLength": 1,
+              "title": "Food",
+              "type": "string"
+            }
+          },
+          "required": [
+            "food"
+          ],
+          "title": "offer_allergy",
+          "type": "object"
+        }
+      },
+      {
+        "name": "save_preference",
+        "description": "Save one of the user's lasting tastes or tendencies. Returns the line written.",
+        "args": {
+          "description": "Save one of the user's lasting tastes or tendencies. Returns the line written.",
+          "properties": {
+            "text": {
+              "description": "The taste or tendency, short, in the user's words.",
+              "maxLength": 80,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            },
+            "action": {
+              "description": "add for a new preference; same when it restates a listed one; replaces when it contradicts a listed one.",
+              "enum": [
+                "add",
+                "same",
+                "replaces"
+              ],
+              "title": "Action",
+              "type": "string"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The listed preference's key for same or replaces.",
+              "title": "Target"
+            }
+          },
+          "required": [
+            "text",
+            "action"
+          ],
+          "title": "save_preference",
+          "type": "object"
+        }
+      },
+      {
+        "name": "ask_which_dish",
+        "description": "For a rating or note whose dish is not clear: the user picks the dish from the candidates (at least two library recipe ids), and only then is it written. With no candidates, the line says the dish was not found. Never guess a dish instead. Returns the line written, or {\"error\": \"not_in_library\" | \"too_few_candidates\"}.",
+        "args": {
+          "description": "For a rating or note whose dish is not clear: the user picks the dish from the candidates (at least two library recipe ids), and only then is it written. With no candidates, the line says the dish was not found. Never guess a dish instead. Returns the line written, or {\"error\": \"not_in_library\" | \"too_few_candidates\"}.",
+          "properties": {
+            "kind": {
+              "description": "What waits for the dish.",
+              "enum": [
+                "rating",
+                "note"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "dish": {
+              "description": "The dish in the user's words.",
+              "title": "Dish",
+              "type": "string"
+            },
+            "candidates": {
+              "description": "The recipe ids it may be, at least two; empty when no library dish fits the name at all.",
+              "items": {
+                "type": "integer"
+              },
+              "title": "Candidates",
+              "type": "array"
+            },
+            "score": {
+              "anyOf": [
+                {
+                  "maximum": 5,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The rating, for kind rating.",
+              "title": "Score"
+            },
+            "text": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The note, for kind note.",
+              "title": "Text"
+            },
+            "complaint": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The note's complaint marker, for kind note.",
+              "title": "Complaint"
+            }
+          },
+          "required": [
+            "kind",
+            "dish",
+            "candidates"
+          ],
+          "title": "ask_which_dish",
+          "type": "object"
+        }
+      }
+    ],
+    "planner_tools": [
+      {
+        "name": "get_inventory",
+        "description": "List what is in stock: ingredients with amounts and expiry dates, the always-in-stock list, and the owned cookware. Optionally filter by category or sort by expiry.",
+        "args": {
+          "description": "List what is in stock: ingredients with amounts and expiry dates, the always-in-stock list, and the owned cookware. Optionally filter by category or sort by expiry.",
+          "properties": {
+            "category": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "vegetable",
+                    "fruit",
+                    "mushroom",
+                    "meat",
+                    "seafood",
+                    "egg and dairy",
+                    "soy product",
+                    "staple food",
+                    "nut",
+                    "seasoning",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only ingredients of this category, or omit for all.",
+              "title": "Category"
+            },
+            "sort_by_expiry": {
+              "default": false,
+              "description": "Soonest expiry first; items without a date last.",
+              "title": "Sort By Expiry",
+              "type": "boolean"
+            }
+          },
+          "title": "get_inventory",
+          "type": "object"
+        }
+      },
+      {
+        "name": "search_recipes",
+        "description": "Search the recipe library. Dishes the selected diners cannot eat are already excluded by code; you cannot include them. tags are a preference that ranks matching dishes first, never a filter: pass tags only when the user names a characteristic. The request's time limit and recency filter always apply, and its query is used when you pass none; pass your own query to look for something else. Set max_time or exclude_recent_days only when the user asks for something stricter. dish_type limits the search to one type. Pass the ids you have already seen in exclude_ids to fetch the next batch. Returns up to 20 hits; each hit carries missing (required ingredients not in stock), missing_cookware (cookware the household does not own), uses_expiring (ingredients close to expiry it uses), and dislikes (soft dislikes it hits, by diner code). Hits with fewer missing items rank higher after relevance. In fridge-only mode only dishes with nothing missing are returned. Dishes using the ingredients the request names rank higher; when the request says every dish must use an ingredient, only dishes using it are returned. Also returns left_out_unknown_allergens (titles of dishes left out because an ingredient could not be checked), semantic_paused (true when meaning-based search was unavailable), unresolved_must_use (must_use names the dictionary does not know), and over_time_limit: dishes your query or the request's query names by their whole title that the request's time limit leaves out (id, title, time_min). They exist in the library but cannot be used under the time limit; never call them missing from the library.",
+        "args": {
+          "description": "Search the recipe library. Dishes the selected diners cannot eat are already excluded by code; you cannot include them. tags are a preference that ranks matching dishes first, never a filter: pass tags only when the user names a characteristic. The request's time limit and recency filter always apply, and its query is used when you pass none; pass your own query to look for something else. Set max_time or exclude_recent_days only when the user asks for something stricter. dish_type limits the search to one type. Pass the ids you have already seen in exclude_ids to fetch the next batch. Returns up to 20 hits; each hit carries missing (required ingredients not in stock), missing_cookware (cookware the household does not own), uses_expiring (ingredients close to expiry it uses), and dislikes (soft dislikes it hits, by diner code). Hits with fewer missing items rank higher after relevance. In fridge-only mode only dishes with nothing missing are returned. Dishes using the ingredients the request names rank higher; when the request says every dish must use an ingredient, only dishes using it are returned. Also returns left_out_unknown_allergens (titles of dishes left out because an ingredient could not be checked), semantic_paused (true when meaning-based search was unavailable), unresolved_must_use (must_use names the dictionary does not know), and over_time_limit: dishes your query or the request's query names by their whole title that the request's time limit leaves out (id, title, time_min). They exist in the library but cannot be used under the time limit; never call them missing from the library.",
+          "properties": {
+            "query": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Free-text query matched by meaning.",
+              "title": "Query"
+            },
+            "max_time": {
+              "anyOf": [
+                {
+                  "maximum": 1440,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Maximum cooking minutes; recipes with no time stay.",
+              "title": "Max Time"
+            },
+            "tags": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Preferred characteristics. Pass only when the user names one.",
+              "title": "Tags"
+            },
+            "must_use": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Ingredient names the recipes must use.",
+              "title": "Must Use"
+            },
+            "exclude_recent_days": {
+              "anyOf": [
+                {
+                  "maximum": 60,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Skip dishes cooked in the last N days. Set only when the user asks.",
+              "title": "Exclude Recent Days"
+            },
+            "dish_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "meat dish",
+                    "vegetable dish",
+                    "soup",
+                    "staple food",
+                    "dessert",
+                    "snack"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only dishes of this type, or omit for every type.",
+              "title": "Dish Type"
+            },
+            "exclude_ids": {
+              "description": "Recipe ids already seen, to fetch the next batch. At most 50.",
+              "items": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "maxItems": 50,
+              "title": "Exclude Ids",
+              "type": "array"
+            }
+          },
+          "title": "search_recipes",
+          "type": "object"
+        }
+      },
+      {
+        "name": "get_recipe",
+        "description": "Read one recipe: lines, cookware, tags, and a short steps summary. Returns {\"error\": \"not_found\"} for an unknown id.",
+        "args": {
+          "description": "Read one recipe: lines, cookware, tags, and a short steps summary. Returns {\"error\": \"not_found\"} for an unknown id.",
+          "properties": {
+            "recipe_id": {
+              "description": "Recipe id from a search result.",
+              "minimum": 1,
+              "title": "Recipe Id",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "recipe_id"
+          ],
+          "title": "get_recipe",
+          "type": "object"
+        }
+      },
+      {
+        "name": "compute_missing",
+        "description": "For each existing recipe id, list the required ingredients that are not in stock. Optional ingredients are ignored. Ids that do not exist are listed in unknown_recipe_ids.",
+        "args": {
+          "description": "For each existing recipe id, list the required ingredients that are not in stock. Optional ingredients are ignored. Ids that do not exist are listed in unknown_recipe_ids.",
+          "properties": {
+            "recipe_ids": {
+              "description": "Recipe ids to check, 1 to 20.",
+              "items": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "title": "Recipe Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "recipe_ids"
+          ],
+          "title": "compute_missing",
+          "type": "object"
+        }
+      },
+      {
+        "name": "check_cookware",
+        "description": "For each existing recipe id, list the cookware the household does not own. Ids that do not exist are listed in unknown_recipe_ids.",
+        "args": {
+          "description": "For each existing recipe id, list the cookware the household does not own. Ids that do not exist are listed in unknown_recipe_ids.",
+          "properties": {
+            "recipe_ids": {
+              "description": "Recipe ids to check, 1 to 20.",
+              "items": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "title": "Recipe Ids",
+              "type": "array"
+            }
+          },
+          "required": [
+            "recipe_ids"
+          ],
+          "title": "check_cookware",
+          "type": "object"
+        }
+      },
+      {
+        "name": "get_preferences",
+        "description": "The dietary limits of the selected diners for this meal, under anonymous codes such as Diner 1. Dishes they cannot eat are already excluded by code.",
+        "args": {
+          "description": "The dietary limits of the selected diners for this meal, under anonymous codes such as Diner 1. Dishes they cannot eat are already excluded by code.",
+          "properties": {},
+          "title": "get_preferences",
+          "type": "object"
+        }
+      },
+      {
+        "schema": "PlanProposal",
+        "json": {
+          "description": "The planner's final answer: one meal from the user's recipe library.",
+          "properties": {
+            "recipe_ids": {
+              "description": "Ids of the chosen recipes, from tool results only.",
+              "items": {
+                "type": "integer"
+              },
+              "title": "Recipe Ids",
+              "type": "array"
+            },
+            "note": {
+              "description": "One or two sentences to the user, in the reply locale.",
+              "title": "Note",
+              "type": "string"
+            },
+            "wish_met": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Whether the chosen dishes meet the request's taste wish (the line 'The user feels like: ...'). None when the request has no such line.",
+              "title": "Wish Met"
+            },
+            "wish_unmet_reason": {
+              "default": "",
+              "description": "When wish_met is false: a short reason why no dish fits the wish.",
+              "title": "Wish Unmet Reason",
+              "type": "string"
+            }
+          },
+          "required": [
+            "recipe_ids",
+            "note"
+          ],
+          "title": "PlanProposal",
+          "type": "object"
+        }
+      }
+    ],
+    "pick_tools": [
+      {
+        "name": "search_recipes",
+        "description": "Search the recipe library. Dishes the selected diners cannot eat are already excluded by code; you cannot include them. tags are a preference that ranks matching dishes first, never a filter: pass tags only when the user names a characteristic. The request's time limit and recency filter always apply, and its query is used when you pass none; pass your own query to look for something else. Set max_time or exclude_recent_days only when the user asks for something stricter. dish_type limits the search to one type. Pass the ids you have already seen in exclude_ids to fetch the next batch. Returns up to 20 hits; each hit carries missing (required ingredients not in stock), missing_cookware (cookware the household does not own), uses_expiring (ingredients close to expiry it uses), and dislikes (soft dislikes it hits, by diner code). Hits with fewer missing items rank higher after relevance. In fridge-only mode only dishes with nothing missing are returned. Dishes using the ingredients the request names rank higher; when the request says every dish must use an ingredient, only dishes using it are returned. Also returns left_out_unknown_allergens (titles of dishes left out because an ingredient could not be checked), semantic_paused (true when meaning-based search was unavailable), unresolved_must_use (must_use names the dictionary does not know), and over_time_limit: dishes your query or the request's query names by their whole title that the request's time limit leaves out (id, title, time_min). They exist in the library but cannot be used under the time limit; never call them missing from the library.",
+        "args": {
+          "description": "Search the recipe library. Dishes the selected diners cannot eat are already excluded by code; you cannot include them. tags are a preference that ranks matching dishes first, never a filter: pass tags only when the user names a characteristic. The request's time limit and recency filter always apply, and its query is used when you pass none; pass your own query to look for something else. Set max_time or exclude_recent_days only when the user asks for something stricter. dish_type limits the search to one type. Pass the ids you have already seen in exclude_ids to fetch the next batch. Returns up to 20 hits; each hit carries missing (required ingredients not in stock), missing_cookware (cookware the household does not own), uses_expiring (ingredients close to expiry it uses), and dislikes (soft dislikes it hits, by diner code). Hits with fewer missing items rank higher after relevance. In fridge-only mode only dishes with nothing missing are returned. Dishes using the ingredients the request names rank higher; when the request says every dish must use an ingredient, only dishes using it are returned. Also returns left_out_unknown_allergens (titles of dishes left out because an ingredient could not be checked), semantic_paused (true when meaning-based search was unavailable), unresolved_must_use (must_use names the dictionary does not know), and over_time_limit: dishes your query or the request's query names by their whole title that the request's time limit leaves out (id, title, time_min). They exist in the library but cannot be used under the time limit; never call them missing from the library.",
+          "properties": {
+            "query": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Free-text query matched by meaning.",
+              "title": "Query"
+            },
+            "max_time": {
+              "anyOf": [
+                {
+                  "maximum": 1440,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Maximum cooking minutes; recipes with no time stay.",
+              "title": "Max Time"
+            },
+            "tags": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Preferred characteristics. Pass only when the user names one.",
+              "title": "Tags"
+            },
+            "must_use": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Ingredient names the recipes must use.",
+              "title": "Must Use"
+            },
+            "exclude_recent_days": {
+              "anyOf": [
+                {
+                  "maximum": 60,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Skip dishes cooked in the last N days. Set only when the user asks.",
+              "title": "Exclude Recent Days"
+            },
+            "dish_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "meat dish",
+                    "vegetable dish",
+                    "soup",
+                    "staple food",
+                    "dessert",
+                    "snack"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Only dishes of this type, or omit for every type.",
+              "title": "Dish Type"
+            },
+            "exclude_ids": {
+              "description": "Recipe ids already seen, to fetch the next batch. At most 50.",
+              "items": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "maxItems": 50,
+              "title": "Exclude Ids",
+              "type": "array"
+            }
+          },
+          "title": "search_recipes",
+          "type": "object"
+        }
+      },
+      {
+        "schema": "PickerAnswer",
+        "json": {
+          "$defs": {
+            "ChoiceAnswer": {
+              "description": "The dishes chosen in one choice.",
+              "properties": {
+                "index": {
+                  "description": "The number of the choice, as listed (Choice 0, Choice 1, ...).",
+                  "title": "Index",
+                  "type": "integer"
+                },
+                "ids": {
+                  "description": "Ids of the chosen dishes, all from that choice's list. A \"drop\" choice takes exactly its number; a \"replace\" choice takes 1 up to its number, and each dish chosen becomes a new slot in its place, numbered after the listed slots.",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "Ids",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "index",
+                "ids"
+              ],
+              "title": "ChoiceAnswer",
+              "type": "object"
+            },
+            "SlotAnswer": {
+              "description": "The dish chosen for one slot, or 0 when nothing fits.",
+              "properties": {
+                "index": {
+                  "description": "The number of the slot (Slot 0, Slot 1, ...); the slots made by a replace choice come after the listed ones, in the order of the choices and of their ids.",
+                  "title": "Index",
+                  "type": "integer"
+                },
+                "recipe_id": {
+                  "description": "The id of a library dish, not in the current plan and not chosen for another slot; for an added dish of a stated type, a dish of that type; 0 when nothing fits.",
+                  "title": "Recipe Id",
+                  "type": "integer"
+                },
+                "reason": {
+                  "default": "",
+                  "description": "When recipe_id is 0: a short reason why nothing fits.",
+                  "title": "Reason",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "recipe_id"
+              ],
+              "title": "SlotAnswer",
+              "type": "object"
+            }
+          },
+          "description": "The picker's answer: every choice made and every slot answered.",
+          "properties": {
+            "choices": {
+              "description": "One answer per listed choice.",
+              "items": {
+                "$ref": "#/$defs/ChoiceAnswer"
+              },
+              "title": "Choices",
+              "type": "array"
+            },
+            "slots": {
+              "description": "One answer per slot, including the slots your replace choices make.",
+              "items": {
+                "$ref": "#/$defs/SlotAnswer"
+              },
+              "title": "Slots",
+              "type": "array"
+            },
+            "note": {
+              "default": "",
+              "description": "One or two sentences to the user, in the reply locale, on why the new dishes fit.",
+              "title": "Note",
+              "type": "string"
+            },
+            "wish_result": {
+              "description": "\"yes\" when the new dishes meet the user's wish, \"no\" when they do not, \"no_wish\" when there is no wish.",
+              "enum": [
+                "yes",
+                "no",
+                "no_wish"
+              ],
+              "title": "Wish Result",
+              "type": "string"
+            }
+          },
+          "required": [
+            "wish_result"
+          ],
+          "title": "PickerAnswer",
+          "type": "object"
+        }
+      }
+    ],
+    "parsed_request": {
+      "$defs": {
+        "AvoidItem": {
+          "description": "A named ingredient or ingredient group a person avoids.",
+          "properties": {
+            "name": {
+              "description": "The ingredient or group as the user said it.",
+              "maxLength": 40,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "kind": {
+              "description": "restriction for doesn't eat, can't eat, or an allergy outside the allergen list; dislike for doesn't like.",
+              "enum": [
+                "restriction",
+                "dislike"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "kind"
+          ],
+          "title": "AvoidItem",
+          "type": "object"
+        },
+        "ReadAvoidGroup": {
+          "description": "A word of `meal_avoid` that means a whole kind of food, with its dictionary category\n(plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the\ndictionary's categories must not fail the whole reading (a schema failure moves it to the\nfallback model); code ignores such a value and matches the word as one food\n(`plan_card.meal_rules`).",
+          "properties": {
+            "word": {
+              "description": "The word, exactly as it appears in meal_avoid.",
+              "title": "Word",
+              "type": "string"
+            },
+            "category": {
+              "description": "The dictionary category the word covers: one of vegetable, fruit, mushroom, meat, seafood, egg and dairy, soy product, staple food, nut, seasoning, other.",
+              "title": "Category",
+              "type": "string"
+            }
+          },
+          "required": [
+            "word",
+            "category"
+          ],
+          "title": "ReadAvoidGroup",
+          "type": "object"
+        },
+        "StatedFriendRules": {
+          "description": "A new rule the user stated for a saved friend.",
+          "properties": {
+            "allergens": {
+              "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+              "items": {
+                "enum": [
+                  "crustaceans",
+                  "shellfish",
+                  "fish",
+                  "egg",
+                  "milk",
+                  "peanut",
+                  "tree nut",
+                  "soy",
+                  "wheat",
+                  "sesame"
+                ],
+                "type": "string"
+              },
+              "title": "Allergens",
+              "type": "array"
+            },
+            "avoid": {
+              "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+              "items": {
+                "$ref": "#/$defs/AvoidItem"
+              },
+              "maxItems": 10,
+              "title": "Avoid",
+              "type": "array"
+            },
+            "diet_words": {
+              "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 5,
+              "title": "Diet Words",
+              "type": "array"
+            },
+            "code": {
+              "description": "The friend's label as it appears in the chat, such as \"Diner 2\".",
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ],
+          "title": "StatedFriendRules",
+          "type": "object"
+        },
+        "StatedGuest": {
+          "description": "Someone eating who is not a saved friend (saved friends appear as \"Diner N\").",
+          "properties": {
+            "allergens": {
+              "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+              "items": {
+                "enum": [
+                  "crustaceans",
+                  "shellfish",
+                  "fish",
+                  "egg",
+                  "milk",
+                  "peanut",
+                  "tree nut",
+                  "soy",
+                  "wheat",
+                  "sesame"
+                ],
+                "type": "string"
+              },
+              "title": "Allergens",
+              "type": "array"
+            },
+            "avoid": {
+              "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+              "items": {
+                "$ref": "#/$defs/AvoidItem"
+              },
+              "maxItems": 10,
+              "title": "Avoid",
+              "type": "array"
+            },
+            "diet_words": {
+              "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 5,
+              "title": "Diet Words",
+              "type": "array"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The person as the user named them, or null when unnamed.",
+              "title": "Name"
+            },
+            "already_eating": {
+              "default": false,
+              "description": "True when the words are about someone the who-eats lines already include; false when the person joins now.",
+              "title": "Already Eating",
+              "type": "boolean"
+            }
+          },
+          "title": "StatedGuest",
+          "type": "object"
+        },
+        "StatedRules": {
+          "description": "Rules the user stated in the chat for one person. Nothing here applies before the\ndiner card is confirmed.",
+          "properties": {
+            "allergens": {
+              "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
+              "items": {
+                "enum": [
+                  "crustaceans",
+                  "shellfish",
+                  "fish",
+                  "egg",
+                  "milk",
+                  "peanut",
+                  "tree nut",
+                  "soy",
+                  "wheat",
+                  "sesame"
+                ],
+                "type": "string"
+              },
+              "title": "Allergens",
+              "type": "array"
+            },
+            "avoid": {
+              "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
+              "items": {
+                "$ref": "#/$defs/AvoidItem"
+              },
+              "maxItems": 10,
+              "title": "Avoid",
+              "type": "array"
+            },
+            "diet_words": {
+              "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 5,
+              "title": "Diet Words",
+              "type": "array"
+            }
+          },
+          "title": "StatedRules",
+          "type": "object"
+        }
+      },
+      "description": "What the user asked for in this conversation. A null field was not stated.",
+      "properties": {
+        "others_mentioned": {
+          "default": false,
+          "description": "True when the user says anyone else is eating.",
+          "title": "Others Mentioned",
+          "type": "boolean"
+        },
+        "headcount": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How many people eat, the user included, if stated.",
+          "title": "Headcount"
+        },
+        "dishes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Total number of meat plus vegetable dishes, if stated. Soups, staples, desserts and snacks are not part of it. Leave null when the user gives only a meat or vegetable count without a total.",
+          "title": "Dishes"
+        },
+        "soups": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of soups, if stated.",
+          "title": "Soups"
+        },
+        "meat_dishes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of meat dishes, if the user names it.",
+          "title": "Meat Dishes"
+        },
+        "vegetable_dishes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of vegetable dishes, if the user names it.",
+          "title": "Vegetable Dishes"
+        },
+        "meat_bound": {
+          "anyOf": [
+            {
+              "enum": [
+                "exact",
+                "at_least",
+                "at_most"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How meat_dishes binds: exact for a plain number, at_least or at_most when the user says so. Null when meat_dishes is null.",
+          "title": "Meat Bound"
+        },
+        "vegetable_bound": {
+          "anyOf": [
+            {
+              "enum": [
+                "exact",
+                "at_least",
+                "at_most"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How vegetable_dishes binds: exact for a plain number, at_least or at_most when the user says so. Null when vegetable_dishes is null.",
+          "title": "Vegetable Bound"
+        },
+        "staples": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of staple foods (rice, noodles, fried rice, buns), if stated.",
+          "title": "Staples"
+        },
+        "desserts": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of desserts, if stated.",
+          "title": "Desserts"
+        },
+        "snacks": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Number of snacks, if stated.",
+          "title": "Snacks"
+        },
+        "range_fields": {
+          "description": "Count fields filled from the lower end of a range the user gave (\"two or three dishes\" gives dishes 2 and lists dishes here).",
+          "items": {
+            "enum": [
+              "dishes",
+              "soups",
+              "meat_dishes",
+              "vegetable_dishes",
+              "staples",
+              "desserts",
+              "snacks"
+            ],
+            "type": "string"
+          },
+          "title": "Range Fields",
+          "type": "array"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "fridge_only",
+                "shopping"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "fridge_only to cook only from what is at home; shopping when buying is fine.",
+          "title": "Mode"
+        },
+        "time_limit_min": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cooking time limit in minutes, if stated.",
+          "title": "Time Limit Min"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the user feels like eating, in their own words.",
+          "title": "Query"
+        },
+        "must_use": {
+          "description": "Ingredients the user insists on using in the meal: at least one dish must use each of them.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Must Use",
+          "type": "array"
+        },
+        "prefer_use": {
+          "description": "Ingredients the user would like to use up or prefers; only a preference.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Prefer Use",
+          "type": "array"
+        },
+        "all_use": {
+          "description": "Ingredients that every dish of the meal must use.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "All Use",
+          "type": "array"
+        },
+        "exclude_recent_days": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Avoid dishes cooked in the last N days, only if asked.",
+          "title": "Exclude Recent Days"
+        },
+        "meal_avoid": {
+          "description": "Ingredients or ingredient groups the user does not want at this meal only (\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to query) and never a lasting rule of a person (\"我不吃肉\" goes to self_rules).",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Meal Avoid",
+          "type": "array"
+        },
+        "avoid_groups": {
+          "description": "The words of meal_avoid that mean a whole kind of food, each with its dictionary category. A word that means one food is not listed.",
+          "items": {
+            "$ref": "#/$defs/ReadAvoidGroup"
+          },
+          "maxItems": 10,
+          "title": "Avoid Groups",
+          "type": "array"
+        },
+        "counts_stated_now": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "True when the newest user message itself states or changes a count of any category, as a number (\"4个菜就够了\") or relative to the plan (\"再加一道吧\"). False when the newest message states no count, even if the count fields carry counts from earlier messages. The app note about the current plan never makes it true.",
+          "title": "Counts Stated Now"
+        },
+        "guests": {
+          "description": "People eating who are named or described but are not saved friends (never a \"Diner N\" label), each with the allergies, avoided ingredients, and diet words the user stated. Taste preferences go to query, never to avoid.",
+          "items": {
+            "$ref": "#/$defs/StatedGuest"
+          },
+          "maxItems": 10,
+          "title": "Guests",
+          "type": "array"
+        },
+        "friend_rules": {
+          "description": "New allergies, avoided ingredients, or diet words the user states for a saved friend, who appears as a \"Diner N\" label. Taste preferences go to query.",
+          "items": {
+            "$ref": "#/$defs/StatedFriendRules"
+          },
+          "maxItems": 10,
+          "title": "Friend Rules",
+          "type": "array"
+        },
+        "self_rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatedRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Allergies, avoided ingredients, or diet words the user states for themselves; null when none. Taste preferences go to query, never to avoid."
+        }
+      },
+      "title": "ParsedRequest",
+      "type": "object"
+    },
+    "follow_up_reading": {
+      "$defs": {
+        "ReadAdd": {
+          "description": "Dishes the message adds.",
+          "properties": {
+            "dish_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "meat dish",
+                    "vegetable dish",
+                    "soup",
+                    "staple food",
+                    "dessert",
+                    "snack"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "The dish type to add, or null when the user named a dish or stated no type (a meat or vegetable dish, either kind).",
+              "title": "Dish Type"
+            },
+            "count": {
+              "default": 1,
+              "description": "How many dishes of this type to add.",
+              "title": "Count",
+              "type": "integer"
+            },
+            "name": {
+              "default": "",
+              "description": "A dish the user named, in the user's words. Empty when none was named.",
+              "title": "Name",
+              "type": "string"
+            },
+            "for_wish": {
+              "default": false,
+              "description": "True when this add is there only to meet the wish.",
+              "title": "For Wish",
+              "type": "boolean"
+            }
+          },
+          "title": "ReadAdd",
+          "type": "object"
+        },
+        "ReadAvoidGroup": {
+          "description": "A word of `meal_avoid` that means a whole kind of food, with its dictionary category\n(plan 3b-3a spec 5.3). `category` is a plain string, not an enum: a value outside the\ndictionary's categories must not fail the whole reading (a schema failure moves it to the\nfallback model); code ignores such a value and matches the word as one food\n(`plan_card.meal_rules`).",
+          "properties": {
+            "word": {
+              "description": "The word, exactly as it appears in meal_avoid.",
+              "title": "Word",
+              "type": "string"
+            },
+            "category": {
+              "description": "The dictionary category the word covers: one of vegetable, fruit, mushroom, meat, seafood, egg and dairy, soy product, staple food, nut, seasoning, other.",
+              "title": "Category",
+              "type": "string"
+            }
+          },
+          "required": [
+            "word",
+            "category"
+          ],
+          "title": "ReadAvoidGroup",
+          "type": "object"
+        },
+        "ReadConditions": {
+          "description": "Changes to the conditions that the message states.",
+          "properties": {
+            "mode": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fridge_only",
+                    "shopping"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Set only when the message changes it: fridge_only or shopping.",
+              "title": "Mode"
+            },
+            "time_limit_min": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "A new time limit in minutes, only when the message states one.",
+              "title": "Time Limit Min"
+            },
+            "clear_time_limit": {
+              "default": false,
+              "description": "True when the message removes the time limit.",
+              "title": "Clear Time Limit",
+              "type": "boolean"
+            },
+            "must_use": {
+              "description": "Ingredients the message says must be used. Empty when it states none.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Must Use",
+              "type": "array"
+            },
+            "prefer_use": {
+              "description": "Ingredients the message prefers. Empty when it states none.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Prefer Use",
+              "type": "array"
+            },
+            "any_mix": {
+              "default": false,
+              "description": "True only when the message says meat and vegetable dishes may come in any mix.",
+              "title": "Any Mix",
+              "type": "boolean"
+            },
+            "no_longer_must_use": {
+              "description": "Ingredients the conditions require that the message says no longer need to be used. Empty when it takes none back.",
+              "items": {
+                "type": "string"
+              },
+              "title": "No Longer Must Use",
+              "type": "array"
+            }
+          },
+          "title": "ReadConditions",
+          "type": "object"
+        },
+        "ReadCounts": {
+          "description": "Only the counts the message itself states, as absolute numbers for the whole plan.",
+          "properties": {
+            "dishes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Total of meat and vegetable dishes.",
+              "title": "Dishes"
+            },
+            "meat_dishes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Meat dishes.",
+              "title": "Meat Dishes"
+            },
+            "vegetable_dishes": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Vegetable dishes.",
+              "title": "Vegetable Dishes"
+            },
+            "soups": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Soups.",
+              "title": "Soups"
+            },
+            "staples": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Staple foods.",
+              "title": "Staples"
+            },
+            "desserts": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Desserts.",
+              "title": "Desserts"
+            },
+            "snacks": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Snacks.",
+              "title": "Snacks"
+            }
+          },
+          "title": "ReadCounts",
+          "type": "object"
+        },
+        "ReadRemoval": {
+          "description": "One dish of the current plan that the message removes.",
+          "properties": {
+            "id": {
+              "description": "The id of the dish in the current plan.",
+              "title": "Id",
+              "type": "integer"
+            },
+            "mode": {
+              "description": "\"drop\": the words ask for fewer dishes, with no other dish wanted in its place; the plan gets smaller. \"replace\": otherwise.",
+              "enum": [
+                "drop",
+                "replace"
+              ],
+              "title": "Mode",
+              "type": "string"
+            },
+            "quote": {
+              "description": "The user's own words from the latest message that point at this dish, copied character for character.",
+              "title": "Quote",
+              "type": "string"
+            },
+            "with_name": {
+              "default": "",
+              "description": "Only for \"replace\": the replacement dish the user named, in the user's words. Empty when the user named none.",
+              "title": "With Name",
+              "type": "string"
+            },
+            "for_wish": {
+              "default": false,
+              "description": "True when this replacement is there only to meet the wish.",
+              "title": "For Wish",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "mode",
+            "quote"
+          ],
+          "title": "ReadRemoval",
+          "type": "object"
+        }
+      },
+      "description": "What a follow-up message on the current plan wants.",
+      "properties": {
+        "kind": {
+          "description": "\"change\": it changes the current plan. \"new_meal\": it asks for a different, new meal. \"people\": it changes who eats, or states a rule about what a particular person eats. \"accept\": it clearly accepts the current plan to cook, with no change. \"other\": anything else.",
+          "enum": [
+            "change",
+            "new_meal",
+            "people",
+            "accept",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "also_accepts": {
+          "default": false,
+          "description": "Only for \"change\": true when the message also accepts the plan to cook.",
+          "title": "Also Accepts",
+          "type": "boolean"
+        },
+        "ambiguous": {
+          "default": false,
+          "description": "True when the message can be read in more than one way.",
+          "title": "Ambiguous",
+          "type": "boolean"
+        },
+        "reading": {
+          "default": "",
+          "description": "One short sentence in the reply locale saying how you understood the message; it is shown to the user only when ambiguous is true.",
+          "title": "Reading",
+          "type": "string"
+        },
+        "remove": {
+          "description": "Dishes of the current plan the message removes, each by id.",
+          "items": {
+            "$ref": "#/$defs/ReadRemoval"
+          },
+          "title": "Remove",
+          "type": "array"
+        },
+        "add": {
+          "description": "Dishes the message adds, each as a dish type and count or a named dish.",
+          "items": {
+            "$ref": "#/$defs/ReadAdd"
+          },
+          "title": "Add",
+          "type": "array"
+        },
+        "wish": {
+          "default": "",
+          "description": "A taste or style wish the new dishes should meet, in the user's words and language, never translated or corrected. Empty when the message states none.",
+          "title": "Wish",
+          "type": "string"
+        },
+        "wish_targets": {
+          "description": "When the wish is about dishes of the plan rather than a dish this message already removes or adds: the ids of the dishes it touches, most touched first. Empty when it touches none.",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Wish Targets",
+          "type": "array"
+        },
+        "meal_avoid": {
+          "description": "The WHOLE list of things to leave out of this meal, for no one in particular, after this message, so a withdrawn wish is simply missing from it.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Meal Avoid",
+          "type": "array"
+        },
+        "avoid_groups": {
+          "description": "The words of meal_avoid that mean a whole kind of food, each with its dictionary category. A word that means one food is not listed.",
+          "items": {
+            "$ref": "#/$defs/ReadAvoidGroup"
+          },
+          "title": "Avoid Groups",
+          "type": "array"
+        },
+        "counts": {
+          "$ref": "#/$defs/ReadCounts",
+          "description": "Only counts the message itself states, absolute for the whole plan; all null when it states none."
+        },
+        "conditions": {
+          "$ref": "#/$defs/ReadConditions",
+          "description": "Changes to mode, time limit and named ingredients that the message states."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "FollowUpReading",
+      "type": "object"
+    },
+    "intent": {
+      "properties": {
+        "intent": {
+          "enum": [
+            "plan",
+            "revise",
+            "unsure",
+            "other"
+          ],
+          "title": "Intent",
+          "type": "string"
+        }
+      },
+      "required": [
+        "intent"
+      ],
+      "title": "Intent",
+      "type": "object"
+    }
+  },
+  "versions": {
+    "main": "b87a52eb7e13",
+    "planner": "879ee251b6eb",
+    "picker": "8af3a84018f5",
+    "parse": "d6b748c00cfe",
+    "reader": "cf0dd64dba2a"
+  }
+}

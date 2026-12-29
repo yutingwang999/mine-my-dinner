@@ -68,7 +68,7 @@ def test_dish_memory_rating(session, seeded):  # noqa: F811
     assert out[plain.id] == {"rating": None, "notes": []}
 
 
-def _search(session, memory_store):
+def _search(session, memory_store, raw=False):
     deps = PlannerDeps(
         session_factory=rollback_session_factory(session),
         client=FakeEmbedClient(),
@@ -82,7 +82,9 @@ def _search(session, memory_store):
     )
     tool = next(t for t in PLANNER_TOOLS if t.name == "search_recipes")
     call = {"name": tool.name, "args": {"runtime": runtime}, "id": "call-1", "type": "tool_call"}
-    return json.loads(tool.invoke(call).content)
+    content = tool.invoke(call).content
+    # raw: the ToolMessage content as the model sees it (the result snapshots).
+    return content if raw else json.loads(content)
 
 
 def test_planner_search_carries_notes_when_on(session, seeded):  # noqa: F811
@@ -95,12 +97,21 @@ def test_planner_search_carries_notes_when_on(session, seeded):  # noqa: F811
 
 
 def test_workflow_search_and_shortlist_unchanged(session, seeded):  # noqa: F811
-    make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
-    (hit,) = _search(session, None)["hits"]
+    recipe = make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
+    hits = _search(session, None)["hits"]
+    (hit,) = hits
     assert "notes" not in hit
     assert list(hit) == [
         "id", "title", "dish_type", "time_min", "time_source", "tags", "servings", "rating",
         "missing", "missing_cookware", "uses_expiring", "dislikes",
+    ]
+    # Every hit, values included, as the workflow's planner reads it today.
+    assert hits == [
+        {
+            "id": recipe.id, "title": "清炒小白菜", "dish_type": "vegetable dish",
+            "time_min": None, "time_source": None, "tags": [], "servings": None, "rating": None,
+            "missing": ["小白菜"], "missing_cookware": [], "uses_expiring": [], "dislikes": [],
+        }
     ]
     entries = {"meat dish": [_entry(1), _entry(2, missing=["葱"])]}
     one = (
