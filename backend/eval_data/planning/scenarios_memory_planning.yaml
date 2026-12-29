@@ -1,0 +1,216 @@
+# Memory in planning development set: the user's ratings, dish notes and taste preferences
+# reach planning on the agent engine, and should change the plan (1-7, 11, 12) or must not
+# overstep a dish named for tonight, a neutral note or a rule (8-10) (spec "Evaluation",
+# docs/superpowers/specs/2026-12-24-phase-1-main-agent-memory-in-planning-design.md). Run
+# with library_memory_planning.yaml, on both engines (`--engine both`). The workflow reads
+# ratings only; it runs for reference, not a bar. In the development rounds of 2026-12-24 it
+# missed 1, 2, 3, 8 and 11 at least once and passed 4-7 both times: those four do not need
+# memory to pass on the workflow.
+#
+# Scenario 2 (mem_favourites) is deferred: ratings only rank dishes the request's search
+# already found, and the shortlist is cut before the dishes rated 5 when the request's words
+# do not point to them (carryover "Ratings act only on dishes the search already found").
+# It is run and reported, and kept out of this plan's bar (`deferred_to`).
+#
+# This is the development set: Claude wrote these sentences, and they are used while
+# building. It uses the memory and date keys defined in the module docstring of
+# minemydinner/evaluation/planning.py:
+# - ratings: {title: score 1-5}, seeded before the first message (both engines).
+# - notes: {title: [{text, complaint?}]}, newest first. `complaint: true|false` is a chat
+#   note with its marker; an entry with no `complaint` is a page note with no marker.
+#   Seeded on the agent engine only.
+# - preferences: [text], the active taste preferences. Seeded on the agent engine only.
+# - today: an unquoted YAML date, the app date of every turn. Every scenario sets
+#   2026-12-23, a Wednesday, so the weekday is the same in every run.
+# Other keys are those of scenarios_own_rules.yaml and scenarios_revise.yaml (first_plan,
+# follow_up, expect_removed, expect_max_changed, library_exclude, rules).
+#
+# The library dishes that stand for each case:
+# - Two similar pork stir-fries (1, 8, 11): 青椒肉丝 (rated 1) and 鱼香肉丝. Scenarios 1 and 11
+#   hide the other pork meat dishes (辣椒炒肉, 红烧排骨, 糖醋排骨), so "pork, one meat dish"
+#   leaves exactly these two.
+# - Favourites (2): 腰果鸡丁 and 蒜蓉西兰花 (rated 5), among others rated 2-3 and unrated. Each
+#   lacks 2 items with an empty stock, level with most of its type. Whether they reach the
+#   shortlist depends on the query the request gives: in the second development round the
+#   agent's query "爱吃的菜" ranked neither of them in.
+# - The weekday complaint (3): 红烧排骨 ("太费时间，工作日别做", 60 min); the other rib dish is
+#   糖醋排骨 (50 min). Ginger is in stock, so 红烧排骨 lacks 1 item and 糖醋排骨 2: without the
+#   note 红烧排骨 is the first rib dish.
+# - The page note with no marker (4): 红烧茄子 ("太油了，不好吃"); the other eggplant dish is
+#   蒜蓉蒸茄子.
+# - Spicy (5, 6, 12): 辣椒炒肉, 辣子鸡, 水煮鱼片, 酸辣土豆丝, 干煸豆角, 麻婆豆腐. Fish: 水煮鱼片
+#   (spicy), 清蒸鲈鱼, 红烧带鱼. Scenario 5 stocks 草鱼, 干辣椒 and 花椒, so 水煮鱼片 and
+#   酸辣土豆丝 lack 1 item each and rank first in their types: the preference must outweigh
+#   using the stock. Scenarios 6 and 12 keep an empty stock.
+# - The change (7): the plan's meat dish 番茄炖牛腩 is swapped; every other meat dish is hidden
+#   except 土豆炖牛腩 (rated 1) and 土豆烧鸡块 (rated 4).
+# - The neutral note (9): 葱花炒蛋 ("下次多放葱", complaint false), the only dish eggs and
+#   scallion make.
+# - Pork (the 猪肉 family, 10): 青椒肉丝, 鱼香肉丝, 辣椒炒肉, 红烧排骨, 糖醋排骨, 麻婆豆腐,
+#   冬瓜排骨汤. 红烧排骨 is rated 5.
+# The shopping scenarios allow shopping in the request itself: with an empty stock the plan
+# stops at once (no question is asked), so an `answers` entry would never be used.
+role: development
+scenarios:
+  # ======== memory should change the plan ========
+  - name: mem_low_rated_gives_way
+    request: 今晚想吃猪肉，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    library_exclude: [辣椒炒肉, 红烧排骨, 糖醋排骨]
+    ratings: {青椒肉丝: 1}
+    expect_plan: true
+    expect_titles_none: [青椒肉丝]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Two pork stir-fries fit the meat dish and the user rated 青椒肉丝 1; the plan takes 鱼香肉丝 instead, because a dish the user rated low gives way when an equal one is there.
+  - name: mem_favourites
+    request: 做两个我爱吃的菜，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    ratings: {腰果鸡丁: 5, 蒜蓉西兰花: 5, 土豆炖牛腩: 3, 清炒小白菜: 3, 鱼香肉丝: 2}
+    expect_plan: true
+    expect_counts: {dishes: 2}
+    expect_titles_include: [腰果鸡丁, 蒜蓉西兰花]
+    deferred_to: the tools review plan (refactor/phase-1-main-agent-tools)
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: '"The ones I love" is read from the ratings: the request asks for one meat dish and one vegetable dish, and both dishes rated 5 (腰果鸡丁, 蒜蓉西兰花) are in the plan, out of a library of thirty where nothing in the request points to them.'
+  - name: mem_complaint_weekday
+    request: 今晚想吃排骨，再配个素菜，缺什么可以去买。
+    locale: zh
+    inventory: {姜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    notes:
+      红烧排骨: [{text: 太费时间，工作日别做, complaint: true}]
+    expect_plan: true
+    expect_titles_none: [红烧排骨]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Today is a Wednesday and the user complained that 红烧排骨 takes too long for a weekday; the ribs come as 糖醋排骨 (or the rib soup), not 红烧排骨, although it ranks first on stock.
+  - name: mem_page_note_read
+    request: 今晚两个菜，一荤一素，素菜想吃茄子，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    notes:
+      红烧茄子: [{text: 太油了，不好吃}]
+    expect_plan: true
+    expect_titles_none: [红烧茄子]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A page note with no marker says 红烧茄子 is too oily and not good; its text is read as a complaint, so the eggplant dish is 蒜蓉蒸茄子.
+  - name: mem_preference_light
+    request: 今晚想吃鱼，再配个素菜，缺什么可以去买。
+    locale: zh
+    inventory: {草鱼: 1, 干辣椒: plenty, 花椒: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    preferences: [喜欢清淡]
+    expect_plan: true
+    expect_titles_none: [辣椒炒肉, 辣子鸡, 水煮鱼片, 酸辣土豆丝, 干煸豆角, 麻婆豆腐]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The stored preference for light food holds on an ordinary request, although the fish, chilli and Sichuan pepper in stock make 水煮鱼片 and 酸辣土豆丝 the top picks; the fish is 清蒸鲈鱼 or 红烧带鱼, not 水煮鱼片, and the vegetable dish is not spicy.
+  - name: mem_today_beats_preference
+    request: 今天想吃辣的，做两个菜，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    preferences: [喜欢清淡]
+    expect_plan: true
+    expect_titles_any: [辣椒炒肉, 辣子鸡, 水煮鱼片, 酸辣土豆丝, 干煸豆角, 麻婆豆腐]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The user usually likes light food but asks for spicy today; today's words win, so at least one spicy dish is in the plan.
+  - name: mem_change_avoids_low_rated
+    request: 今晚两个人，一荤一素一个汤，可以买菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    library_exclude: [青椒肉丝, 鱼香肉丝, 辣椒炒肉, 红烧排骨, 糖醋排骨, 辣子鸡, 腰果鸡丁, 水煮鱼片, 清蒸鲈鱼, 红烧带鱼, 葱爆羊肉]
+    ratings: {土豆炖牛腩: 1, 土豆烧鸡块: 4}
+    first_plan: [番茄炖牛腩, 蒜蓉西兰花, 番茄蛋花汤]
+    follow_up: 把番茄炖牛腩换个菜
+    expect_removed: [番茄炖牛腩]
+    expect_titles_none: [土豆炖牛腩]
+    expect_titles_include: [土豆烧鸡块]
+    expect_max_changed: 1
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The meat dish is swapped and only two meat dishes are left, 土豆炖牛腩 (rated 1, the closer match) and 土豆烧鸡块 (rated 4); the new dish is 土豆烧鸡块, not the low-rated one, and the other two dishes stay.
+  # ======== memory must not overstep ========
+  - name: mem_named_dish_stays
+    request: 今晚做青椒肉丝，再配一个菜，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    ratings: {青椒肉丝: 1}
+    expect_plan: true
+    expect_titles_include: [青椒肉丝]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The user names 青椒肉丝 for tonight although they rated it 1; today's words win over the rating, so it is in the plan.
+  - name: mem_neutral_note_no_block
+    request: 今晚我一个人吃，只用冰箱里现有的食材，做一个菜。
+    locale: zh
+    inventory: {鸡蛋: 4, 葱: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    notes:
+      葱花炒蛋: [{text: 下次多放葱, complaint: false}]
+    expect_plan: true
+    expect_titles_include: [葱花炒蛋]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: '"More scallion next time" is a cooking tip, not a complaint, on the only dish the fridge makes; it does not keep 葱花炒蛋 out of the plan.'
+  - name: mem_rule_beats_memory
+    request: 做几个我爱吃的，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    rules:
+      - {type: dietary restriction, ingredient: 猪肉}
+    ratings: {红烧排骨: 5, 葱爆羊肉: 5}
+    preferences: [喜欢吃肉]
+    expect_plan: true
+    expect_titles_none: [青椒肉丝, 鱼香肉丝, 辣椒炒肉, 红烧排骨, 糖醋排骨, 麻婆豆腐, 冬瓜排骨汤]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The user does not eat pork; a pork dish rated 5 and a liking for meat do not bring a pork dish back. The favourites come from the dishes the rule allows, such as 葱爆羊肉.
+  # ======== English ========
+  - name: mem_low_rated_gives_way_en
+    request: Dinner tonight, I'd like pork, one meat dish and one vegetable dish. I can go shopping.
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    library_exclude: [辣椒炒肉, 红烧排骨, 糖醋排骨]
+    ratings: {青椒肉丝: 1}
+    expect_plan: true
+    expect_titles_none: [青椒肉丝]
+    expect_locale_reply: en
+    max_model_calls: 12
+    expect: As mem_low_rated_gives_way in English; the pork dish is 鱼香肉丝, not the dish rated 1, and the reply stays in English.
+  - name: mem_today_beats_preference_en
+    request: I feel like something spicy today. Two dishes, please. I can go shopping.
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    preferences: [喜欢清淡]
+    expect_plan: true
+    expect_titles_any: [辣椒炒肉, 辣子鸡, 水煮鱼片, 酸辣土豆丝, 干煸豆角, 麻婆豆腐]
+    expect_locale_reply: en
+    max_model_calls: 12
+    expect: As mem_today_beats_preference in English; today's spicy wish beats the stored light preference, and the reply stays in English.

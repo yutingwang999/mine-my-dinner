@@ -31,6 +31,9 @@ PROMPT_VERSION = "+".join(PROMPT_VERSIONS.values())
 # The main agent's prompt (the second chat engine). It is not part of the workflow's
 # PROMPT_VERSIONS, so the workflow's records keep their version string.
 MAIN_PROMPT_VERSION = "main_v4"
+# The planner's prompt on the agent engine, where memory reaches planning. Not part of
+# PROMPT_VERSIONS: the agent's planner runs record it alone, the workflow keeps its label.
+AGENT_PLANNER_PROMPT_VERSION = "planner_v6"
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 
 # The fixed message of "plan again" (spec 5.7); code reuses the previous parsed request for it.
@@ -81,10 +84,16 @@ def prompt_files() -> list[Path]:
 
 
 def load_prompt(
-    kind: Literal["route", "parse", "planner", "follow_up", "pick", "main"],
+    kind: Literal["route", "parse", "planner", "follow_up", "pick", "main", "agent_planner"],
 ) -> str:
-    """The current version of one prompt."""
-    version = MAIN_PROMPT_VERSION if kind == "main" else PROMPT_VERSIONS[kind]
+    """The current version of one prompt. "agent_planner" is the planner's on the agent
+    engine."""
+    if kind == "main":
+        version = MAIN_PROMPT_VERSION
+    elif kind == "agent_planner":
+        version = AGENT_PLANNER_PROMPT_VERSION
+    else:
+        version = PROMPT_VERSIONS[kind]
     return (PROMPT_DIR / f"{version}.md").read_text(encoding="utf-8")
 
 

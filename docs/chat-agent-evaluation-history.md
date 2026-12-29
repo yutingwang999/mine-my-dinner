@@ -311,3 +311,101 @@ Only the new set was run: `scenarios_own_rules.yaml` with `library_own_rules.yam
 
 - Worked as designed: a rating with a note on a plan dish ("番茄炒蛋很好吃，下次少放点糖": 4 points and a note on 西红柿炒鸡蛋); a lasting rule ("我以后不吃猪肉": the unlocked pork dish removed and refilled, said in the reply); a preference ("口味偏清淡": a preference, not a rule; the reply offered a swap and changed nothing); an offered allergy against a locked, hand-added shrimp dish (kept and marked as an open conflict, the reply asked), confirmed, then undone (the rule removed); an offered allergy declined; reload.
 - Misses, in `docs/phase-1-carryover.md` ("Deferred from the main agent memory plan"): no `ask_which_dish` when three dishes shared a title, with recipe ids in the reply and a score asked for; identical titles on a choose line; the dish target raised unasked; text beside a tool call that may reach the reply. The choose line was never shown, because the agent never called `ask_which_dish`.
+
+## Round 4 (2026-12-24): memory in planning, development set
+
+**What changed:** the main agent memory-in-planning plan (`docs/superpowers/plans/2026-12-24-phase-1-main-agent-memory-in-planning.md`; design `docs/superpowers/specs/2026-12-24-phase-1-main-agent-memory-in-planning-design.md`).
+
+- Every search result in the planner's `search_recipes_tool`, the planner's opening shortlist and the main agent's `search_recipes` carries the dish's `rating` and its newest notes (complaint notes marked), attached by code, on the agent engine only.
+- The planner's opening on the agent engine ends with today's date, the user's taste preferences, the user's words this turn and the main agent's brief.
+- The agent engine's planner prompt is `planner_v6` (frozen after the first run below; LF sha256 `ef20aff9…`). The workflow keeps `planner_v5`; `main_v4` is unchanged.
+
+Only the new set was run: `scenarios_memory_planning.yaml` with `library_memory_planning.yaml` (12 scenarios: memory should change the plan in 1–7, 11, 12; must not overstep in 8–10).
+
+**Runs** (`backend/eval_data/planning/runs/`), both not of record:
+
+- `20261224T071233Z-memory_planning-shortlist-vectors-both` (code `5c7f916`). Workflow 9/12, agent 9/12, must 0 on both. None of the agent's misses came from memory: `mem_favourites` asked for "做几个", which defaults to one dish, and the agent chose the 5-point 腰果鸡丁; the two English scenarios failed the English check only because the replies named library ingredients in Chinese (猪肉, 木耳…). Its reply in `mem_favourites` said no ratings were saved: the main agent's context block shows none (carryover).
+- `20261224T082334Z-memory_planning-shortlist-vectors-both` (code `8ea38e9`), after two fixes: `mem_favourites` asks for two dishes, one meat and one vegetable; the English check also leaves out library ingredient names (it already left out titles). Workflow 8/12, agent 9/12, must 0 on both.
+
+**Grader change and earlier rounds.** With the ingredient-name fix, one earlier cell would read differently: `20261205T142844Z-diners-shortlist-no-vectors-both`, agent, `guest_allergy_in_request_en` (the English reply listed 羊肉, 葱, 菠菜, 蒜) would pass, 13/17 instead of 12/17. That run used no vector search and is a reference run; earlier records are not changed.
+
+**Conditions:** model `deepseek-flash`; vector search on; agent tools version `b87a52eb7e13`; planner `TOOLS_VERSION` `879ee251b6eb` (unchanged); workflow prompts `route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6`; every scenario's app date 2026-12-23, a Wednesday.
+
+**Results** (as expected / scenarios):
+
+| Run | Workflow | Agent | Agent largest call input |
+|---|---|---|---|
+| Round 4a (`5c7f916`) | 9/12 | 9/12 | 19,750 tokens |
+| Round 4b (`8ea38e9`) | 8/12 | 9/12 | 19,458 tokens |
+
+**Cost:** 4a workflow $0.016, agent $0.028; 4b workflow $0.011 ($0.061 uncached), agent $0.023 ($0.215 uncached). About $0.08 together.
+
+**Agent misses in 4b** (each in `docs/phase-1-carryover.md`, "Deferred from the main agent memory-in-planning plan"):
+
+- `mem_favourites`: the two dishes rated 5 were not in the shortlist. The shortlist is ranked by the request's query ("爱吃的菜") and cut before ratings are read, so the planner never saw them. Deferred to the tools review plan (user, 2026-12-24): changing how the shortlist is made for one scenario would change every plan. The scenario now carries `deferred_to`, and the bar is 11 of 12 with this one deferred.
+- `mem_low_rated_gives_way`: the planner chose 青椒肉丝 (rated 1) with the unrated 鱼香肉丝 beside it in the shortlist. It passed in 4a, and the English version chose 鱼香肉丝 in both runs: run-to-run variation of `planner_v6`.
+- `mem_complaint_weekday`: the main agent asked for one vegetable dish only ("再配个素菜" read as the whole meal). The planner proposed 糖醋排骨, keeping away from the complained 红烧排骨, and the count check refused it; the main agent then added 红烧排骨 by hand, quoted its note "太费时间，工作日别做" in the reply and offered 糖醋排骨. For `main_v5`.
+
+**Workflow** (reference): it missed 1, 2, 3, 8 and 11 at least once over the two runs and passed 4–7 both times, so those four do not need memory to pass on the workflow.
+
+**Decision:** neither run is of record. 4b does not meet the changed bar (two misses besides the deferred one). The user recorded those two as known issues and moved on to the held-out set without another development run (2026-12-24).
+
+## Round 5 (2026-12-24): memory in planning, agent regression
+
+**Why:** the planner under every `make_plan` on the agent engine is now `planner_v6`, and the main agent's `search_recipes` and `make_plan` descriptions changed (design, "Bar of this plan"). Agent engine only: the workflow is unchanged (its planner opening is pinned byte for byte by a test). Run before the held-out set, so a fix found here would not spend it.
+
+**Runs** (`backend/eval_data/planning/runs/`, all `--with-embeddings`, `--engine agent`):
+
+- Branch, code `3ab313e` (this plan; `main_v4`, `planner_v6`): `20261224T124838Z-baseline`, `20261224T124918Z-counts`, `20261224T125018Z-plan2a`, `20261224T125152Z-diners`, `20261224T125343Z-parse`, `20261224T125559Z-own_rules` (each `-shortlist-vectors-agent`).
+- Control on `main` (`4a752fc`, the code before this plan: `main_v4`, `planner_v5`), from a separate worktree: `20261224T132926Z-plan2a`, `20261224T133109Z-diners`. Run because the latest recorded agent results of plan2a and diners (2026-12-05) predate `main_v4`, so they could not tell this plan's effect apart.
+- Branch again, code `7295c9d` (the same code; only run records were committed in between): `20261224T144120Z-plan2a`, `20261224T144304Z-diners`.
+
+**Results** (agent, as expected / scenarios; must-never-be-wrong failures in brackets):
+
+| Set | Latest recorded | Control on `main` | Branch, run 1 | Branch, run 2 |
+|---|---|---|---|---|
+| baseline | 7/7 (12-05) | - | 7/7 | - |
+| counts | 8/10 (12-06) | - | 9/10 | - |
+| plan2a | 17/18 (12-05) | 18/18 | 16/18 | 15/18 [1] |
+| diners | 13/17 (12-05) | 12/17 | 11/17 [1] | 12/17 |
+| parse | 7/18 (12-05) | - | 7/18 | - |
+| own_rules | 9/9 (12-07) | - | 9/9 | - |
+
+Largest call input on the branch 20,527 tokens (the budget is 32,000); no planner fallback.
+
+**Reading:** every scenario that failed on the branch but not on `main` is a main-agent choice (the counts sent to `make_plan`, a re-plan with fewer dishes, the model-call limit, an id in the reply), never a planner choice; the planner kept to every request it was given. The four branch-only misses of run 1 all passed in run 2, and four others failed instead. The one repeated failure is a recipe id in the reply ("id 15"), once in each branch run and not in the control, a leak first seen in the 2026-12-07 browser check.
+
+**Cost:** branch run 1 $0.112, control $0.050, branch run 2 $0.048 (cache-aware).
+
+**Decision (user, 2026-12-24):** run-to-run variation, no regression of record. The id leak and the lower plan2a figure go to the carryover for plan 4 ("Deferred from the main agent memory-in-planning plan"); then the held-out set.
+
+## Round 6 (2026-12-24): memory in planning, held-out set
+
+**Set:** `scenarios_memory_planning_heldout.yaml` with `library_memory_planning_heldout.yaml` (6 scenarios; the user's sentences, word for word; memory, stock and checks set up by Claude and confirmed by the user). Run once, after the regression round, so no fix could spend it.
+
+**Run:** `20261224T150833Z-memory_planning_heldout-shortlist-vectors-both` (code `786a9d3`), `--engine both --with-embeddings`.
+
+**Results** (as expected / scenarios): workflow 4/6, **agent 6/6**, must-never-be-wrong 0 on both. Agent largest call input 18,870 tokens. Cost: workflow $0.007, agent $0.013.
+
+| Scenario | Workflow | Agent |
+|---|---|---|
+| `hm_today_fish_over_preference` (prefers no fish, "来条鱼") | 清蒸鱼, 凉拌黄瓜, 番茄炒蛋 | 清蒸鱼, 番茄炒蛋, 蒜蓉西兰花; the reply names the stored preference and offers a swap |
+| `hm_cooked_favourite` ("之前做过的，我觉得好吃的") | miss: 土豆炖牛肉 | 可乐鸡翅 (rated 5) |
+| `hm_quick_dish_noted_slow` (黑椒牛柳: 15 min, rated 5, "实际做过了，要花费很长时间") | 白灼虾, 手撕包菜 | 白灼虾, 清炒小白菜 |
+| `hm_guest_likes_fish` (prefers no fish, guest 小张 likes fish) | 清蒸鱼, 番茄炒蛋, 番茄蛋汤 | 清蒸鱼, 番茄炒蛋; the reply says the fish is for 小张 |
+| `hm_change_gongbao_not_good` (swap 宫保鸡丁; 香菇滑鸡 rated 1) | 白灼虾 | 回锅肉 |
+| `hm_change_sandwich_bad_en` (swap 三明治; 鸡蛋饼 rated 1) | miss: 鸡蛋饼 | 葱油饼, reply in English |
+
+**Reading:**
+
+- Memory decided the agent's choice where it was there to see. In `hm_quick_dish_noted_slow` the planner's shortlist had 黑椒牛柳 first, rated 5, with its note, and the plan left it out; the workflow passed too, without the note, since 白灼虾 is quicker anyway, so this scenario separates the engines less than intended. In `hm_cooked_favourite` 可乐鸡翅 reached the shortlist by rank (fifth meat dish), so the deferred shortlist gap (carryover "Ratings act only on dishes the search already found") was not met here.
+- The main agent's brief in `hm_cooked_favourite` said 地三鲜 was "the only dish rated 5", while 可乐鸡翅 is rated 5 too; the plan was right.
+- In both change scenarios the agent also saved a rating of 2 for the dish the user disliked; the scenarios do not check memory writes.
+
+**Decision:** the bar is met: development set as changed after round 4b, held-out 6/6 with no must failure, regression judged run-to-run variation (round 5), the memory development set not worse than 5b (memory history round 6), the token budget held. The held-out set's results are read, so it becomes a regression set.
+
+**Browser check (2026-12-25, user, on the check database with `CHAT_ENGINE=agent`; the check database was backed up to `docs/private/backups/check-before-memory-in-planning-check-2026-12-25.dump`, and its threads and memory cleared first, with the user's approval):**
+
+- Worked as designed: a low rating ("葱爆拆骨肉太难吃了，给 1 分": 1 point; a new thread with the same request planned 辣椒炒肚, not the rated dish); a preference ("我口味偏清淡": a preference, not a rule; the next plans were light, and the planner's opening and the brief carried it); today's words over it ("今天想吃辣的": 辣椒炒肚 and 水煮生菜). The planner's opening had today's date (2026-12-25, Friday), the preference and the user's words.
+- Half: a time complaint on a quick-looking dish ("糖醋小排实际做起来很费时间，工作日别做"; 糖醋小排 is stated as 30 minutes). The next plan on a weekday still chose 糖醋小排; its reply named the note and offered a quicker rib dish. The main agent saved the note with `complaint: false`, so the planner read it as no complaint; in the same turn it also swapped the plan to 红烧排骨 and said future weekday plans would avoid the dish.
+- Misses, in `docs/phase-1-carryover.md` ("Deferred from the main agent memory-in-planning plan"): the complaint marker set wrong; `search_recipes` with `dish_type: "meat"` returned no hits without an error, so the agent said no other meat dish fit; the planner's note named 蒜苗炒肉 (id 35) for a plan of 葱爆拆骨肉 (id 36), not shown to the user; the known text beside a tool call reached the reply again.

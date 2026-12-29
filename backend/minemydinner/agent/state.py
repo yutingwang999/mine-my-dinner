@@ -65,6 +65,10 @@ class ChatState(TypedDict):
     # The planner's first message, built once per run (shortlist, then request summary) and
     # sent unchanged by every attempt, so retries share a cached prompt prefix.
     planner_opening: str | None
+    # Agent engine: the user's words this turn (None for a button) and the main agent's brief,
+    # put in the planner's opening. Not persistent: each plan flow input sets them.
+    planner_words: str | None
+    planner_brief: str | None
     # The recipe ids the shortlist offered, in opening order, for the retry message.
     shortlist_ids: list[int]
     retries: int

@@ -17,6 +17,7 @@ from minemydinner.planning.context import (
     MealConstraints,
     load_planning_context,
 )
+from minemydinner.planning.dish_memory import dish_memory
 from minemydinner.planning.inventory import inventory_snapshot
 from minemydinner.planning.search import BlockedHit, RecipeHit, recipe_detail, search_recipes
 from minemydinner.planning.tools import _run
@@ -63,7 +64,10 @@ def _blocked(session: Session, state: dict, hit: BlockedHit) -> list[dict]:
         "are empty when the dish is free to use. Returns up to 20 hits, each with missing "
         "ingredients, missing cookware, expiring stock it uses and dislikes, plus "
         "semantic_paused (true when meaning-based search was unavailable) and "
-        "unresolved_must_use (must_use names the dictionary does not know)."
+        "unresolved_must_use (must_use names the dictionary does not know). Each hit also "
+        "carries rating (the user's score 1-5, or null) and notes (the dish's newest notes; "
+        "complaint true marks something that went wrong, a note without it is read from its "
+        "text)."
     ),
 )
 def search_recipes_tool(
@@ -89,6 +93,7 @@ def search_recipes_tool(
             limit=SEARCH_LIMIT,
             show_blocked=True,
         )
+        memory = dish_memory(session, deps.store, [h.id for h in result.hits])
         hits = []
         for hit in result.hits:
             assert isinstance(hit, BlockedHit)
@@ -97,6 +102,7 @@ def search_recipes_tool(
                     **{name: getattr(hit, name) for name in _HIT_FIELDS},
                     "blocked": _blocked(session, state, hit),
                     "unknown_allergens": list(hit.blocked_unknown),
+                    "notes": memory[hit.id]["notes"],
                 }
             )
         return {

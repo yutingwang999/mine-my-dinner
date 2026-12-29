@@ -170,3 +170,13 @@ The first rounds on the agent engine (`--engine agent`, main agent plan 2b, `doc
 - **Decision (user, 2026-12-07):** the rounds are recorded as they are, with no tuning on this branch; `main_v4` does not meet the memory thresholds on the agent engine, and its misses go to plan 4 (`main_v5`) in `docs/phase-1-carryover.md` ("Deferred from the main agent memory plan"), with the grader's refill question.
 - The workflow keeps rounds 3 and 4 as its results of record; `CHAT_ENGINE` defaults to `workflow`, unchanged by this plan.
 - **Results of record** for the agent engine: 5b for the development set and round 5 for both held-out sets.
+
+### Round 6: the memory-in-planning branch, with a control on `main` (2026-12-24)
+
+- **Why:** the main agent memory-in-planning plan changed the `search_recipes` description (hits carry rating and notes) and the `make_plan` description (the brief says how the meal uses memory); `main_v4` is unchanged. The design asks that the development set on the agent engine is not worse than 5b.
+- **Runs** (`backend/eval_data/memory/runs/`, `cases_dev.yaml`, `--engine agent --with-embeddings --runs 3`): `20261224T125732Z-dev` on the branch (code `3ab313e`); `20261224T133259Z-dev` on `main` (`4a752fc`, the code before the plan), from a separate worktree, because the branch was below 5b in places and the cause had to be told apart.
+- **Results** (average of three runs; 5b in brackets): branch rating P/R 0.88 / 0.78 (0.90 / 0.63), note 0.90 / 0.76 (0.88 / 0.73), preference 0.97 / 0.69 (1.00 / 0.60), rule 0.92 / 0.97 (0.76 / 0.94), dish resolution 0.90 (0.89), false memory 0.03 (0.06), gate accuracy 0.94 with 4.00 false gates (0.97 / 2.33), cost per message $0.000717. Control on `main`: rating 0.86 / 0.83, note 0.81 / 0.75, preference 1.00 / 0.71, rule 0.89 / 0.94, dish resolution 0.86, false memory 0.03, gate accuracy 0.96 with 2.67 false gates, $0.000736.
+- **Cases passed in all three runs:** 5b 45 of 84, control 54, branch 52.
+- **Reading:** the branch is level with the same code without this plan, and above 5b on most figures. The false gates are again a preference that conflicts with a card dish, swapped with `change_plan` instead of asked about (`pref_same_restated_conflict_zh`, `pref_add_spicy_conflict_zh`, `pref_conflict_en`), as in round 5. "我还是爱吃清淡些的" (`pref_same_restated_no_conflict_zh`) wrote no preference in any run on both the branch and `main`, so it is not this plan's; it passed in 5b.
+- **Cost:** about $0.18 per three-run set; $0.37 for both.
+- **Decision (user, 2026-12-24):** not worse than 5b; nothing changed. Results of record stay 5b for `main_v4` as before; this round is the check the design asked for.

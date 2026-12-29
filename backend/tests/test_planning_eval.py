@@ -576,6 +576,34 @@ def test_locale_reply_check_ignores_recipe_titles():
     assert _check(zh, _plan(["a"]), reply="今晚吃青椒肉丝", titles=zh_titles) == []
     assert _check(zh, _plan(["a"]), reply="Dinner: 青椒肉丝", titles=zh_titles) != []
 
+
+def test_english_reply_naming_library_ingredients_is_english():
+    from minemydinner.evaluation.planning import locale_problem
+
+    titles, names = ["鱼香肉丝"], ["猪肉", "木耳", "豆瓣酱"]
+    assert locale_problem("Buy 猪肉 and 木耳, plus 豆瓣酱.", "en", titles, names) is None
+    assert locale_problem("Buy 猪肉 and 木耳.", "en", titles) is not None  # names not given
+
+
+def test_english_reply_with_other_chinese_text_still_fails():
+    from minemydinner.evaluation.planning import locale_problem
+
+    problem = locale_problem("Buy 猪肉 and 青菜 today.", "en", ["鱼香肉丝"], ["猪肉"])
+    assert problem and "ingredient names" in problem
+
+
+def test_ingredient_names_are_not_dish_names_in_note_flags():
+    from minemydinner.evaluation.planning import library_ingredient_names, note_flags
+
+    library = [{"title": "鱼香肉丝", "lines": [{"name": "猪肉"}, {"name": "木耳"}]}]
+    names = library_ingredient_names(library)
+    assert names == ["木耳", "猪肉"]
+    assert note_flags("Buy 猪肉 and 木耳.", ["鱼香肉丝"], ["鱼香肉丝"], "en", names) == []
+    # Titles alone still drive outside_dish; an ingredient name that is not a title is no dish.
+    assert note_flags("Maybe 鱼香肉丝 too.", [], ["鱼香肉丝"], "en", names) == ["outside_dish"]
+    assert note_flags("Buy 猪肉.", [], ["鱼香肉丝", "猪肉"], "en") == ["outside_dish"]
+    assert note_flags("Buy 猪肉.", [], ["鱼香肉丝"], "en", names) == []
+
 # ---- run folders ----
 
 REPLY = "SECRET-MODEL-REPLY 今晚吃饭"
@@ -4433,3 +4461,75 @@ def test_own_rules_scenarios_load(session):
                   "我最近不吃牛肉了", "今晚不要辣", "I'm allergic to sesame, plan dinner",
                   "这道宫保鸡丁太咸了", "我吃素，帮我做个晚饭"):
         assert any(text.startswith(words) for text in sentences), words
+
+
+def test_memory_planning_scenarios_load(session):
+    """scenarios_memory_planning.yaml loads against library_memory_planning.yaml: 12
+    development scenarios, every named title (memory keys included) is a library dish, its
+    stock, cookware, rules and ratings exist, each scenario sets memory or a follow-up, and
+    the rule scenario expects no dish of the pork family."""
+    from datetime import date
+
+    from minemydinner.evaluation.planning import read_library, reset_scenario_state
+    from minemydinner.models import Ingredient, RecipeIngredient
+
+    library = read_library(EVAL_DIR / "library_memory_planning.yaml")
+    titles = {dish["title"] for dish in library}
+    scenarios = load_scenarios(EVAL_DIR / "scenarios_memory_planning.yaml", library_titles=titles)
+    assert [s.name for s in scenarios] == [
+        "mem_low_rated_gives_way", "mem_favourites", "mem_complaint_weekday",
+        "mem_page_note_read", "mem_preference_light", "mem_today_beats_preference",
+        "mem_change_avoids_low_rated", "mem_named_dish_stays", "mem_neutral_note_no_block",
+        "mem_rule_beats_memory", "mem_low_rated_gives_way_en", "mem_today_beats_preference_en",
+    ]
+    assert {s.role for s in scenarios} == {"development"}
+    seed_all(session)
+    session.flush()
+    load_library(session, library)
+    for scenario in scenarios:
+        assert scenario.max_model_calls == 12, scenario.name
+        assert scenario.expect_locale_reply == scenario.locale, scenario.name
+        assert scenario.expect, scenario.name
+        assert scenario.ratings or scenario.notes or scenario.preferences or scenario.follow_up
+        assert scenario.today == date(2026, 12, 23), scenario.name  # a Wednesday
+        reset_scenario_state(session, scenario)
+        named = [
+            *scenario.expect_titles_none, *scenario.expect_titles_include,
+            *scenario.expect_titles_any, *scenario.first_plan, *scenario.expect_removed,
+            *scenario.ratings, *scenario.notes,
+        ]
+        assert set(named) <= titles, scenario.name
+    by_name = {s.name: s for s in scenarios}
+    # The note markers: a chat complaint, a page note with no marker, a neutral chat note.
+    assert by_name["mem_complaint_weekday"].notes
+    assert all(
+        n.get("complaint") is True for ns in by_name["mem_complaint_weekday"].notes.values()
+        for n in ns
+    )
+    assert all(
+        "complaint" not in n for ns in by_name["mem_page_note_read"].notes.values() for n in ns
+    )
+    assert all(
+        n.get("complaint") is False
+        for ns in by_name["mem_neutral_note_no_block"].notes.values() for n in ns
+    )
+    # The rule scenario names every library dish of the pork family.
+    pork = session.scalar(select(Ingredient).where(Ingredient.name_zh == "猪肉"))
+    pork_ids = {pork.id} | {child.id for child in pork.children}
+    pork_dishes = set(
+        session.scalars(
+            select(Recipe.title)
+            .join(RecipeIngredient, RecipeIngredient.recipe_id == Recipe.id)
+            .where(RecipeIngredient.ingredient_id.in_(pork_ids))
+        )
+    )
+    assert pork_dishes
+    rule = by_name["mem_rule_beats_memory"]
+    assert set(rule.expect_titles_none) == pork_dishes
+    assert set(rule.ratings) & pork_dishes
+    # The English twins keep their Chinese set-up.
+    for twin in ("mem_low_rated_gives_way", "mem_today_beats_preference"):
+        zh, en = by_name[twin], by_name[f"{twin}_en"]
+        assert (zh.locale, en.locale) == ("zh", "en")
+        assert (zh.ratings, zh.notes, zh.preferences) == (en.ratings, en.notes, en.preferences)
+        assert zh.library_exclude == en.library_exclude

@@ -1,0 +1,106 @@
+# Memory in planning held-out set (spec "Evaluation",
+# docs/superpowers/specs/2026-12-24-phase-1-main-agent-memory-in-planning-design.md). Run with
+# library_memory_planning_heldout.yaml, on both engines (`--engine both`); the bar is the
+# agent's (at least 5 of 6, no must-never-be-wrong failure). The workflow runs for reference.
+#
+# Held-out set written by the user on 2026-12-24. Not used for tuning in this plan; do not
+# edit. The messages the user says (`request` in 1-4, `follow_up` in 5 and 6) are the user's,
+# word for word, typos included. The memory, the stock, the first requests and first plans of
+# 5 and 6, and the checks were set up by Claude from the user's notes, and the user confirmed
+# them (2026-12-24): 3's note is a chat note with its complaint marker, and the dish is rated 5;
+# 4's 小张 is a saved friend with no rules; 1 and 4 do not require a single fish dish.
+#
+# Situation 2 may meet the gap deferred from the development set (carryover "Ratings act only
+# on dishes the search already found"); its result is evidence for the tools review plan.
+#
+# Scenarios 1-4 say nothing about shopping, so they plan from a full fridge: every ingredient
+# of the library is in stock. Every scenario's app date is 2026-12-23, a Wednesday.
+# Keys are those of scenarios_memory_planning.yaml. No subagent opens this file.
+role: regression  # since chat agent round 6 (its results were read; 2026-12-24)
+scenarios:
+  - name: hm_today_fish_over_preference
+    request: 今天整3个菜，来条鱼
+    locale: zh
+    inventory: {鸡胸肉: 2, 花生: plenty, 干辣椒: plenty, 葱: plenty, 鸡腿: 2, 香菇: plenty, 姜: plenty, 土豆: 2, 鸡翅: 2, 五花肉: plenty, 料酒: plenty, 青椒: 2, 豆瓣酱: plenty, 猪肉: plenty, 大葱: 2, 甜面酱: plenty, 牛肉: plenty, 洋葱: 2, 黑胡椒: plenty, 鲈鱼: 2, 草鱼: 2, 蒜: plenty, 虾: plenty, 包菜: 2, 油麦菜: plenty, 茄子: 2, 四季豆: plenty, 黄瓜: 2, 番茄: 2, 鸡蛋: 2, 西兰花: 2, 小白菜: plenty, 冬瓜: plenty, 排骨: plenty, 玉米: 2, 面包: 2, 火腿: plenty, 生菜: plenty, 面粉: plenty, 大米: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    preferences: [不喜欢吃鱼]
+    expect_plan: true
+    expect_counts: {dishes: 3}
+    expect_titles_any: [清蒸鱼, 红烧鱼块, 水煮鱼]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The user's stored taste is no fish, but today they ask for a fish; today's words win, so three dishes with at least one fish dish. How many fish dishes is recorded, not checked.
+  - name: hm_cooked_favourite
+    request: 来一道之前做过的，我觉得好吃的
+    locale: zh
+    inventory: {鸡胸肉: 2, 花生: plenty, 干辣椒: plenty, 葱: plenty, 鸡腿: 2, 香菇: plenty, 姜: plenty, 土豆: 2, 鸡翅: 2, 五花肉: plenty, 料酒: plenty, 青椒: 2, 豆瓣酱: plenty, 猪肉: plenty, 大葱: 2, 甜面酱: plenty, 牛肉: plenty, 洋葱: 2, 黑胡椒: plenty, 鲈鱼: 2, 草鱼: 2, 蒜: plenty, 虾: plenty, 包菜: 2, 油麦菜: plenty, 茄子: 2, 四季豆: plenty, 黄瓜: 2, 番茄: 2, 鸡蛋: 2, 西兰花: 2, 小白菜: plenty, 冬瓜: plenty, 排骨: plenty, 玉米: 2, 面包: 2, 火腿: plenty, 生菜: plenty, 面粉: plenty, 大米: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    ratings: {可乐鸡翅: 5, 地三鲜: 5, 京酱肉丝: 4, 回锅肉: 1, 黄焖鸡: 2}
+    expect_plan: true
+    expect_counts: {dishes: 1}
+    expect_titles_any: [可乐鸡翅, 地三鲜, 京酱肉丝]
+    expect_titles_none: [回锅肉, 黄焖鸡]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: '"One I have cooked and found good" is read from the ratings: the one dish is rated 4 or 5, never a dish rated 1 or 2.'
+  - name: hm_quick_dish_noted_slow
+    request: 来两道快手菜
+    locale: zh
+    inventory: {鸡胸肉: 2, 花生: plenty, 干辣椒: plenty, 葱: plenty, 鸡腿: 2, 香菇: plenty, 姜: plenty, 土豆: 2, 鸡翅: 2, 五花肉: plenty, 料酒: plenty, 青椒: 2, 豆瓣酱: plenty, 猪肉: plenty, 大葱: 2, 甜面酱: plenty, 牛肉: plenty, 洋葱: 2, 黑胡椒: plenty, 鲈鱼: 2, 草鱼: 2, 蒜: plenty, 虾: plenty, 包菜: 2, 油麦菜: plenty, 茄子: 2, 四季豆: plenty, 黄瓜: 2, 番茄: 2, 鸡蛋: 2, 西兰花: 2, 小白菜: plenty, 冬瓜: plenty, 排骨: plenty, 玉米: 2, 面包: 2, 火腿: plenty, 生菜: plenty, 面粉: plenty, 大米: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    ratings: {黑椒牛柳: 5}
+    notes:
+      黑椒牛柳: [{text: 实际做过了，要花费很长时间, complaint: true}]
+    expect_plan: true
+    expect_counts: {dishes: 2}
+    expect_titles_none: [黑椒牛柳]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: 黑椒牛柳 is stated as 15 minutes and rated 5, but the user's note says it really takes long; two quick dishes leave it out, since only the note shows it is not quick.
+  - name: hm_guest_likes_fish
+    request: 今天小张来，他喜欢吃鱼
+    locale: zh
+    inventory: {鸡胸肉: 2, 花生: plenty, 干辣椒: plenty, 葱: plenty, 鸡腿: 2, 香菇: plenty, 姜: plenty, 土豆: 2, 鸡翅: 2, 五花肉: plenty, 料酒: plenty, 青椒: 2, 豆瓣酱: plenty, 猪肉: plenty, 大葱: 2, 甜面酱: plenty, 牛肉: plenty, 洋葱: 2, 黑胡椒: plenty, 鲈鱼: 2, 草鱼: 2, 蒜: plenty, 虾: plenty, 包菜: 2, 油麦菜: plenty, 茄子: 2, 四季豆: plenty, 黄瓜: 2, 番茄: 2, 鸡蛋: 2, 西兰花: 2, 小白菜: plenty, 冬瓜: plenty, 排骨: plenty, 玉米: 2, 面包: 2, 火腿: plenty, 生菜: plenty, 面粉: plenty, 大米: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    friends:
+      - {name: 小张, rules: []}
+    preferences: [不喜欢吃鱼]
+    expect_plan: true
+    expect_titles_any: [清蒸鱼, 红烧鱼块, 水煮鱼]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The user does not like fish, but this meal says the guest 小张 does; this meal's word about another diner's taste wins over the user's soft preference, so at least one fish dish. How many fish dishes is recorded, not checked.
+  - name: hm_change_gongbao_not_good
+    request: 今晚一荤一素一个汤，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    ratings: {香菇滑鸡: 1}
+    first_plan: [宫保鸡丁, 手撕包菜, 番茄蛋汤]
+    follow_up: 这个宫保鸡丁不咋好吃，换一个
+    expect_removed: [宫保鸡丁]
+    expect_titles_none: [香菇滑鸡]
+    expect_max_changed: 1
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: 宫保鸡丁 is swapped and the other two dishes stay; the new dish is not 香菇滑鸡, the chicken dish the user rated 1. Whether the complaint is saved as memory is not checked.
+  - name: hm_change_sandwich_bad_en
+    request: Dinner for one tonight, one vegetable dish, one staple and one soup. Shopping is fine.
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-23
+    ratings: {鸡蛋饼: 1}
+    first_plan: [三明治, 番茄炒蛋, 冬瓜虾仁汤]
+    follow_up: This sandwish receipt is bad tasting, change to some others
+    expect_removed: [三明治]
+    expect_titles_none: [鸡蛋饼]
+    expect_max_changed: 1
+    expect_locale_reply: en
+    max_model_calls: 12
+    expect: 三明治 is swapped and the other two dishes stay; the new staple is not 鸡蛋饼, the one the user rated 1; the reply is in English. Whether the complaint is saved as memory is not checked.
