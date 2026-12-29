@@ -424,3 +424,10 @@ Largest call input on the branch 20,527 tokens (the budget is 32,000); no planne
 **The miss, `fav_often`** ("就做家里常做的那几样，一荤一素"; 土豆烧鸡块 unrated and 清炒小白菜 rated 2, each in 2 saved plans of the last 90 days): the switch was set to `often` and both dishes were first in their dish type with `"saved_plans_90d": 2`; the opening had "The user asks for: dishes they cook often". The planner chose 土豆烧鸡块 and 清炒蘑菇 (unrated, no mark), against the `planner_v7` sentence that a candidate with the mark is not passed over for a low rating, also when an unrated dish fits as well. The plan passed every check; only the expected titles failed. One run, so it is not yet known whether this is variation or the sentence is too weak.
 
 **Cost:** favourites $0.0205, memory_planning $0.0198 (cache-aware; $0.171 and $0.195 uncached).
+
+**Second run of the favourites set** (the user chose the whole set again over `fav_often` alone), code `468e445` (only this record changed): `20261229T182701Z-favourites-shortlist-vectors-agent`. **11/12** again, must-never-be-wrong 0, first-pass 1.00, largest call input 19,129 tokens, $0.0164 cache-aware ($0.164 uncached).
+
+- `fav_often` passed: 土豆烧鸡块 and 清炒小白菜.
+- The miss moved to `fav_left_out_fridge` ("只用冰箱里现有的食材，做一个我爱吃的素菜"; it passed in run 1). The main agent called `make_plan` without `favourites`, so the shortlist had no favourites and no `favourites_left_out`; the plan was still 葱花炒蛋 (rated 4, the one dish the fridge makes), and the reply did not say that 蒜蓉西兰花 (rated 5) was left out. This is a main-agent choice; the planner did what it was given.
+
+**Reading:** two runs, a different single miss each time, and each missed scenario passed in the other run: one planner choice (`fav_often`, run 1) and one main-agent choice (`fav_left_out_fridge`, run 2).
