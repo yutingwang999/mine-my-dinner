@@ -6,10 +6,11 @@ Store backend.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from langgraph.store.base import BaseStore
+from langgraph.store.base import BaseStore, Item, SearchOp
 from pydantic import BaseModel
 
 PREFERENCES = ("preferences",)
@@ -89,7 +90,24 @@ def planning_notes(store: BaseStore, recipe_id: int) -> list[dict]:
     """The notes planning reads for a dish, newest first: the two newest, plus the newest note
     marked `complaint: true` when it is not among them (at most three). Each is
     `{"text": ...}` with `"complaint": bool` only when the note has a marker."""
-    items = store.search(notes_namespace(recipe_id), limit=SEARCH_LIMIT)
+    return _select_planning_notes(store.search(notes_namespace(recipe_id), limit=SEARCH_LIMIT))
+
+
+def planning_notes_many(store: BaseStore, recipe_ids: Sequence[int]) -> dict[int, list[dict]]:
+    """`planning_notes` for every id, read in one Store call (none when there is no id)."""
+    if not recipe_ids:
+        return {}
+    results = store.batch(
+        [SearchOp(notes_namespace(recipe_id), limit=SEARCH_LIMIT) for recipe_id in recipe_ids]
+    )
+    return {
+        recipe_id: _select_planning_notes(items)
+        for recipe_id, items in zip(recipe_ids, results, strict=True)
+    }
+
+
+def _select_planning_notes(items: Sequence[Item]) -> list[dict]:
+    """The notes of one dish that `planning_notes` returns, from all of its Store items."""
     items = sorted(items, key=lambda item: item.value["created_at"], reverse=True)
     chosen = items[:NOTES_PER_DISH]
     older = items[NOTES_PER_DISH:]
