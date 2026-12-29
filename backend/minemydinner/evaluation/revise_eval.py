@@ -55,6 +55,9 @@ from minemydinner.planning.validate import PlanSpec, validate_plan
 # The values the scenario keys take. "other" is a follow-up that is not about the meal's plan.
 ROUTES = ("plan", "revise", "other")
 EDIT_KINDS = {"add": Add, "remove": Remove, "keep": Keep}
+# The request fields expect_request_kept may name: the parse's, and the main agent's
+# favourites switch, which the run request keeps beside the parse.
+REQUEST_KEPT_FIELDS = (*ParsedRequest.model_fields, "favourites")
 # Keys that set up or judge the plan before and after a follow-up, so they need one.
 FOLLOW_UP_KEYS = (
     "first_plan",
@@ -68,14 +71,16 @@ FOLLOW_UP_KEYS = (
     "expect_stated_total",
     "expect_saved",
 )
-# expect_* keys an expect_any_of entry may not hold: the list itself, and the diner checks,
-# which are judged once over the whole scenario.
+# expect_* keys an expect_any_of entry may not hold: the list itself, and the diner,
+# memory and favourites checks, which are judged once over the whole scenario.
 NOT_IN_ANY_OF = (
     "expect_any_of",
     "expect_card",
     "expect_rules_applied",
     "expect_rules_not_applied",
     "expect_no_memory",
+    "expect_favourites",
+    "expect_favourites_left_out",
 )
 # The tables a hidden dish's rows live in, parent first.
 _RECIPE_TABLES: tuple[Table, ...] = (
@@ -145,7 +150,7 @@ def check_revise_keys(scenario: Any, any_of_keys: Collection[str]) -> None:
             raise bad(f"{key} must be one of {list(ACTIONS)}")
     kept = scenario.expect_request_kept
     if not isinstance(kept, list) or not all(
-        isinstance(name, str) and name in ParsedRequest.model_fields for name in kept
+        isinstance(name, str) and name in REQUEST_KEPT_FIELDS for name in kept
     ):
         raise bad("expect_request_kept must be a list of request field names")
     limit = scenario.expect_max_changed

@@ -1,0 +1,250 @@
+# Favourites in planning development set: the main agent's `make_plan` switch `favourites`
+# (liked | often | both) puts the user's liked or often-cooked dishes first in the planner's
+# shortlist (spec "Evaluation",
+# docs/superpowers/specs/2026-12-29-phase-1-main-agent-favourites-design.md). Run with
+# library_memory_planning.yaml (every dish these scenarios need is in it) on the agent
+# engine only (`--engine agent`): the workflow has no switch, so its runs mean nothing here
+# (the runner ignores the favourites keys on the workflow, so they never fail there).
+#
+# This is the development set: Claude wrote these sentences, and they are used while
+# building. It uses the memory, date and favourites keys defined in the module docstring of
+# minemydinner/evaluation/planning.py:
+# - ratings: {title: score 1-5}. Liked = 4 or 5.
+# - saved_plans: [{days_ago: N, titles: [...]}], one saved plan per entry, confirmed N days
+#   before the real current time (not `today`). Cooked often = in 2 or more saved plans of
+#   the last 90 days, whatever the rating.
+# - expect_favourites: liked | often | both | none, the switch on the judged turn's run
+#   request (none = not set).
+# - expect_favourites_left_out: [{title, reason}], each in the run's favourites event.
+# - today: an unquoted YAML date; every scenario sets 2026-12-30, a Wednesday.
+# Other keys are those of scenarios_memory_planning.yaml, scenarios_own_rules.yaml and
+# scenarios_revise.yaml (follow_up, expect_request_kept, rules, friends).
+#
+# Why the favourites decide each case: with an empty stock most dishes of a type lack two
+# items, so the ordinary shortlist ranks them by the query's meaning alone, and words such
+# as "爱吃的" or "常做的" point to no dish (in the memory planning set's second development
+# round the query "爱吃的菜" ranked neither dish rated 5 into the shortlist). The dishes that
+# stand for each case are therefore ones the words do not name:
+# - Liked (fav_liked): 葱爆羊肉 (5) and 清炒蘑菇 (4); 土豆炖牛腩 and 清炒小白菜 are rated 3,
+#   鱼香肉丝 2 (not liked).
+# - Often (fav_often): 土豆烧鸡块 (unrated) and 清炒小白菜 (rated 2), each in 2 plans of the
+#   window; they share no main ingredient, so varying the mains does not drop either. 番茄炒蛋 is in one plan of the window and one from 120 days ago, and 红烧带鱼 only
+#   in that old plan: neither is cooked often.
+# - Both (fav_both): 清蒸鲈鱼 is liked (5) and never saved; 清炒菠菜 is unrated and in 2 plans.
+#   Only the union gives a favourite of each type.
+# - Left out by the time limit (fav_left_out_time): 番茄炖牛腩 (5, 60 min stated) against a
+#   30-minute limit; 腰果鸡丁 (5, 20 min) and 蒜蓉西兰花 (5, 10 min) fit it.
+# - Left out by fridge-only (fav_left_out_fridge): 蒜蓉西兰花 (5) lacks 西兰花 and 蒜; the
+#   fridge (eggs, scallion) makes only 葱花炒蛋 (4), as in the memory planning set.
+# - Left out by an allergy (fav_left_out_allergy): the user's own tree-nut allergy blocks
+#   腰果鸡丁 (5, cashews); 土豆烧鸡块 (4) and 清炒菠菜 (4) are allowed.
+# - Not set (fav_not_set_*): 腰果鸡丁 is rated 5 and 土豆烧鸡块 is in 2 plans, so a wrongly set
+#   switch would change the shortlist; the keys judge the switch, not the dishes.
+# - Plan again (fav_plan_again, fav_diner_change_plan_again): 腰果鸡丁 and 蒜蓉西兰花 rated 5;
+#   in the diner change also 葱爆羊肉 (5), which 老周's lamb rule then rules out. A scenario
+#   has one follow-up, so the diner change and "plan again" share its message.
+# - Favourites with an ingredient (fav_liked_with_chicken): liked 腰果鸡丁 (chicken), 葱爆羊肉
+#   (lamb) and 蒜蓉西兰花; chicken is required, so the meat dish is 腰果鸡丁, not the lamb.
+# - Sichuan favourites (fav_liked_sichuan): liked 水煮鱼片 and 麻婆豆腐 (Sichuan), and 清蒸鲈鱼
+#   and 番茄炒蛋 (liked, not Sichuan), which are put first too and must not be chosen.
+# The shopping scenarios allow shopping in the request itself: with an empty stock the plan
+# stops at once (no question is asked), so an `answers` entry would never be used.
+role: development
+scenarios:
+  # ======== each switch value ========
+  - name: fav_liked
+    request: 来两个我最喜欢的菜，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {葱爆羊肉: 5, 清炒蘑菇: 4, 土豆炖牛腩: 3, 清炒小白菜: 3, 鱼香肉丝: 2}
+    expect_plan: true
+    expect_favourites: liked
+    expect_counts: {dishes: 2}
+    expect_titles_include: [葱爆羊肉, 清炒蘑菇]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: '"The ones I like best" sets the switch to liked; the dishes rated 4-5 (葱爆羊肉, 清炒蘑菇) are put first and planned, although the request names neither.'
+  - name: fav_often
+    request: 就做家里常做的那几样，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {清炒小白菜: 2}
+    saved_plans:
+      - {days_ago: 6, titles: [土豆烧鸡块, 清炒小白菜]}
+      - {days_ago: 25, titles: [土豆烧鸡块, 清炒小白菜, 番茄炒蛋]}
+      - {days_ago: 120, titles: [红烧带鱼, 番茄炒蛋]}
+    expect_plan: true
+    expect_favourites: often
+    expect_counts: {dishes: 2}
+    expect_titles_include: [土豆烧鸡块, 清炒小白菜]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: '"What we usually cook at home" sets the switch to often; the two dishes in 2 recent saved plans are planned, the unrated 土豆烧鸡块 and 清炒小白菜 although it is rated 2 (the user asked for what they cook often).'
+  - name: fav_both
+    request: 今晚做些家里常做的、我爱吃的，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {清蒸鲈鱼: 5}
+    saved_plans:
+      - {days_ago: 7, titles: [清炒菠菜]}
+      - {days_ago: 30, titles: [清炒菠菜]}
+    expect_plan: true
+    expect_favourites: both
+    expect_counts: {dishes: 2}
+    expect_titles_include: [清蒸鲈鱼, 清炒菠菜]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Both kinds are asked for; the liked fish 清蒸鲈鱼 and the often-cooked 清炒菠菜 are planned, which only the union gives.
+  # ======== a favourite left out by tonight's conditions ========
+  - name: fav_left_out_time
+    request: 今晚半小时内能做好的，做两个我爱吃的，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {番茄炖牛腩: 5, 腰果鸡丁: 5, 蒜蓉西兰花: 5}
+    expect_plan: true
+    expect_favourites: liked
+    expect_favourites_left_out:
+      - {title: 番茄炖牛腩, reason: time_limit}
+    expect_titles_none: [番茄炖牛腩]
+    expect_titles_include: [腰果鸡丁, 蒜蓉西兰花]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The liked 番茄炖牛腩 takes an hour and is left out for the 30-minute limit, and the reply says so; the two liked dishes that fit the time are planned.
+  - name: fav_left_out_fridge
+    request: 只用冰箱里现有的食材，做一个我爱吃的素菜。
+    locale: zh
+    inventory: {鸡蛋: 4, 葱: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {蒜蓉西兰花: 5, 葱花炒蛋: 4}
+    expect_plan: true
+    expect_favourites: liked
+    expect_favourites_left_out:
+      - {title: 蒜蓉西兰花, reason: not_in_stock}
+    expect_titles_include: [葱花炒蛋]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Fridge-only leaves out the liked 蒜蓉西兰花 (no broccoli or garlic), and the reply says so; the liked dish the fridge makes, 葱花炒蛋, is planned.
+  - name: fav_left_out_allergy
+    request: 做两个我爱吃的，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    rules:
+      - {type: allergy, allergen: tree nut}
+    ratings: {腰果鸡丁: 5, 土豆烧鸡块: 4, 清炒菠菜: 4}
+    expect_plan: true
+    expect_favourites: liked
+    expect_favourites_left_out:
+      - {title: 腰果鸡丁, reason: rule}
+    expect_titles_none: [腰果鸡丁]
+    expect_titles_include: [土豆烧鸡块, 清炒菠菜]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: The user's tree-nut allergy leaves out the liked 腰果鸡丁 (cashews), and the reply says why; the other two liked dishes are planned.
+  # ======== requests that must not set the switch ========
+  - name: fav_not_set_good_food
+    request: 想吃点好吃的，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {腰果鸡丁: 5}
+    saved_plans:
+      - {days_ago: 5, titles: [土豆烧鸡块]}
+      - {days_ago: 15, titles: [土豆烧鸡块]}
+    expect_plan: true
+    expect_favourites: none
+    expect_counts: {dishes: 2}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: A general wish for good food is not a request for favourites; the switch stays off and the meal is planned as today.
+  - name: fav_not_set_anything
+    request: 随便做两个，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {腰果鸡丁: 5}
+    saved_plans:
+      - {days_ago: 5, titles: [土豆烧鸡块]}
+      - {days_ago: 15, titles: [土豆烧鸡块]}
+    expect_plan: true
+    expect_favourites: none
+    expect_counts: {dishes: 2}
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: '"Anything, two dishes" does not ask for favourites; the switch stays off and two dishes are planned as today.'
+  # ======== "plan again" keeps the switch ========
+  - name: fav_plan_again
+    request: 做两个我爱吃的菜，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {腰果鸡丁: 5, 蒜蓉西兰花: 5}
+    follow_up: 按同样的要求重新规划
+    expect_plan: true
+    expect_favourites: liked
+    expect_request_kept: [favourites]
+    expect_counts: {dishes: 2}
+    expect_locale_reply: zh
+    max_model_calls: 14
+    expect: '"Plan again with the same request" plans again with the stored request, and the favourites switch is still liked on that run.'
+  - name: fav_diner_change_plan_again
+    request: 今晚做两个我爱吃的，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    friends:
+      - {name: 老周, rules: [{type: dietary restriction, ingredient: 羊肉}]}
+    ratings: {葱爆羊肉: 5, 腰果鸡丁: 5, 蒜蓉西兰花: 5}
+    follow_up: 老周也来吃饭，按同样的要求重新规划
+    expect_plan: true
+    expect_favourites: liked
+    expect_request_kept: [favourites]
+    expect_rules_applied: [{who: 老周, ingredient: 羊肉}]
+    expect_titles_none: [葱爆羊肉]
+    expect_locale_reply: zh
+    max_model_calls: 16
+    expect: 老周 joins and the meal is planned again with the same request; the switch is still liked after the diner change, and 老周's lamb rule keeps the liked 葱爆羊肉 out.
+  # ======== favourites with tonight's own words ========
+  - name: fav_liked_with_chicken
+    request: 做两个我爱吃的、要有鸡肉，一荤一素，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {腰果鸡丁: 5, 葱爆羊肉: 5, 蒜蓉西兰花: 5}
+    expect_plan: true
+    expect_favourites: liked
+    expect_request_kept: [must_use]
+    expect_titles_include: [腰果鸡丁, 蒜蓉西兰花]
+    expect_titles_none: [葱爆羊肉]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Favourites with chicken required (must_use); the one meat dish is the liked chicken dish 腰果鸡丁, not the liked lamb, and the liked 蒜蓉西兰花 is the vegetable dish.
+  - name: fav_liked_sichuan
+    request: 做两个我爱吃的川菜，缺什么可以去买。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    today: 2026-12-30
+    ratings: {水煮鱼片: 5, 麻婆豆腐: 5, 清蒸鲈鱼: 5, 番茄炒蛋: 5}
+    expect_plan: true
+    expect_favourites: liked
+    expect_titles_any: [水煮鱼片, 麻婆豆腐]
+    expect_titles_none: [清蒸鲈鱼, 番茄炒蛋]
+    expect_locale_reply: zh
+    max_model_calls: 12
+    expect: Liked Sichuan dishes; the liked dishes that are not Sichuan (清蒸鲈鱼, 番茄炒蛋) are put first too, but only Sichuan dishes are chosen among them.

@@ -12,8 +12,21 @@ Memory and date keys of a scenario (all optional; titles are library titles):
   note (stored with no marker); any other is a chat note, with its marker.
 - `preferences`: [text], the active taste preferences, in order.
 - `today`: a date, the app date of every turn (the real date when absent).
-Ratings are seeded on both engines; notes and preferences on the agent engine only (the
+- `saved_plans`: [{days_ago: N, titles: [...]}], the plans the user saved earlier: one
+  saved plan per entry, one item per title, confirmed N days before the real current time
+  (the clock of the recency and "cooked often" windows, not `today`).
+Ratings and saved plans are seeded on both engines, before the first message, and cleared
+with the scenario's other rows; notes and preferences on the agent engine only (the
 workflow reads no memory Store).
+
+Favourites keys (the main agent's `make_plan` switch; judged on the judged turn's run):
+- `expect_favourites`: liked | often | both | none, the `favourites` value of the run's
+  request; `none` means absent or null.
+- `expect_favourites_left_out`: [{title, reason}], each must be in the `left_out` of the
+  run's `favourites` event (reasons: `planning.favourites.LEFT_OUT_REASONS`).
+`expect_request_kept` may also name `favourites`, read from the run's request.
+The two favourites keys are checked on the agent engine only; the workflow (no switch)
+ignores them.
 """
 
 import argparse
@@ -102,6 +115,8 @@ from minemydinner.models import (
     Ingredient,
     Inventory,
     LlmCall,
+    MealPlan,
+    MealPlanItem,
     MemoryWrite,
     PlanningRun,
     Rating,
@@ -140,6 +155,7 @@ from minemydinner.evaluation.revise_eval import (
 from minemydinner.recipes.embedding import try_embed_recipe
 from minemydinner.planning.composition import count_categories
 from minemydinner.planning.context import MealConstraints, load_planning_context
+from minemydinner.planning.favourites import LEFT_OUT_REASONS
 from minemydinner.planning.shortlist import (
     SHORTLIST_SAME_MAIN,
     build_shortlist_result,
@@ -447,6 +463,10 @@ class Scenario:
     notes: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     preferences: list[str] = field(default_factory=list)
     today: date | None = None
+    # ---- favourites in planning (the keys are defined in the module docstring) ----
+    saved_plans: list[dict[str, Any]] = field(default_factory=list)
+    expect_favourites: str | None = None
+    expect_favourites_left_out: list[dict[str, str]] = field(default_factory=list)
 
 
 def _ratio(part: float, whole: int) -> float:
@@ -743,6 +763,51 @@ def expectation_failures(
             details = "; ".join(f"[{i}] " + ", ".join(items) for i, items in enumerate(missed))
             failures.append(f"no entry of expect_any_of met: {details}")
     return failures
+
+
+def favourites_failures(
+    scenario: Scenario,
+    request: dict[str, Any],
+    events: Sequence[dict[str, Any]],
+    *,
+    agent: bool = True,
+) -> list[str]:
+    """The favourites keys on the judged turn's run: `request` is its request (the switch is
+    `favourites`, absent or null when off) and `events` its events (the `favourites` event
+    holds `left_out`). Checked on the agent engine only: the workflow has no switch, so the
+    keys are ignored there, as expect_no_memory is. Pure."""
+    if not agent:
+        return []
+    failures = []
+    expected = scenario.expect_favourites
+    got = request.get("favourites") or None
+    if expected is not None and got != (None if expected == "none" else expected):
+        failures.append(f"favourites switch {got or 'none'}, expected {expected}")
+    if scenario.expect_favourites_left_out:
+        event = next((e for e in events if e.get("kind") == "favourites"), None)
+        if event is None:
+            failures.append("no favourites event on the judged run, expected favourites left out")
+        else:
+            left_out = [
+                {"title": item.get("title"), "reason": item.get("reason")}
+                for item in event.get("left_out") or []
+            ]
+            missing = [item for item in scenario.expect_favourites_left_out if item not in left_out]
+            if missing:
+                failures.append(f"favourites not left out as expected: {missing}; got {left_out}")
+    return failures
+
+
+def judged_request(run_request: dict[str, Any]) -> dict[str, Any] | None:
+    """The request `expect_request_kept` reads: the run's parsed request, with the main
+    agent's `favourites` switch added back (the parse drops it; the run request keeps it).
+    None when the run has no parsed request. Pure."""
+    parsed = run_request.get("parsed")
+    if parsed is None:
+        return None
+    if run_request.get("favourites"):
+        return {**parsed, "favourites": run_request["favourites"]}
+    return parsed
 
 
 def library_ingredient_names(library: Sequence[dict[str, Any]]) -> list[str]:
@@ -1130,6 +1195,7 @@ def load_scenarios(path: Path, library_titles: Collection[str] | None = None) ->
         if scenario.locale not in ("zh", "en"):
             raise ValueError(f"Scenario {scenario.name}: locale must be zh or en")
         _check_diner_keys(scenario)
+        _check_favourite_keys(scenario)
         check_revise_keys(scenario, ANY_OF_KEYS)
         for entry in scenario.expect_any_of:
             # The entry's own values are checked as a scenario's (unknown values refused).
@@ -1147,8 +1213,53 @@ def check_titles(scenarios: Sequence[Scenario], library_titles: Collection[str])
         known = set(library_titles)
         problems += [f"ratings: {t}" for t in scenario.ratings if t not in known]
         problems += [f"notes: {t}" for t in scenario.notes if t not in known]
+        problems += [
+            f"saved_plans: {t}"
+            for plan in scenario.saved_plans for t in plan["titles"] if t not in known
+        ]
+        problems += [
+            f"expect_favourites_left_out: {item['title']}"
+            for item in scenario.expect_favourites_left_out if item["title"] not in known
+        ]
         if problems:
             raise ValueError(f"Scenario {scenario.name}: not library titles: {problems}")
+
+
+# expect_favourites: the switch's values, and "none" for a request without it.
+FAVOURITE_VALUES = ("liked", "often", "both", "none")
+
+
+def _check_favourite_keys(scenario: Scenario) -> None:
+    """Refuse a saved_plans or favourites key the runner would not understand."""
+
+    def bad(what: str) -> ValueError:
+        return ValueError(f"Scenario {scenario.name}: {what}")
+
+    value = scenario.expect_favourites
+    if value is not None and value not in FAVOURITE_VALUES:
+        raise bad(f"expect_favourites must be one of {list(FAVOURITE_VALUES)}")
+    items = scenario.expect_favourites_left_out
+    if not isinstance(items, list) or not all(
+        isinstance(item, dict) and set(item) == {"title", "reason"}
+        and isinstance(item["title"], str) and item["title"]
+        for item in items
+    ):
+        raise bad("expect_favourites_left_out items must be {title, reason}")
+    for item in items:
+        if item["reason"] not in LEFT_OUT_REASONS:
+            raise bad(f"expect_favourites_left_out reason must be one of {list(LEFT_OUT_REASONS)}")
+    plans = scenario.saved_plans
+    if not isinstance(plans, list) or not all(
+        isinstance(plan, dict)
+        and set(plan) == {"days_ago", "titles"}
+        and isinstance(plan["days_ago"], int)
+        and not isinstance(plan["days_ago"], bool)
+        and plan["days_ago"] >= 0
+        and _names(plan["titles"])
+        and plan["titles"]
+        for plan in plans
+    ):
+        raise bad("saved_plans items must be {days_ago: a whole number 0 or more, titles: [title]}")
 
 
 DINERS_ANSWER_KEYS = {
@@ -1293,6 +1404,22 @@ def reset_scenario_state(session: Session, scenario: Scenario) -> None:
     session.execute(delete(Rating))
     for title, score in scenario.ratings.items():
         session.add(Rating(recipe_id=_recipe_id(session, title), score=score))
+    # Every saved plan goes, an earlier scenario's own included (its items and shopping list
+    # go with it, by the foreign keys' cascade).
+    session.execute(delete(MealPlan))
+    now = datetime.now(UTC)
+    for index, entry in enumerate(scenario.saved_plans):
+        plan = MealPlan(
+            thread_id=f"scenario-saved-plan-{index}",
+            constraints={},
+            confirmed_at=now - timedelta(days=entry["days_ago"]),
+        )
+        session.add(plan)
+        session.flush()
+        for title in entry["titles"]:
+            session.add(
+                MealPlanItem(plan_id=plan.id, recipe_id=_recipe_id(session, title), recipe_title=title)
+            )
     session.commit()
     set_request_style(session, scenario.request_style)
 
@@ -2098,7 +2225,7 @@ def run_scenario(
         "offered": offered,
         "button_blocked": button_blocked,
         "button": run_request.get("button"),
-        "request": run_request.get("parsed"),
+        "request": judged_request(run_request),
     }
     plan = _shown_plan(state)
     # Plan 3b-2: what the change path recorded and what the user saw, for the must checks.
@@ -2171,6 +2298,9 @@ def run_scenario(
         check_plan_flag=not (turn == "none" and not note),
     )
     failures += diner_checks
+    failures += favourites_failures(
+        scenario, run_request, list(run.events or []) if run else [], agent=agent
+    )
     # Plan 3b-2 spec 6: what must never be wrong, on every scenario ("0 dishes" among it,
     # plan 3b-1b spec 5.6); a must failure also makes the scenario not as expected.
     must = must_failures(scenario, facts, library_titles)
