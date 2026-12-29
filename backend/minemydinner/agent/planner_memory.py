@@ -15,6 +15,9 @@ from minemydinner.text_lines import one_line
 PREFERENCE_TEXT_MAX = 80
 
 _PREFERENCES_HEADER = "The user's taste preferences (soft, the user's own):"
+# Only when a memory read failed (A3); the opening is otherwise unchanged.
+UNAVAILABLE = "unavailable this time"
+NOTES_UNAVAILABLE_LINE = f"Dish notes: {UNAVAILABLE}, so the notes lists are empty."
 
 
 def planner_today() -> date:
@@ -22,15 +25,25 @@ def planner_today() -> date:
 
 
 def memory_lines(
-    today: date, preferences: Sequence[str], words: str | None, brief: str | None
+    today: date,
+    preferences: Sequence[str] | None,
+    words: str | None,
+    brief: str | None,
+    notes_unavailable: bool = False,
 ) -> str:
+    """The memory lines. `preferences=None` means they could not be read; `notes_unavailable`
+    means the dishes' notes could not be read, so every notes list is empty."""
     lines = [f"Today: {today.isoformat()} ({today.strftime('%A')})"]
-    if preferences:
+    if preferences is None:
+        lines.append(f"{_PREFERENCES_HEADER} {UNAVAILABLE}")
+    elif preferences:
         lines.append(_PREFERENCES_HEADER)
         # "- " counts toward the limit: a line is at most PREFERENCE_TEXT_MAX characters.
         lines.extend(f"- {one_line(p, PREFERENCE_TEXT_MAX - 2)}" for p in preferences)
     else:
         lines.append(f"{_PREFERENCES_HEADER} none")
+    if notes_unavailable:
+        lines.append(NOTES_UNAVAILABLE_LINE)
     quoted = f'"{words}"' if words else "none"
     lines.append(f"The user's words this turn: {quoted}")
     lines.append(f"The assistant's brief: {brief if brief else 'none'}")

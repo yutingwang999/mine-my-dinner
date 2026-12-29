@@ -17,7 +17,7 @@ from minemydinner.planning.context import (
     MealConstraints,
     load_planning_context,
 )
-from minemydinner.planning.dish_memory import dish_memory, hit_notes
+from minemydinner.planning.dish_memory import dish_memory, hit_notes, memory_fields
 from minemydinner.planning.inventory import inventory_snapshot
 from minemydinner.planning.search import BlockedHit, RecipeHit, recipe_detail, search_recipes
 from minemydinner.planning.tools import run_tool
@@ -112,9 +112,15 @@ def search_recipes_tool(
             "hits": hits,
             "semantic_paused": result.semantic_paused,
             "unresolved_must_use": result.unresolved_must_use,
+            **memory_fields(memory),
         }
 
-    return run_tool(deps, body)
+    out = run_tool(deps, body)
+    # Recorded once the tool's session is closed: the recorder opens a session of its own.
+    run_id = state.get("turn_run_id")
+    if out.get("memory_unavailable") and run_id is not None:
+        deps.recorder.add_event(run_id, {"kind": "memory_unavailable", "where": "main_search"})
+    return out
 
 
 @tool(

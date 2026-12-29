@@ -23,7 +23,7 @@ from minemydinner.dish_types import PlannerDishType
 from minemydinner.llm.client import LLMClient
 from minemydinner.models import Recipe
 from minemydinner.planning.context import MealConstraints, load_planning_context
-from minemydinner.planning.dish_memory import dish_memory, hit_notes
+from minemydinner.planning.dish_memory import dish_memory, hit_notes, memory_fields
 from minemydinner.planning.fingerprint import spec_fingerprint
 from minemydinner.planning.inventory import (
     InventoryChange,
@@ -61,6 +61,9 @@ class PlannerDeps:
     query: str | None = None
     # The memory Store, set only on the agent engine: search hits then carry the dish's notes.
     memory_store: BaseStore | None = None
+    # Called with where the read failed ("planner_search") when the memory Store cannot be
+    # read, so the run record gets an event; set only on the agent engine.
+    on_memory_unavailable: Callable[[str], None] | None = None
 
 
 def _stricter(*limits: int | None) -> int | None:
@@ -317,18 +320,25 @@ def search_recipes_tool(
             makeable_only=deps.mode == "fridge_only",
         )
         hits: list = result.hits
+        memory_out: dict = {}
         if deps.memory_store is not None:
             memory = dish_memory(session, deps.memory_store, [h.id for h in hits])
             hits = [{**_default(hit), **hit_notes(memory, hit.id)} for hit in hits]
+            memory_out = memory_fields(memory)
         return {
             "hits": hits,
             "left_out_unknown_allergens": [e.title for e in result.left_out_unknown_allergens],
             "semantic_paused": result.semantic_paused,
             "unresolved_must_use": result.unresolved_must_use,
             "over_time_limit": over_time_limit(session, deps, ctx, searched),
+            **memory_out,
         }
 
-    return run_tool(deps, body)
+    out = run_tool(deps, body)
+    # Recorded once the tool's session is closed: the recorder opens a session of its own.
+    if out.get("memory_unavailable") and deps.on_memory_unavailable is not None:
+        deps.on_memory_unavailable("planner_search")
+    return out
 
 
 @tool(

@@ -212,7 +212,7 @@ from minemydinner.planning.feasibility import Shortfall, check_feasibility, need
 from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.inventory import meal_preferences
 from minemydinner.planning.search import ExcludedRecipe, unknown_allergen_exclusions
-from minemydinner.planning.dish_memory import dish_memory
+from minemydinner.planning.dish_memory import dish_memory, read_memory
 from minemydinner.planning.shortlist import (
     ShortlistEntry,
     build_shortlist_result,
@@ -1721,9 +1721,10 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
 
     def build_opening(
         state: ChatState, session, ctx, spec: PlanSpec, vectors: dict
-    ) -> tuple[str, dict | None, list[int]]:
+    ) -> tuple[str, dict | None, list[int], bool]:
         """The shortlist (when used), then the request summary. Returns the text, the search
-        notes with the shortlist's left-out dishes, and the shortlist ids."""
+        notes with the shortlist's left-out dishes, the shortlist ids, and whether a memory
+        read failed (the opening then says so)."""
         notes = state.get("search_notes")
         summary = request_summary(state, meal_preferences(session, ctx, current_table()))
         entries = None
@@ -1741,13 +1742,28 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         if deps.memory_in_planning and deps.store is not None and entries is not None:
             memory = dish_memory(session, deps.store, ids)
         opening = planner_opening(entries, summary, complete, memory)
+        unavailable = False
         if deps.memory_in_planning and deps.store is not None:
-            preferences = [p.text for p in list_taste_preferences(deps.store)]
+            store = deps.store
+            # Only the Store call is guarded; the formatting stays outside it.
+            read = read_memory(lambda: list_taste_preferences(store))
+            preferences = None if read is None else [p.text for p in read]
+            notes_unavailable = memory is not None and memory.unavailable
             lines = memory_lines(
-                planner_today(), preferences, state.get("planner_words"), state.get("planner_brief")
+                planner_today(),
+                preferences,
+                state.get("planner_words"),
+                state.get("planner_brief"),
+                notes_unavailable=notes_unavailable,
             )
             opening = f"{opening}\n\n{lines}"
-        return opening, notes, ids
+            unavailable = preferences is None or notes_unavailable
+        return opening, notes, ids, unavailable
+
+    def record_memory_unavailable(run_id: int | None, where: str) -> None:
+        """The run record's event for a memory read that failed (A3); none without a run."""
+        if run_id is not None:
+            deps.recorder.add_event(run_id, {"kind": "memory_unavailable", "where": where})
 
     def planner_context(state: ChatState, spec: PlanSpec, vectors: dict) -> PlannerDeps:
         """The tools' runtime context for one attempt of the planner or the picker."""
@@ -1764,6 +1780,11 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             exclude_recent_days=state["request"].get("exclude_recent_days"),
             query=state["request"].get("query"),
             memory_store=deps.store if deps.memory_in_planning else None,
+            on_memory_unavailable=(
+                (lambda where: record_memory_unavailable(state.get("run_id"), where))
+                if deps.memory_in_planning
+                else None
+            ),
         )
 
     def plan_attempt(state: ChatState) -> dict:
@@ -1774,17 +1795,23 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         update: dict[str, Any] = {}
         notes = state.get("search_notes")
         opening = state.get("planner_opening")
+        memory_unavailable = False
         with deps.session_factory() as session:
             ctx = load_planning_context(session, constraints)
             if opening is None:
                 # Built once per run and stored, so every attempt sends the same bytes.
-                opening, notes, shortlist_ids = build_opening(state, session, ctx, spec, vectors)
+                opening, notes, shortlist_ids, memory_unavailable = build_opening(
+                    state, session, ctx, spec, vectors
+                )
                 update["planner_opening"] = opening
                 update["shortlist_ids"] = shortlist_ids
             messages = [HumanMessage(opening)]
             validation = state.get("validation")
             if validation is not None and not validation["passed"]:
                 messages.append(HumanMessage(retry_message(state, session, ctx)))
+        if memory_unavailable:
+            # Once per run: the opening is built once and stored.
+            record_memory_unavailable(state.get("run_id"), "opening")
         out = get_planner().invoke(
             {"messages": messages, "run_id": state["run_id"]},
             context=planner_context(state, spec, vectors),
