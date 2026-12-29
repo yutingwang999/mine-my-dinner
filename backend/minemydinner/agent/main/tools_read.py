@@ -20,7 +20,7 @@ from minemydinner.planning.context import (
 from minemydinner.planning.dish_memory import dish_memory
 from minemydinner.planning.inventory import inventory_snapshot
 from minemydinner.planning.search import BlockedHit, RecipeHit, recipe_detail, search_recipes
-from minemydinner.planning.tools import _run
+from minemydinner.planning.tools import run_tool
 
 SEARCH_LIMIT = 20
 _HIT_FIELDS = [f.name for f in dataclasses.fields(RecipeHit)]
@@ -111,7 +111,7 @@ def search_recipes_tool(
             "unresolved_must_use": result.unresolved_must_use,
         }
 
-    return _run(deps, body)
+    return run_tool(deps, body)
 
 
 @tool(
@@ -126,7 +126,7 @@ def get_recipe(runtime: ToolRuntime[MainDeps], recipe_id: int) -> dict:
         detail = recipe_detail(session, recipe_id)
         return {"error": "not_found"} if detail is None else detail
 
-    return _run(runtime.context, body)
+    return run_tool(runtime.context, body)
 
 
 @tool(
@@ -137,7 +137,7 @@ def get_recipe(runtime: ToolRuntime[MainDeps], recipe_id: int) -> dict:
     ),
 )
 def get_inventory(runtime: ToolRuntime[MainDeps]) -> dict:
-    return _run(runtime.context, lambda session: inventory_snapshot(session))
+    return run_tool(runtime.context, lambda session: inventory_snapshot(session))
 
 
 READ_TOOLS: list[BaseTool] = [search_recipes_tool, get_recipe, get_inventory]

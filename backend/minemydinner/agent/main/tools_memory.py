@@ -41,12 +41,12 @@ from minemydinner.memory.apply import (
     ADD,
     DishResolution,
     NoteAction,
-    _dish_decision,
-    _preference_decision,
-    _rule_decision,
     apply_note,
     apply_rating,
+    dish_decision,
     note_actions,
+    preference_decision,
+    rule_decision,
 )
 from minemydinner.memory.extraction import (
     LabelledNote,
@@ -502,7 +502,7 @@ def _rule_line(
     def decide(session: Session, row: MemoryWrite, _: Any) -> dict[str, Any]:
         me, saved = _saved_rules(session)
         item = RuleItem(type="rule", food=food, kind=kind)
-        return _rule_decision(session, item, saved, me)
+        return rule_decision(session, item, saved, me)
 
     args = {"food": food} if name == "offer_allergy" else {"food": food, "kind": kind}
     return _fix_plan(runtime, _run_memory(runtime, name, args, lambda session: None, decide))
@@ -576,7 +576,7 @@ def save_preference(
         "save_preference",
         {"text": text, "action": action, "target": target},
         lambda session: None,
-        lambda session, row, _: _preference_decision(store, item, row.id),
+        lambda session, row, _: preference_decision(store, item, row.id),
     )
 
 
@@ -650,14 +650,14 @@ def ask_which_dish(
 
     def decide(session: Session, row: MemoryWrite, found: list[RecentDish]) -> dict[str, Any]:
         if not found:
-            return _dish_decision(session, store, item, DishResolution(kind="none"), row.id, ADD)
+            return dish_decision(session, store, item, DishResolution(kind="none"), row.id, ADD)
         on_plan = {d.recipe_id for d in plan_dishes(state)}
         resolution = DishResolution(
             kind="choose",
             candidates=found,
             card_ids=[d.recipe_id for d in found if d.recipe_id in on_plan],
         )
-        return _dish_decision(session, store, item, resolution, row.id, ADD)
+        return dish_decision(session, store, item, resolution, row.id, ADD)
 
     args = {
         "kind": kind,

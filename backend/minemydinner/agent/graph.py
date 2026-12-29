@@ -555,7 +555,7 @@ def _newest_card(state: ChatState) -> tuple[int, dict] | None:
     return None
 
 
-def _button_card(state: ChatState) -> dict | None:
+def button_card(state: ChatState) -> dict | None:
     """The card that offered the button of this turn: the newest card (`_newest_card`), or
     None when no reply has a card. A card keeps the request it was built from."""
     found = _newest_card(state)
@@ -573,7 +573,7 @@ def button_request(state: dict, card: dict, action: str) -> tuple[bool, dict]:
     """A button's turn (spec 5.5): whether it revises the current plan, and the card's request
     with the button's change, in code. On a revision card that kept the plan the turn revises
     the current plan again; on any other card it plans from scratch. `card` is the card that
-    offered the button (`_button_card`)."""
+    offered the button (`button_card`)."""
     # A card whose change was done only in part (plan 3b-2 spec 5.5) revises too: the
     # button re-runs the unfinished parts against the version it shows.
     unfinished = (card.get(UNFINISHED) or {}).get("reading")
@@ -656,7 +656,7 @@ def _button_turn(state: ChatState) -> bool:
     return bool(state.get("button")) and _is_action_message(state)
 
 
-def _reply_card(
+def reply_card(
     card: dict, request: dict | None, plan_kept: bool = False, words: str = ""
 ) -> dict:
     """A reply card as `reply_plans` keeps it: with the request of the turn it was built from,
@@ -966,7 +966,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             # no model call; choose sends the turn on as after a parse.
             return {**fresh, "intent": "plan", "model_calls": [{"kind": "parse_reused"}]}
         if _is_action_message(state):
-            card = _button_card(state)
+            card = button_card(state)
             if card is None:
                 # No card to change: no route call; `choose` answers "unclear".
                 return {**fresh, "intent": "plan", "model_calls": []}
@@ -1974,7 +1974,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         if said:
             note = "\n\n".join(part for part in (note, " ".join(said)) if part)
         # The card keeps the request it was built from, for a button on it (spec 5.5).
-        plan = _reply_card(plan, state["request"])
+        plan = reply_card(plan, state["request"])
         # The run is over: its query embeddings are no longer needed.
         deps.run_query_vectors.pop(state["run_id"], None)
         deps.recorder.finish(
@@ -2051,7 +2051,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             # frame meets its total with the split cleared. A message with an add or a stated
             # count decides by its own counts.
             mix_only = reading.conditions.any_mix and not message_sets_counts(reading)
-            start = any_mix_request(base, plan, _button_card(state)) if mix_only else base
+            start = any_mix_request(base, plan, button_card(state)) if mix_only else base
             request = request_after(start, reading, present_dishes)
             if mix_only and request.get("dishes") is not None:
                 total = ReadCounts(dishes=request["dishes"])
@@ -2063,7 +2063,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         else:
             reading = None
             request = state["request"]
-            unfinished = _button_card(state).get(UNFINISHED)
+            unfinished = button_card(state).get(UNFINISHED)
             words = (unfinished or {}).get("words") or "\n".join(_offering_words(state))
         parsed = ParsedRequest.model_validate(request)
 
@@ -3029,7 +3029,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
                     "headcount": diner_change["new_headcount"],
                 }
         words = change.get("words") or ""
-        card = _reply_card(card, state["request"], plan_kept=plan_kept, words=words)
+        card = reply_card(card, state["request"], plan_kept=plan_kept, words=words)
         left = (
             unfinished_reading(used, frame, outcome["slots"], outcome["wish_met"], result_ids)
             if shows_card

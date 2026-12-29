@@ -20,14 +20,14 @@ from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.change_text import carried_overrides, kept_locked
 from minemydinner.agent.edits import (
     Conflict,
-    _check,
-    _conflicts,
-    _log_override,
-    _now,
+    check_edit,
+    find_conflicts,
     locked_ids,
+    log_override,
+    now_iso,
     revised_card,
 )
-from minemydinner.agent.graph import _reply_card
+from minemydinner.agent.graph import reply_card
 from minemydinner.agent.main.conditions import button_actions
 from minemydinner.agent.main.counts import (
     CountProblem,
@@ -202,7 +202,7 @@ def apply_agent_change(
     for recipe_id in removals:
         if removable(recipe_id):
             ids.remove(recipe_id)
-            log.append({"action": "remove", "recipe_id": recipe_id, "at": _now()})
+            log.append({"action": "remove", "recipe_id": recipe_id, "at": now_iso()})
             if recipe_id in change.user_removes:
                 table = table or load_default_table(session)
                 hand = HandRemove(dish_type=types[recipe_id])
@@ -236,8 +236,8 @@ def apply_agent_change(
         running = after
         added.append(pair.in_)
         log += [
-            {"action": "remove", "recipe_id": pair.out, "at": _now()},
-            {"action": "add", "recipe_id": pair.in_, "at": _now()},
+            {"action": "remove", "recipe_id": pair.out, "at": now_iso()},
+            {"action": "add", "recipe_id": pair.in_, "at": now_iso()},
         ]
     for recipe_id in change.add:
         if not addable(recipe_id):
@@ -251,7 +251,7 @@ def apply_agent_change(
         running = after
         ids.append(recipe_id)
         added.append(recipe_id)
-        log.append({"action": "add", "recipe_id": recipe_id, "at": _now()})
+        log.append({"action": "add", "recipe_id": recipe_id, "at": now_iso()})
 
     plan_view = count_view(old_target, plan["spec"], [r["dish_type"] for r in plan["recipes"]])
     if ids == [r["id"] for r in plan["recipes"]]:
@@ -262,10 +262,10 @@ def apply_agent_change(
     checked = {**values, "spec": spec_dump}
     titles = {r["id"]: r["title"] for r in plan["recipes"]}
     overrides = carried_overrides(plan, ids)
-    live, overrides, _, result = _check(session, ctx, checked, ids, overrides, titles)
+    live, overrides, _, result = check_edit(session, ctx, checked, ids, overrides, titles)
     asked = [
         c
-        for c in _conflicts(session, checked, result.violations, locale)
+        for c in find_conflicts(session, checked, result.violations, locale)
         if c.recipe_id in added
     ]
     confirmed_keys = {c.key() for c in confirmed}
@@ -283,7 +283,7 @@ def apply_agent_change(
         for entry in log:
             if entry["action"] == "add":
                 entry["overrides"] = [
-                    _log_override(o) for o in granted if o.recipe_id == entry["recipe_id"]
+                    log_override(o) for o in granted if o.recipe_id == entry["recipe_id"]
                 ]
     with_override = {c.recipe_id for c in asked}
     card = revised_card(
@@ -303,7 +303,7 @@ def apply_agent_change(
     if target_changed:
         # The card's request plans the new target, as a count change's card does.
         request = planned_request(dict(request or {}), target)
-    card = _reply_card(card, request, plan_kept=True)
+    card = reply_card(card, request, plan_kept=True)
     card["next_actions"] = button_actions(card["spec"], result.violations)
     # The agent's own change never changes the target; a removal the user asked for may.
     card["meal_target"] = target.model_dump(mode="json")

@@ -54,8 +54,8 @@ Counts per section (2026-12-06; every row recounted from the status tags):
 | Deferred from the dish counts plan | 26 | 0 | 0 | 7 |
 | Deferred from the main agent memory plan | 18 | 1 | 1 | 1 |
 | Deferred from the main agent memory-in-planning plan | 24 | 0 | 0 | 5 |
-| Deferred from the main agent tools review plan | 2 | 0 | 0 | 0 |
-| **Total** | **348** | **48** | **12** | **153** |
+| Deferred from the main agent tools review plan | 4 | 0 | 0 | 0 |
+| **Total** | **350** | **48** | **12** | **153** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1603,3 +1603,5 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 
 - `Open` **The record hash test cannot catch a return to raw bytes on an LF checkout (task 3 review) (→ any later touch of `backend/tests/test_prompt_hash.py`).** `test_runner_records_use_prompt_hash` compares the runners' prompt hashes with `prompt_sha256` of the same files; on an LF checkout (CI) raw and LF hashes are equal, so only a CRLF working tree exercises it. Point the runners' prompt folders at CRLF temp files with `monkeypatch`.
 - `Open` **Leftover aliases in the frozen-prompt tests (task 3 review) (→ any later touch of `backend/tests/test_agent_request.py`).** The move to `prompt_sha256` left names such as `current = v12` and `v10 = reader`; read each file straight into its final name.
+- `Open` **An allergen outside the fixed list is dropped without a word (task 4 review; user, 2026-12-29) (→ plan 4, or any later touch of the request schemas).** `known_allergen_names` (`agent/request.py`), called by `StatedRules` in the workflow parse and in the main agent's copy (`agent/main/schemas.py`), keeps only names on `ALLERGENS` and drops the rest: `make_plan` or `change_diners` with `["peanut", "xyz"]` runs with `["peanut"]`, and neither the model nor the user learns that `xyz` was not applied. This plan kept the behaviour (refactor only). Decide whether the tool result should name the dropped allergen, or the call should fail with the valid list, as K1-a does for `dish_type`; a change to the main agent's copy alone leaves the workflow parse as it is.
+- `Open` **Private imports outside the tools are not checked (task 5 review) (→ any later touch of `api/` or `planning/`).** `tests/test_imports.py` fails on a private cross-module import only in `agent/main/`, `evaluation/` and `planning/tools.py`. Outside it, `api/plan_edits.py` imports `_config`, `_thread_key` and `_snapshot` from `api.chat`, `api/saved_plans.py` imports `_editable`, `_offered` and `_thread_labels` from `api.plan_edits`, `api/inventory.py` imports `_fits_stock_mode` from `planning.inventory`, and `planning/shopping.py` imports `_held` from `planning.stock`. Give them public names and widen the test's scope when that code is next touched.

@@ -37,7 +37,7 @@ class TastePreference(BaseModel):
     replaced_by: str | None
 
 
-def _notes_namespace(recipe_id: int) -> tuple[str, str]:
+def notes_namespace(recipe_id: int) -> tuple[str, str]:
     return ("recipe_notes", str(recipe_id))
 
 
@@ -75,7 +75,7 @@ def _preference(key: str, value: dict[str, Any]) -> TastePreference:
 
 def list_notes(store: BaseStore, recipe_id: int) -> list[Note]:
     """The recipe's notes, newest first."""
-    items = store.search(_notes_namespace(recipe_id), limit=SEARCH_LIMIT)
+    items = store.search(notes_namespace(recipe_id), limit=SEARCH_LIMIT)
     notes = [_note(recipe_id, item.key, item.value) for item in items]
     return sorted(notes, key=lambda note: note.created_at, reverse=True)
 
@@ -89,7 +89,7 @@ def planning_notes(store: BaseStore, recipe_id: int) -> list[dict]:
     """The notes planning reads for a dish, newest first: the two newest, plus the newest note
     marked `complaint: true` when it is not among them (at most three). Each is
     `{"text": ...}` with `"complaint": bool` only when the note has a marker."""
-    items = store.search(_notes_namespace(recipe_id), limit=SEARCH_LIMIT)
+    items = store.search(notes_namespace(recipe_id), limit=SEARCH_LIMIT)
     items = sorted(items, key=lambda item: item.value["created_at"], reverse=True)
     chosen = items[:NOTES_PER_DISH]
     older = items[NOTES_PER_DISH:]
@@ -106,13 +106,13 @@ def planning_notes(store: BaseStore, recipe_id: int) -> list[dict]:
 
 
 def get_note(store: BaseStore, recipe_id: int, key: str) -> Note | None:
-    item = store.get(_notes_namespace(recipe_id), key)
+    item = store.get(notes_namespace(recipe_id), key)
     return _note(recipe_id, key, item.value) if item is not None else None
 
 
 def note_complaint(store: BaseStore, recipe_id: int, key: str) -> bool | None:
     """The note's complaint marker; None when it has none or the note is gone."""
-    item = store.get(_notes_namespace(recipe_id), key)
+    item = store.get(notes_namespace(recipe_id), key)
     return item.value.get("complaint") if item is not None else None
 
 
@@ -135,7 +135,7 @@ def add_note(
     }
     if complaint is not None:
         value["complaint"] = complaint
-    store.put(_notes_namespace(recipe_id), key, value)
+    store.put(notes_namespace(recipe_id), key, value)
     return _note(recipe_id, key, value)
 
 
@@ -145,36 +145,36 @@ def replace_note(
     """Change a note's text and complaint marker in place (None leaves it with no marker);
     its key, creation time and source stay. The previous value, or None when the note is
     gone."""
-    item = store.get(_notes_namespace(recipe_id), key)
+    item = store.get(notes_namespace(recipe_id), key)
     if item is None:
         return None
     value = {name: field for name, field in item.value.items() if name != "complaint"}
     value["text"] = text.strip()
     if complaint is not None:
         value["complaint"] = complaint
-    store.put(_notes_namespace(recipe_id), key, value)
+    store.put(notes_namespace(recipe_id), key, value)
     return dict(item.value)
 
 
 def update_note(store: BaseStore, recipe_id: int, key: str, text: str) -> Note | None:
-    item = store.get(_notes_namespace(recipe_id), key)
+    item = store.get(notes_namespace(recipe_id), key)
     if item is None:
         return None
     value = {**item.value, "text": text.strip()}
-    store.put(_notes_namespace(recipe_id), key, value)
+    store.put(notes_namespace(recipe_id), key, value)
     return _note(recipe_id, key, value)
 
 
 def delete_note(store: BaseStore, recipe_id: int, key: str) -> bool:
-    if store.get(_notes_namespace(recipe_id), key) is None:
+    if store.get(notes_namespace(recipe_id), key) is None:
         return False
-    store.delete(_notes_namespace(recipe_id), key)
+    store.delete(notes_namespace(recipe_id), key)
     return True
 
 
 def delete_recipe_notes(store: BaseStore, recipe_id: int) -> None:
-    for item in store.search(_notes_namespace(recipe_id), limit=SEARCH_LIMIT):
-        store.delete(_notes_namespace(recipe_id), item.key)
+    for item in store.search(notes_namespace(recipe_id), limit=SEARCH_LIMIT):
+        store.delete(notes_namespace(recipe_id), item.key)
 
 
 def note_counts(store: BaseStore, recipe_ids: list[int]) -> dict[int, int]:

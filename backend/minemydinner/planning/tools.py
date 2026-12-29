@@ -217,7 +217,7 @@ class UpdateInventoryArgs(BaseModel):
     )
 
 
-def _run(deps: PlannerDeps, body: Callable[[Session], dict]) -> dict:
+def run_tool(deps: PlannerDeps, body: Callable[[Session], dict]) -> dict:
     """Run a tool body in its own session. Any failure rolls back, is logged, and becomes
     an error payload with no exception text, so one bad call never aborts the agent."""
     try:
@@ -251,7 +251,7 @@ def get_inventory(
     category: str | None = None,
     sort_by_expiry: bool = False,
 ) -> dict:
-    return _run(runtime.context, lambda s: inventory_snapshot(s, category, sort_by_expiry))
+    return run_tool(runtime.context, lambda s: inventory_snapshot(s, category, sort_by_expiry))
 
 
 @tool(
@@ -330,7 +330,7 @@ def search_recipes_tool(
             "over_time_limit": over_time_limit(session, deps, ctx, searched),
         }
 
-    return _run(deps, body)
+    return run_tool(deps, body)
 
 
 @tool(
@@ -346,7 +346,7 @@ def get_recipe(runtime: ToolRuntime[PlannerDeps], recipe_id: int) -> dict:
         detail = recipe_detail(session, recipe_id)
         return {"error": "not_found"} if detail is None else detail
 
-    return _run(runtime.context, body)
+    return run_tool(runtime.context, body)
 
 
 @tool(
@@ -381,7 +381,7 @@ def compute_missing(runtime: ToolRuntime[PlannerDeps], recipe_ids: list[int]) ->
             "unknown_recipe_ids": unknown,
         }
 
-    return _run(deps, body)
+    return run_tool(deps, body)
 
 
 @tool(
@@ -407,7 +407,7 @@ def check_cookware(runtime: ToolRuntime[PlannerDeps], recipe_ids: list[int]) -> 
             "unknown_recipe_ids": unknown,
         }
 
-    return _run(deps, body)
+    return run_tool(deps, body)
 
 
 @tool(
@@ -424,7 +424,7 @@ def get_preferences(runtime: ToolRuntime[PlannerDeps]) -> dict:
         ctx = load_planning_context(session, deps.constraints)
         return {"preferences": meal_preferences(session, ctx, current_table())}
 
-    return _run(deps, body)
+    return run_tool(deps, body)
 
 
 @tool(
@@ -447,7 +447,7 @@ def update_inventory_tool(
         session.commit()
         return result
 
-    return _run(runtime.context, body)
+    return run_tool(runtime.context, body)
 
 
 PLANNER_TOOLS: list[BaseTool] = [

@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.change_text import carried_overrides
-from minemydinner.agent.edits import _conflicts, locked_ids
+from minemydinner.agent.edits import find_conflicts, locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
@@ -130,7 +130,7 @@ def _open_conflicts(session: Session, values: dict, ids: list[int]) -> set[tuple
     result = validate_plan(
         session, ctx, PlanSpec.model_validate(plan["spec"]), ids, carried_overrides(plan, ids)
     )
-    found = _conflicts(session, values, result.violations, _locale(values))
+    found = find_conflicts(session, values, result.violations, _locale(values))
     return {(c.recipe_id, c.key()) for c in found}
 
 

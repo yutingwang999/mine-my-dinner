@@ -360,7 +360,7 @@ def unchanged_card(current: dict, unmet: list[dict], actions: list[str]) -> dict
 
 def without_deleted(plan: dict, deleted: Collection[int]) -> dict:
     """The plan a revision works on: the current plan without the dishes that left the
-    library since it was shown. They leave quietly, as on a manual edit (3a `_check`)."""
+    library since it was shown. They leave quietly, as on a manual edit (3a `check_edit`)."""
     if not deleted:
         return plan
     gone = set(deleted)

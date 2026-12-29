@@ -12,7 +12,7 @@ from langgraph.types import Command
 
 from minemydinner.agent.actions import COUNT_ACTIONS, action_of
 from minemydinner.agent.default_table import load_default_table
-from minemydinner.agent.graph import REPLAN_BUTTON, _button_card, button_request, live_plan
+from minemydinner.agent.graph import REPLAN_BUTTON, button_card, button_request, live_plan
 from minemydinner.agent.main.conditions import condition_change
 from minemydinner.agent.main.counts import (
     CountProblem,
@@ -93,7 +93,7 @@ def apply_button_tool(runtime: ToolRuntime[MainDeps]) -> Command:
             flow_extra={"button": REPLAN},
             payload_extra={"button": REPLAN},
         )
-    card = _button_card(state) if action is not None else None
+    card = button_card(state) if action is not None else None
     if card is None or card.get("request") is None:
         return Command(update={"messages": [tool_message(runtime, {"status": "no_card"})]})
     revises, request = button_request(state, card, action)
