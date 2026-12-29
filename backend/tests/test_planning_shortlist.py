@@ -5,6 +5,7 @@ import pytest
 
 from minemydinner.agent.request import ParsedRequest
 from minemydinner.models import Rating
+from minemydinner.planning.favourites import Favourite, find_favourites
 from minemydinner.planning.search import search_recipes
 from minemydinner.planning.shortlist import (
     SHORTLIST_MARGIN,
@@ -15,6 +16,7 @@ from minemydinner.planning.shortlist import (
     build_shortlist_result,
     fallback_ids,
     needed_by_dish_type,
+    slots_for,
 )
 from minemydinner.planning.validate import PlanSpec
 from tests.planningfakes import (
@@ -581,3 +583,131 @@ FALLBACK_ENTRIES = {
 def test_fallback_ids_fill_the_counts_in_shortlist_order(values, expected):
     plan_spec = spec(**{"mode": "fridge_only", **values})
     assert fallback_ids(FALLBACK_ENTRIES, plan_spec) == expected
+
+
+def favourite(recipe, rating=5) -> Favourite:
+    return Favourite(recipe.id, recipe.title, recipe.dish_type, rating, 0, None)
+
+
+def with_favourites(session, plan_spec, favourites, parsed=None, client=None):
+    return build_shortlist_result(
+        session,
+        client or FakeEmbedClient(),
+        ctx_for(session),
+        plan_spec,
+        parsed or ParsedRequest(),
+        {},
+        favourites=favourites,
+    )
+
+
+def test_no_favourites_same_shortlist(session, seeded):
+    make_many(session, 7, "vegetable dish", "素")
+    egg_dishes(session, 3)
+    plan_spec = spec(dishes=2, soups=1)
+    plain = with_favourites(session, plan_spec, None)
+    today = build_shortlist_result(
+        session, FakeEmbedClient(), ctx_for(session), plan_spec, ParsedRequest(), {}
+    )
+    for result in (plain, with_favourites(session, plan_spec, [])):
+        assert result == today
+        assert result.favourite_ids == frozenset()
+        assert result.over_cap == result.no_cookware == result.not_reached == []
+
+
+def test_favourites_first_in_order(session, seeded):
+    liked = [
+        make_recipe(
+            session,
+            f"爱{i}",
+            dish_type="meat dish",
+            lines=[L(name, role="main")],
+            embedding=unit_vector(5),
+        )
+        for i, name in enumerate(["虾", "牛肉"])
+    ]
+    make_many(session, 7, "meat dish", "荤", embedding=unit_vector(0))
+    session.add_all([Rating(recipe_id=liked[0].id, score=4), Rating(recipe_id=liked[1].id, score=5)])
+    session.flush()
+    plan_spec = spec(dishes=2, meat_dishes=2)
+    parsed = ParsedRequest(query="清淡")
+    client = FakeEmbedClient(vector=unit_vector(0))
+    today = ids(shortlist(session, plan_spec, parsed=parsed, client=client)["meat dish"])
+    assert not {r.id for r in liked} & set(today)
+    favourites = find_favourites(session, "liked", None)
+    result = with_favourites(session, plan_spec, favourites, parsed=parsed, client=client)
+    assert ids(result.entries["meat dish"]) == [liked[1].id, liked[0].id, *today]
+    assert result.favourite_ids == {r.id for r in liked}
+
+
+def test_favourite_listed_once(session, seeded):
+    made = make_many(session, 7, "vegetable dish", "素")  # newest rank first
+    top = made[-1]
+    result = with_favourites(session, spec(dishes=1), [favourite(top)])
+    entries = ids(result.entries["vegetable dish"])
+    assert entries == [top.id, *(r.id for r in reversed(made[1:-1]))]
+    assert len(entries) == 1 + SHORTLIST_MIN_PER_CATEGORY
+
+
+def test_favourites_capped_per_type(session, seeded):
+    plan_spec = spec(dishes=4, meat_dishes=0, vegetable_dishes=4)
+    slots = slots_for(4)
+    assert slots > SHORTLIST_MIN_PER_CATEGORY
+    made = make_many(session, slots + 2, "vegetable dish", "素")
+    favourites = [favourite(r) for r in made]
+    result = with_favourites(session, plan_spec, favourites)
+    assert ids(result.entries["vegetable dish"])[:slots] == [r.id for r in made[:slots]]
+    assert result.favourite_ids == {r.id for r in made[:slots]}
+    assert result.over_cap == favourites[slots:]
+
+
+def test_cookware_checked_before_cap(session, seeded):
+    slots = slots_for(1)
+    wok = make_recipe(session, "炒白菜", lines=[L("小白菜", role="main")], cookware=["炒锅"])
+    made = make_many(session, slots, "vegetable dish", "素")
+    lacking = favourite(wok)
+    result = with_favourites(session, spec(dishes=1), [lacking, *(favourite(r) for r in made)])
+    assert ids(result.entries["vegetable dish"])[:slots] == [r.id for r in made]
+    assert result.favourite_ids == {r.id for r in made}
+    assert result.no_cookware == [(lacking, ["炒锅"])]
+    assert result.over_cap == []
+
+
+def test_favourite_missing_cookware_not_placed(session, seeded):
+    make_many(session, 2, "vegetable dish", "素")
+    wok = make_recipe(session, "炒白菜", lines=[L("小白菜", role="main")], cookware=["炒锅"])
+    liked = favourite(wok)
+    result = with_favourites(session, spec(dishes=1), [liked])
+    assert result.favourite_ids == frozenset()
+    assert result.no_cookware == [(liked, ["炒锅"])]
+    assert result.entries == shortlist(session, spec(dishes=1))
+    assert wok.id in ids(result.entries["vegetable dish"])
+
+
+def test_favourite_of_unneeded_type_skipped(session, seeded):
+    make_many(session, 2, "vegetable dish", "素")
+    soup = make_recipe(session, "紫菜汤", dish_type="soup")
+    result = with_favourites(session, spec(dishes=1), [favourite(soup)])
+    assert "soup" not in result.entries
+    assert result.favourite_ids == frozenset()
+    assert result.over_cap == result.no_cookware == result.not_reached == []
+
+
+def test_favourite_left_out_by_filter_not_reached(session, seeded):
+    slow = make_recipe(
+        session, "红烧肉", dish_type="meat dish", time_min=90, time_source="stated"
+    )
+    liked = favourite(slow)
+    result = with_favourites(session, spec(dishes=2, meat_dishes=1, time_limit_min=30), [liked])
+    assert result.not_reached == [liked]
+    assert result.favourite_ids == frozenset()
+    assert result.entries["meat dish"] == []
+
+
+def test_complete_flag_counts_favourites(session, seeded):
+    made = make_many(session, 7, "vegetable dish", "素")  # the two oldest are cut today
+    plan_spec = spec(dishes=1)
+    assert "vegetable dish" not in with_favourites(session, plan_spec, None).complete
+    result = with_favourites(session, plan_spec, [favourite(r) for r in made[:2]])
+    assert len(result.entries["vegetable dish"]) == 7
+    assert "vegetable dish" in result.complete

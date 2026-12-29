@@ -4,7 +4,8 @@ per-recipe facts, ranked, spread over main ingredients, and cut to a quota.
 Stages: fetch (search's exclusions, all_use filter), quota per type, rank (search's order,
 with must_use and prefer_use right after query relevance), spread main ingredients with two
 protections (named ingredients are left out of the comparison; the spread never leaves too
-few makeable dishes or none using a must_use ingredient), and cut.
+few makeable dishes or none using a must_use ingredient), and cut. Favourites, when given, go
+in front of each type's list and do not take its slots.
 """
 
 from collections import Counter
@@ -23,6 +24,7 @@ from minemydinner.planning.composition import (
     side_ranges,
 )
 from minemydinner.planning.context import PlanningContext
+from minemydinner.planning.favourites import Favourite
 from minemydinner.planning.named import line_uses_clause, recipes_using
 from minemydinner.planning.search import ExcludedRecipe, RecipeHit, search_recipes
 
@@ -207,6 +209,13 @@ class ShortlistResult:
     # Dish types whose list holds every recipe the fetch returned for that type (including
     # none at all): no other recipe of the type fits this request.
     complete: frozenset[str] = frozenset()
+    # The favourites put at the front of their type's list.
+    favourite_ids: frozenset[int] = frozenset()
+    # Favourites of a needed type that were not put in front: past the type's cap, with the
+    # cookware not owned (and its names), or not among the search's hits.
+    over_cap: list[Favourite] = field(default_factory=list)
+    no_cookware: list[tuple[Favourite, list[str]]] = field(default_factory=list)
+    not_reached: list[Favourite] = field(default_factory=list)
 
 
 def build_shortlist(
@@ -230,6 +239,7 @@ def build_shortlist_result(
     query_vectors: dict[str, list[float]],
     *,
     exclude_ids: Sequence[int] = (),
+    favourites: Sequence[Favourite] | None = None,
 ) -> ShortlistResult:
     """Candidates per needed dish type, keyed by dish type, each list in rank order.
 
@@ -238,7 +248,12 @@ def build_shortlist_result(
     ingredient; must_use and prefer_use rank. In fridge-only mode only makeable recipes (no
     missing required line) are fetched; in shopping mode every safe recipe is makeable.
     `exclude_ids` are never listed (the picker's shortlist leaves out the dishes already in
-    the plan, which it may not choose); the planner passes none."""
+    the plan, which it may not choose); the planner passes none.
+
+    `favourites`, given in favourite order, come first in their type's list: at most
+    `slots_for` of them, only those among the search's hits with no missing cookware. The
+    ordinary candidates follow, picked from the rest, so a list may be twice as long. A
+    favourite of a type not needed is ignored."""
     needed = needed_by_dish_type(spec)
     if not needed:
         return ShortlistResult({})
@@ -271,11 +286,32 @@ def build_shortlist_result(
     def makeable(hit: RecipeHit) -> bool:
         return spec.mode == "shopping" or not hit.missing
 
+    hit_by_id = {hit.id: hit for hit in hits}
+    placed: dict[str, list[RecipeHit]] = {dish_type: [] for dish_type in needed}
+    over_cap: list[Favourite] = []
+    no_cookware: list[tuple[Favourite, list[str]]] = []
+    not_reached: list[Favourite] = []
+    for favourite in favourites or ():
+        if favourite.dish_type not in needed:
+            continue
+        hit = hit_by_id.get(favourite.id)
+        if hit is None:
+            not_reached.append(favourite)
+        elif hit.missing_cookware:
+            no_cookware.append((favourite, list(hit.missing_cookware)))
+        elif len(placed[favourite.dish_type]) >= slots_for(needed[favourite.dish_type]):
+            over_cap.append(favourite)
+        else:
+            placed[favourite.dish_type].append(hit)
+    favourite_ids = frozenset(hit.id for front in placed.values() for hit in front)
+
     shortlist: dict[str, list[ShortlistEntry]] = {}
     complete: set[str] = set()
     for dish_type, count in needed.items():
         ranked = [hit for hit in hits if hit.dish_type == dish_type]
-        kept = _spread(ranked, slots_for(count), count, groups, makeable, must_users)
+        rest = [hit for hit in ranked if hit.id not in favourite_ids]
+        ordinary = _spread(rest, slots_for(count), count, groups, makeable, must_users)
+        kept = placed[dish_type] + ordinary
         shortlist[dish_type] = [ShortlistEntry.from_hit(hit) for hit in kept]
         if len(kept) == len(ranked):
             complete.add(dish_type)
@@ -284,6 +320,10 @@ def build_shortlist_result(
         result.left_out_unknown_allergens,
         result.semantic_paused,
         frozenset(complete),
+        favourite_ids,
+        over_cap,
+        no_cookware,
+        not_reached,
     )
 
 
