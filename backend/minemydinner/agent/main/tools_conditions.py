@@ -15,17 +15,17 @@ from minemydinner.agent.change_rules import fold
 from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.follow_up import FollowUpReading, ReadConditions
 from minemydinner.agent.graph import live_plan
+from minemydinner.agent.main import schemas
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.context import rule_text
 from minemydinner.agent.main.counts import RelaxSplit, apply_count_change, current_target
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.plan_card import meal_rules
-from minemydinner.agent.request import ReadAvoidGroup
 from minemydinner.planning.composition import count_categories
 
 
-class ConditionArgs(ReadConditions):
+class ConditionArgs(schemas.ReadConditions):
     """The conditions the user changes on the current plan."""
 
     avoid_add: list[str] = Field(
@@ -39,7 +39,7 @@ class ConditionArgs(ReadConditions):
             "a whole kind of food the meal avoids takes back the whole kind."
         ),
     )
-    avoid_groups: list[ReadAvoidGroup] = Field(
+    avoid_groups: list[schemas.ReadAvoidGroup] = Field(
         default_factory=list,
         description=(
             "The words of avoid_add that mean a whole kind of food, each with its dictionary "
@@ -174,7 +174,8 @@ def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Com
                 args.model_dump(include=set(ReadConditions.model_fields))
             ),
             meal_avoid=meal_avoid,
-            avoid_groups=args.avoid_groups,
+            # The main agent's own ReadAvoidGroup (agent/main/schemas.py): passed on as dicts.
+            avoid_groups=[group.model_dump() for group in args.avoid_groups],
         )
         change = condition_change(
             session,

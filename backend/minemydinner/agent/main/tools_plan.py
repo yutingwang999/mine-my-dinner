@@ -15,10 +15,11 @@ from minemydinner.agent.main.counts import (
     planned_request,
     target_from_spec,
 )
+from minemydinner.agent.main import schemas
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
 from minemydinner.agent.planner_memory import turn_words
-from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest
+from minemydinner.agent.request import COUNT_FIELDS
 from minemydinner.agent.saving_flow import save_newest
 
 
@@ -60,7 +61,9 @@ def _plan_status(card: dict) -> str:
         "used."
     ),
 )
-def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
+def make_plan_tool(
+    brief: str, request: schemas.ParsedRequest, runtime: ToolRuntime[MainDeps]
+) -> Command:
     # The diner card's total starts from the headcount this request states.
     return plan_meal(
         runtime,

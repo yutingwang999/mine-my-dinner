@@ -18,6 +18,7 @@ from minemydinner.agent.diner_change import must_change, people_constraints, rem
 from minemydinner.agent.edits import locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, live_plan
 from minemydinner.agent.labels import current_table
+from minemydinner.agent.main import schemas
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.counts import (
     HeadcountChange,
@@ -125,7 +126,7 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
         "problem; or no_plan."
     ),
 )
-def change_diners_tool(people: ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
+def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
     deps = runtime.context
     state = runtime.state
     plan = state.get("current_plan")
