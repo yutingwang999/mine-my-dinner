@@ -65,8 +65,8 @@ from minemydinner.memory.store import (
     PREFERENCES,
     SEARCH_LIMIT,
     delete_recipe_notes,
+    notes_namespace,
 )
-from minemydinner.memory.store import _notes_namespace as notes_namespace
 from minemydinner.agent.labels import (
     Friend,
     find_friends,
@@ -109,6 +109,7 @@ from minemydinner.models import (
     RecipeCookware,
     RecipeIngredient,
 )
+from minemydinner.evaluation.dictionary import dictionary_row
 from minemydinner.evaluation.revise_eval import (
     NOT_IN_ANY_OF,
     FollowUpSetupError,
@@ -145,6 +146,7 @@ from minemydinner.planning.shortlist import (
     main_groups,
 )
 from minemydinner.planning.validate import PlanSpec, validate_plan
+from minemydinner.prompt_hash import is_prompt_file, prompt_sha256
 from minemydinner.seed import seed_all
 from minemydinner.settings import Settings, get_settings
 
@@ -1214,7 +1216,7 @@ def load_library(session: Session, dishes: list[dict[str, Any]]) -> list[Recipe]
         for line in dish["lines"]:
             ingredient_id = None
             if line.get("linked", True):
-                ingredient_id = _one(session, Ingredient, line["name"]).id
+                ingredient_id = dictionary_row(session, Ingredient, line["name"]).id
             recipe.ingredients.append(
                 RecipeIngredient(
                     raw=line["name"],
@@ -1230,18 +1232,12 @@ def load_library(session: Session, dishes: list[dict[str, Any]]) -> list[Recipe]
                 )
             )
         for name in dish.get("cookware", []):
-            recipe.cookware.append(RecipeCookware(cookware_id=_one(session, Cookware, name).id))
+            cookware_id = dictionary_row(session, Cookware, name).id
+            recipe.cookware.append(RecipeCookware(cookware_id=cookware_id))
         session.add(recipe)
         recipes.append(recipe)
     session.flush()
     return recipes
-
-
-def _one(session: Session, model: type, name_zh: str):
-    row = session.scalars(select(model).where(model.name_zh == name_zh)).one_or_none()
-    if row is None:
-        raise ValueError(f"{name_zh} is not in the {model.__tablename__} dictionary")
-    return row
 
 
 def _rule_row(session: Session, diner_id: int, item: dict[str, Any]) -> DietaryRule:
@@ -1250,7 +1246,7 @@ def _rule_row(session: Session, diner_id: int, item: dict[str, Any]) -> DietaryR
         diner_id=diner_id,
         rule_type=item["type"],
         allergen=item.get("allergen"),
-        ingredient_id=_one(session, Ingredient, ingredient).id if ingredient else None,
+        ingredient_id=dictionary_row(session, Ingredient, ingredient).id if ingredient else None,
         text=item.get("text"),
     )
 
@@ -1274,7 +1270,7 @@ def reset_scenario_state(session: Session, scenario: Scenario) -> None:
     session.execute(delete(DietaryRule))
     session.execute(delete(Diner).where(Diner.is_self.is_(False)))
     for name, amount in scenario.inventory.items():
-        ingredient = _one(session, Ingredient, name)
+        ingredient = dictionary_row(session, Ingredient, name)
         by_level = isinstance(amount, str)
         session.add(
             Inventory(
@@ -1284,7 +1280,7 @@ def reset_scenario_state(session: Session, scenario: Scenario) -> None:
             )
         )
     for name in scenario.cookware:
-        session.add(CookwareOwned(cookware_id=_one(session, Cookware, name).id))
+        session.add(CookwareOwned(cookware_id=dictionary_row(session, Cookware, name).id))
     diner_id = session.scalar(select(Diner.id).where(Diner.is_self))
     for item in scenario.rules:
         session.add(_rule_row(session, diner_id, item))
@@ -1648,7 +1644,7 @@ def _answer_turn(
                 answer = diner_answer(
                     value,
                     _answer_for(scenario, follow_up),
-                    lambda name: _one(session, Ingredient, name).id,
+                    lambda name: dictionary_row(session, Ingredient, name).id,
                 )
             resume = None if answer is None else answer.model_dump(mode="json")
         else:
@@ -2583,6 +2579,8 @@ def _file_info(path: Path) -> dict[str, str]:
         shown = path.resolve().relative_to(REPO_ROOT).as_posix()
     except ValueError:
         shown = path.name
+    if is_prompt_file(path):
+        return {"path": shown, "sha256": prompt_sha256(path)}
     return {"path": shown, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
@@ -2652,7 +2650,7 @@ def run_info(
             "prompt_version": PROMPT_VERSION,
             "prompt_versions": dict(PROMPT_VERSIONS),
             "prompt_files": {
-                path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in prompt_files()
+                path.name: prompt_sha256(path) for path in prompt_files()
             },
             # Plan 3b-2 spec 6: each prompt's length in characters, as load_prompt reads it.
             "prompt_lengths": {
@@ -2698,9 +2696,9 @@ def agent_conditions(client: LLMClient) -> dict[str, Any]:
     return {
         "model": client.config.models[task.primary].model if task else None,
         "prompt_version": MAIN_PROMPT_VERSION,
-        "prompt_sha256": hashlib.sha256(prompt.read_bytes()).hexdigest(),
+        "prompt_sha256": prompt_sha256(prompt),
         "planner_prompt_version": AGENT_PLANNER_PROMPT_VERSION,
-        "planner_prompt_sha256": hashlib.sha256(planner_prompt.read_bytes()).hexdigest(),
+        "planner_prompt_sha256": prompt_sha256(planner_prompt),
         "tools_version": MAIN_TOOLS_VERSION,
         "constants": {
             "MAIN_MODEL_CALL_LIMIT": main_engine.MAIN_MODEL_CALL_LIMIT,

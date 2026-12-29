@@ -41,12 +41,12 @@ from minemydinner.memory.apply import (
     ADD,
     DishResolution,
     NoteAction,
-    _dish_decision,
-    _preference_decision,
-    _rule_decision,
     apply_note,
     apply_rating,
+    dish_decision,
     note_actions,
+    preference_decision,
+    rule_decision,
 )
 from minemydinner.memory.extraction import (
     LabelledNote,
@@ -64,8 +64,14 @@ from minemydinner.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
+SAVE_RATING = "save_rating"
+SAVE_NOTE = "save_note"
+SAVE_RULE = "save_rule"
+OFFER_ALLERGY = "offer_allergy"
+SAVE_PREFERENCE = "save_preference"
+ASK_WHICH_DISH = "ask_which_dish"
 MEMORY_TOOL_NAMES = frozenset(
-    {"save_rating", "save_note", "save_rule", "offer_allergy", "save_preference", "ask_which_dish"}
+    {SAVE_RATING, SAVE_NOTE, SAVE_RULE, OFFER_ALLERGY, SAVE_PREFERENCE, ASK_WHICH_DISH}
 )
 # Decision keys the model is never sent: the call id (server bookkeeping) and a note's Store
 # key. A preference key is sent: it is what the context block shows the model.
@@ -325,7 +331,7 @@ class SaveRatingArgs(BaseModel):
 
 
 @tool(
-    "save_rating",
+    SAVE_RATING,
     args_schema=SaveRatingArgs,
     description=(
         "Save the user's rating of a dish they ate, from clear praise or blame. The id comes "
@@ -336,7 +342,7 @@ class SaveRatingArgs(BaseModel):
 def save_rating(runtime: ToolRuntime[MainDeps], recipe_id: int, score: int) -> dict:
     return _run_memory(
         runtime,
-        "save_rating",
+        SAVE_RATING,
         {"recipe_id": recipe_id, "score": score},
         lambda session: _library_dish(session, recipe_id),
         lambda session, row, dish: apply_rating(session, dish, score),
@@ -384,7 +390,7 @@ def _note_action(
     items: list[tuple[NoteItem, int | None]] = []
     mine: int | None = None
     for call in calls:
-        if call["name"] != "save_note":
+        if call["name"] != SAVE_NOTE:
             continue
         try:
             args = SaveNoteArgs.model_validate(call["args"])
@@ -400,7 +406,7 @@ def _note_action(
 
 
 @tool(
-    "save_note",
+    SAVE_NOTE,
     args_schema=SaveNoteArgs,
     description=(
         "Save the user's advice about a dish for next time. same and replaces name one of "
@@ -430,7 +436,7 @@ def save_note(
         "target": target,
     }
     return _run_memory(
-        runtime, "save_note", args, lambda session: _library_dish(session, recipe_id), decide
+        runtime, SAVE_NOTE, args, lambda session: _library_dish(session, recipe_id), decide
     )
 
 
@@ -502,14 +508,14 @@ def _rule_line(
     def decide(session: Session, row: MemoryWrite, _: Any) -> dict[str, Any]:
         me, saved = _saved_rules(session)
         item = RuleItem(type="rule", food=food, kind=kind)
-        return _rule_decision(session, item, saved, me)
+        return rule_decision(session, item, saved, me)
 
-    args = {"food": food} if name == "offer_allergy" else {"food": food, "kind": kind}
+    args = {"food": food} if name == OFFER_ALLERGY else {"food": food, "kind": kind}
     return _fix_plan(runtime, _run_memory(runtime, name, args, lambda session: None, decide))
 
 
 @tool(
-    "save_rule",
+    SAVE_RULE,
     args_schema=SaveRuleArgs,
     description=(
         "Save the user's own lasting rule about one food: restriction (doesn't eat) or "
@@ -523,7 +529,7 @@ def _rule_line(
     ),
 )
 def save_rule(runtime: ToolRuntime[MainDeps], food: str, kind: str) -> dict | Command:
-    return _rule_line(runtime, "save_rule", food, kind)
+    return _rule_line(runtime, SAVE_RULE, food, kind)
 
 
 class OfferAllergyArgs(BaseModel):
@@ -531,7 +537,7 @@ class OfferAllergyArgs(BaseModel):
 
 
 @tool(
-    "offer_allergy",
+    OFFER_ALLERGY,
     args_schema=OfferAllergyArgs,
     description=(
         "Offer to save the user's own allergy. Nothing is saved until the user confirms the "
@@ -541,7 +547,7 @@ class OfferAllergyArgs(BaseModel):
     ),
 )
 def offer_allergy(runtime: ToolRuntime[MainDeps], food: str) -> dict | Command:
-    return _rule_line(runtime, "offer_allergy", food, "allergy")
+    return _rule_line(runtime, OFFER_ALLERGY, food, "allergy")
 
 
 class SavePreferenceArgs(BaseModel):
@@ -562,7 +568,7 @@ class SavePreferenceArgs(BaseModel):
 
 
 @tool(
-    "save_preference",
+    SAVE_PREFERENCE,
     args_schema=SavePreferenceArgs,
     description="Save one of the user's lasting tastes or tendencies. Returns the line written.",
 )
@@ -573,10 +579,10 @@ def save_preference(
     item = PreferenceItem(type="preference", text=text, action=action, target=target)
     return _run_memory(
         runtime,
-        "save_preference",
+        SAVE_PREFERENCE,
         {"text": text, "action": action, "target": target},
         lambda session: None,
-        lambda session, row, _: _preference_decision(store, item, row.id),
+        lambda session, row, _: preference_decision(store, item, row.id),
     )
 
 
@@ -622,7 +628,7 @@ def _candidates(session: Session, ids: list[int]) -> list[RecentDish]:
 
 
 @tool(
-    "ask_which_dish",
+    ASK_WHICH_DISH,
     args_schema=AskWhichDishArgs,
     description=(
         "For a rating or note whose dish is not clear: the user picks the dish from the "
@@ -650,14 +656,14 @@ def ask_which_dish(
 
     def decide(session: Session, row: MemoryWrite, found: list[RecentDish]) -> dict[str, Any]:
         if not found:
-            return _dish_decision(session, store, item, DishResolution(kind="none"), row.id, ADD)
+            return dish_decision(session, store, item, DishResolution(kind="none"), row.id, ADD)
         on_plan = {d.recipe_id for d in plan_dishes(state)}
         resolution = DishResolution(
             kind="choose",
             candidates=found,
             card_ids=[d.recipe_id for d in found if d.recipe_id in on_plan],
         )
-        return _dish_decision(session, store, item, resolution, row.id, ADD)
+        return dish_decision(session, store, item, resolution, row.id, ADD)
 
     args = {
         "kind": kind,
@@ -669,7 +675,7 @@ def ask_which_dish(
     }
     return _run_memory(
         runtime,
-        "ask_which_dish",
+        ASK_WHICH_DISH,
         args,
         lambda session: _candidates(session, candidates) if candidates else [],
         decide,

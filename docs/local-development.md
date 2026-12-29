@@ -70,6 +70,23 @@ Open `http://localhost:3000`. The frontend hot-reloads, but new message keys nee
 
 The review queue lives only in browser memory. Save or finish open drafts before reloading the page or restarting the frontend.
 
+## Model-facing snapshots
+
+`backend/tests/test_tool_snapshots.py` checks that what models see stays byte for byte the same: every model-facing tool spec and schema and the pinned tool and schema versions (`backend/tests/snapshots/specs.json`, compared in fresh processes in more than one import order), and key tool results, the planner's openings and the main agent's context block (`backend/tests/snapshots/results/*.txt`).
+
+Rewrite a snapshot only when a change to what models see was accepted. Never rewrite one to make a refactor pass. Run from `backend/`:
+
+```powershell
+cd backend
+& $py -m tests.snapshots --write-specs     # rewrites specs.json in the app's import order
+$env:MMD_WRITE_SNAPSHOTS = "1"
+& $py -m pytest tests/test_tool_snapshots.py -q     # rewrites the result files; each written one fails with "snapshot written"
+Remove-Item Env:MMD_WRITE_SNAPSHOTS
+& $py -m pytest tests/test_tool_snapshots.py -q     # now passes
+```
+
+The pinned versions live in `VERSIONS` in `backend/tests/snapshots.py`; `--write-specs` does not change them. Read the diff of every rewritten file before committing it. The snapshot files are marked `-text` in `.gitattributes`, so a checkout never changes their line endings.
+
 ## Evaluation data
 
 Each saved review writes one row to `extraction_logs`: the input text, the model output, the user's corrected result, the model name, and the prompt version. Each model call writes one row to `llm_calls` with its task, tokens, cost estimate, latency, and success.

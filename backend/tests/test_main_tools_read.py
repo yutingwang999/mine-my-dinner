@@ -6,11 +6,12 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.store.memory import InMemoryStore
 
 from minemydinner.agent.main.state import MainDeps, MainState
-from minemydinner.agent.main.tools_read import READ_TOOLS
+from minemydinner.agent.main.tools_read import READ_TOOLS, resolve_dish_type
 from minemydinner.agent.middleware import CallLayerMiddleware
 from minemydinner.memory.store import add_note
 from minemydinner.models import Rating
 from minemydinner.agent.records import PlanningRecorder, load_run
+from minemydinner.constants import DISH_TYPES
 from tests.agentfakes import ScriptedChatModel, make_llm_client
 from tests.planningfakes import (
     FakeEmbedClient,
@@ -29,7 +30,7 @@ TOOLS = {t.name: t for t in READ_TOOLS}
 def invoke(session):
     factory = rollback_session_factory(session)
 
-    def run(name, args=None, state=None, store=None):
+    def run(name, args=None, state=None, store=None, raw=False):
         deps = MainDeps(
             session_factory=factory,
             client=FakeEmbedClient(),
@@ -49,7 +50,9 @@ def invoke(session):
         )
         call = {"name": name, "args": {**(args or {}), "runtime": runtime}, "id": "call-1"}
         call["type"] = "tool_call"
-        return json.loads(TOOLS[name].invoke(call).content)
+        content = TOOLS[name].invoke(call).content
+        # raw: the ToolMessage content as the model sees it (the result snapshots).
+        return content if raw else json.loads(content)
 
     return run
 
@@ -131,3 +134,50 @@ def test_main_search_hit_has_seeded_note(session, seeded, invoke):  # noqa: F811
     add_note(store, recipe.id, "Too salty\nlast time", "chat", None, complaint=True)
     (hit,) = invoke("search_recipes", store=store)["hits"]
     assert hit["notes"] == [{"text": "Too salty last time", "complaint": True}]
+
+
+def test_dish_type_exact_values(session, seeded, invoke):  # noqa: F811
+    for value in DISH_TYPES:
+        assert resolve_dish_type(value) == (value, True)
+    for value in (None, "", "  "):
+        assert resolve_dish_type(value) == (None, True)
+    make_recipe(session, "番茄蛋汤", lines=[L("小白菜")], dish_type="soup")
+    make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
+    soup = invoke("search_recipes", {"dish_type": "soup"}, raw=True)
+    assert len(json.loads(soup)["hits"]) == 1
+    assert invoke("search_recipes", {"dish_type": "Soup"}, raw=True) == soup
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("meat", "meat dish"),
+        ("MEAT", "meat dish"),
+        ("meat dishes", "meat dish"),
+        ("汤", "soup"),
+        (" Soups ", "soup"),
+        ("veg", "vegetable dish"),
+        ("vegetables", "vegetable dish"),
+        ("主食", "staple food"),
+        ("staples", "staple food"),
+        ("desserts", "dessert"),
+        ("小吃", "snack"),
+        ("Other", "other"),
+        (" other ", "other"),
+    ],
+)
+def test_dish_type_words(value, expected):
+    assert resolve_dish_type(value) == (expected, True)
+
+
+@pytest.mark.parametrize("value", ["甜点", "fish", "s", "es", "dish", "foods"])
+def test_dish_type_unknown_word(value, session, seeded, invoke, monkeypatch):  # noqa: F811
+    def no_search(*args, **kwargs):
+        raise AssertionError("search_recipes must not run")
+
+    monkeypatch.setattr("minemydinner.agent.main.tools_read.search_recipes", no_search)
+    assert resolve_dish_type(value) == (None, False)
+    assert invoke("search_recipes", {"dish_type": value}) == {
+        "error": "unknown_dish_type",
+        "dish_types": ["meat dish", "vegetable dish", "soup", "staple food", "dessert", "snack"],
+    }

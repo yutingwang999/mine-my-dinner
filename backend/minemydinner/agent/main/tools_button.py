@@ -12,7 +12,7 @@ from langgraph.types import Command
 
 from minemydinner.agent.actions import COUNT_ACTIONS, action_of
 from minemydinner.agent.default_table import load_default_table
-from minemydinner.agent.graph import REPLAN_BUTTON, _button_card, button_request, live_plan
+from minemydinner.agent.graph import REPLAN_BUTTON, button_card, button_request, live_plan
 from minemydinner.agent.main.conditions import condition_change
 from minemydinner.agent.main.counts import (
     CountProblem,
@@ -22,12 +22,12 @@ from minemydinner.agent.main.counts import (
     apply_count_change,
     current_target,
 )
+from minemydinner.agent.main.plan_counts import present_counts
 from minemydinner.agent.main.state import MainDeps
-from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.main.tool_message import no_plan_command, tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
 from minemydinner.agent.main.tools_plan import plan_meal
 from minemydinner.agent.request import REPLAN_MESSAGE
-from minemydinner.planning.composition import count_categories
 
 APPLY_BUTTON = "apply_button"
 # The id prefix of the call `ButtonMiddleware` makes. A call without it is the model's own,
@@ -93,7 +93,7 @@ def apply_button_tool(runtime: ToolRuntime[MainDeps]) -> Command:
             flow_extra={"button": REPLAN},
             payload_extra={"button": REPLAN},
         )
-    card = _button_card(state) if action is not None else None
+    card = button_card(state) if action is not None else None
     if card is None or card.get("request") is None:
         return Command(update={"messages": [tool_message(runtime, {"status": "no_card"})]})
     revises, request = button_request(state, card, action)
@@ -105,12 +105,11 @@ def apply_button_tool(runtime: ToolRuntime[MainDeps]) -> Command:
         revises = bool(card.get("plan_kept")) and plan is not None
     if revises and not plan.get("recipes"):
         # A kept card over a plan with no dish: nothing to change (as `change_conditions`).
-        payload = {"status": "no_plan", "button": action}
-        return Command(update={"messages": [tool_message(runtime, payload)]})
+        return no_plan_command(runtime, button=action)
     if action in COUNT_ACTIONS:
         with runtime.context.session_factory() as session:
             dishes = live_plan(session, plan)[0]["recipes"] if plan else []
-            present = count_categories(r["dish_type"] for r in dishes)
+            present = present_counts(dishes)
             try:
                 moved = apply_count_change(
                     target, _count_op(action), present, load_default_table(session)

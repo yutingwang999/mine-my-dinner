@@ -23,6 +23,7 @@ from minemydinner.agent.main.turn import GUARANTEE_REPLY, LIMIT_REPLY
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import MAIN_PROMPT_VERSION, set_request_style
 from minemydinner.models import AppPreference, Diner
+from minemydinner.prompt_hash import prompt_sha256
 from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client
 from tests.planningfakes import (
     L,
@@ -501,8 +502,6 @@ def test_save_plan_in_the_turn_that_made_the_plan_is_refused(env, veg):
 
 
 def test_used_main_prompts_are_frozen():
-    import hashlib
-
     from minemydinner.agent.request import PROMPT_DIR
 
     # Each was used by records, so a change is a new version, never an edit: main_v1 by
@@ -517,8 +516,7 @@ def test_used_main_prompts_are_frozen():
         "main_v4": "0d26ccb2d2147b892f5b3bc069a6870799f663679b5b8f60ed6154b9a844fcd1",
     }
     for version, digest in frozen.items():
-        text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
-        assert hashlib.sha256(text).hexdigest() == digest, version
+        assert prompt_sha256(PROMPT_DIR / f"{version}.md") == digest, version
 
 
 def test_main_prompt_names_every_tool():
@@ -531,6 +529,13 @@ def test_main_prompt_names_every_tool():
     prompt = load_prompt("main")
     missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and f"`{t.name}`" not in prompt]
     assert missing == []
+
+
+def test_tool_sets_use_defined_names():
+    from minemydinner.agent.main.tools import ALL_TOOLS
+
+    names = {t.name for t in ALL_TOOLS}
+    assert turn.SOLO_TOOLS | turn.PLAN_WRITING_TOOLS | turn.RULE_TOOLS <= names
 
 
 def test_main_v4_keeps_main_v3():

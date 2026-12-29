@@ -24,6 +24,7 @@ from minemydinner.memory.extraction import (
     load_memory_prompt,
 )
 from minemydinner.memory.store import add_taste_preference, newest_notes
+from minemydinner.prompt_hash import prompt_sha256
 from minemydinner.settings import Settings, app_today, local_date
 from minemydinner.models import MealPlan, MealPlanItem
 from tests.agentfakes import ScriptedChatModel, make_llm_client
@@ -211,8 +212,6 @@ def test_the_schema_version_with_only_memory():
 
 
 def test_used_memory_prompts_are_frozen():
-    import hashlib
-
     from minemydinner.memory.extraction import PROMPT_DIR
 
     # Each was used by records, so a change is a new version, never an edit: memory_v1 and
@@ -227,8 +226,7 @@ def test_used_memory_prompts_are_frozen():
         "conflict_v1": "e31b91fcecfa1bcf5de185ee622263fa03585c1dd174106fbfb439e5cd7b651e",
     }
     for version, digest in frozen.items():
-        text = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
-        assert hashlib.sha256(text).hexdigest() == digest, version
+        assert prompt_sha256(PROMPT_DIR / f"{version}.md") == digest, version
 
 
 # ---- memory_v3: today, the time zone, dish notes, the note fields ----

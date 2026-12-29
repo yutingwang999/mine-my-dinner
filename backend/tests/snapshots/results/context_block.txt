@@ -1,0 +1,15 @@
+Today: 2026-12-24 (Thursday)
+Reply locale: zh
+Request style: not set
+Current plan:
+- <id:清炒小白菜> 清炒小白菜 (vegetable dish) [locked: hand-added]
+- <id:冬瓜汤> 冬瓜汤 (soup)
+Counts: target dishes 1, soups 1 (from the default table); present dishes 1, soups 1, vegetable_dishes 1
+Who eats:
+not settled
+My rules: allergy 甲壳类
+Preferences:
+- pref-light: 喜欢清淡
+Recent saved dishes: none
+Notes:
+- <id:清炒小白菜> 清炒小白菜: n1 孩子们很喜欢; n2 太咸了 下次少放盐

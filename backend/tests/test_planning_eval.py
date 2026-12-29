@@ -762,19 +762,16 @@ def test_summary_holds_no_model_text_but_results_do(tmp_path):
 
 
 def test_prompts_are_recorded_by_hash(tmp_path):
-    import hashlib
-
     from minemydinner.agent.request import PROMPT_VERSION, PROMPT_VERSIONS, prompt_files
+    from minemydinner.prompt_hash import prompt_sha256
 
     _, data = _write(tmp_path)
-    in_use = {p.name: p.read_bytes() for p in prompt_files()}
+    in_use = {p.name: prompt_sha256(p) for p in prompt_files()}
     assert len(in_use) == 5
     cond = data["conditions"]
     assert cond["prompt_version"] == PROMPT_VERSION
     assert cond["prompt_versions"] == PROMPT_VERSIONS
-    assert cond["prompt_files"] == {
-        name: hashlib.sha256(content).hexdigest() for name, content in in_use.items()
-    }
+    assert cond["prompt_files"] == in_use
 
 
 def test_run_folder_has_no_prompt_or_tool_copies(tmp_path):

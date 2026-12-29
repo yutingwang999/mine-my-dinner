@@ -8,6 +8,14 @@ A prompt version that any record has used is never edited. Records are rows in t
 
 Only while no record has used a version may it be edited in place.
 
+## Prompt hashes in run records
+
+Changed 2026-12-29:
+
+- Run records written from this change on hash prompt files with CRLF read as LF (`prompt_sha256` in `backend/minemydinner/prompt_hash.py`), as the frozen-prompt tests do.
+- Earlier records keep their raw-byte hashes, except the main-prompt hash of memory evaluation runs on the agent engine, which already read CRLF as LF (since 2026-12-07).
+- For a file that was LF in the working tree both give the same value, so the `ef20…` hash of `planner_v6` in its development and held-out runs is its LF hash.
+
 ## The composite label
 
 `PROMPT_VERSIONS` maps each planning prompt in use to its current version, in the order route, parse, planner, follow_up, pick. `PROMPT_VERSION` joins them with `+`; today it is `route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6`. Every planning run records the whole label, so a new plan's record names the follow-up and pick versions too, and a change's record names the planner version, though each run uses only some of them. The revise prompts (`revise_v1` to `revise_v4`) stay as files, the record of the runs that used them; since plan 3b-2 Task 8 no step loads them, so they left the label.
@@ -95,6 +103,8 @@ On the agent chat engine the plan flow's planner has its own prompt, because mem
 | Version | Change |
 | --- | --- |
 | `planner_v6` (current for the agent engine, frozen) | The main agent memory-in-planning plan, Task 3: every `planner_v5` line, unchanged and in order, plus three additions. Why: on the agent engine the shortlist candidates and search hits now carry the dish's `rating` and `notes`, and the opening ends with the lines `Today:`, `The user's taste preferences (soft, the user's own):`, `The user's words this turn:` and `The assistant's brief:`, but `planner_v5` explains none of them. Added: (1) a paragraph after the shortlist paragraph: what `rating` (1 to 5, or null) and `notes` (newest first; `"complaint": true` marks something that went wrong; a note without it is read from its text) mean, and the four opening lines by their headers; (2) a section "Memory:" before the final answer: avoid a dish rated 1 or 2 or one with a complaint note that today's conditions would repeat, when another dish you already have fits the request; prefer dishes rated 4 or 5 when the request leaves room; read the user's taste preferences as soft taste (prefer dishes that fit them, never required); hard rules first, then the user's words and the brief, then memory, and a dish the user names is used whatever its rating; the preferences are the user's own and still count as soft taste when others eat, unless this meal says something about another diner's taste; memory is a reason to choose, never to search on; (3) one line after the final-answer paragraph: the tip may be advice from a plan dish's note ("红烧肉记得少放盐"). `PlanProposal` is unchanged, so `TOOLS_VERSION` stays `879ee251b6eb`. `test_planner_v6_keeps_planner_v5` checks that every `planner_v5` line is kept in order. The `make_plan` description gains one sentence on how the brief says the meal uses memory, and the main agent's `search_recipes` description now names the `rating` and `notes` of a hit, so the main tools version changes to `b87a52eb7e13` (nothing pins it). Frozen on 2026-12-24: the memory-in-planning dev run `20261224T071233Z-memory_planning-shortlist-vectors-both` used it (LF sha256 `ef20aff9a0e56acfa6e04c96212341c82557d86223f579fb9616c4facb8d7096`, pinned in `test_planner_v6_keeps_planner_v5`). |
+
+Note (2026-12-29, one dish type literal): before this change, the memory runner (`evaluation.memory`) sent the planner's and the picker's search schema with `snack` before `dessert` (planner `ec260ff5e2a8`, picker `1d316e693fc3`, never recorded, since memory runs record only `MAIN_TOOLS_VERSION`). From now on it sends the app's order. The app and the planning runner are unchanged.
 
 ## Recipe extraction
 

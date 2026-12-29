@@ -27,10 +27,10 @@ from minemydinner.agent.change_text import (
     open_conflict_ids,
     revision_defaults,
 )
-from minemydinner.agent.edits import Conflict, _conflicts, locked_ids, revised_card
+from minemydinner.agent.edits import Conflict, find_conflicts, locked_ids, revised_card
 from minemydinner.agent.follow_up import FollowUpReading, request_after, stated_avoid_categories
 from minemydinner.agent.frame import RULE_BREAKS, breaking_from
-from minemydinner.agent.graph import _reply_card, live_plan
+from minemydinner.agent.graph import live_plan, reply_card
 from minemydinner.agent.main.context import EVERY_DINER_CODE, conflict_code, rule_text
 from minemydinner.agent.main.counts import (
     MealTarget,
@@ -307,7 +307,7 @@ def condition_change(
         kept_ids = {d.recipe_id for d in kept_conflicts}
         wanted = {
             c.key()
-            for c in _conflicts(session, values, found.violations, locale)
+            for c in find_conflicts(session, values, found.violations, locale)
             if c.recipe_id in kept_ids
         }
         unchanged = wanted <= shown
@@ -330,7 +330,7 @@ def condition_change(
         locale=locale,
     )
     card["notes"] = deleted_note(values["current_plan"], deleted)
-    card = _reply_card(card, new_request, plan_kept=True)
+    card = reply_card(card, new_request, plan_kept=True)
     card["next_actions"] = button_actions(card["spec"], result.violations)
     card["meal_target"] = target.model_dump(mode="json")
     return outcome(

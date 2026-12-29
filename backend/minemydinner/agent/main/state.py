@@ -11,7 +11,7 @@ from langgraph.store.base import BaseStore
 
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.records import PlanningRecorder
-from minemydinner.agent.state import ChatState, _latest
+from minemydinner.agent.state import ChatState, latest_value
 
 
 def merge_labels(old: dict | None, new: dict | None) -> dict | None:
@@ -43,7 +43,7 @@ class MainState(_PersistentKeys, AgentState):
     across turns, and the turn's own fields."""
 
     # The latest value wins, as in `ChatState`.
-    locale: Annotated[str, _latest]
+    locale: Annotated[str, latest_value]
     # Which engine owns the thread.
     engine: str
     # The planning record of this turn, which the call layer and the budget write to.

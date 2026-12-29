@@ -15,13 +15,15 @@ from minemydinner.agent.main.counts import (
     planned_request,
     target_from_spec,
 )
+from minemydinner.agent.main import schemas
+from minemydinner.agent.main.plan_counts import states_counts
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import tool_message
-from minemydinner.agent.planner_memory import turn_words
-from minemydinner.agent.request import COUNT_FIELDS, ParsedRequest
+from minemydinner.agent.planner_memory import newest_user_words
 from minemydinner.agent.saving_flow import save_newest
 
 
+MAKE_PLAN = "make_plan"
 SAVE_PLAN = "save_plan"
 
 
@@ -34,10 +36,6 @@ def conversation(messages: list) -> list:
     ]
 
 
-def _states_counts(request: dict) -> bool:
-    return any(request.get(name) is not None for name in COUNT_FIELDS)
-
-
 def _plan_status(card: dict) -> str:
     if not card.get("recipes"):
         return "no_plan"
@@ -45,7 +43,7 @@ def _plan_status(card: dict) -> str:
 
 
 @tool(
-    "make_plan",
+    MAKE_PLAN,
     description=(
         "Plan a whole new meal with the planner. Call it alone, never beside another tool. "
         "brief: what the user wants, in your words, quoting the user. The brief also says how "
@@ -60,14 +58,16 @@ def _plan_status(card: dict) -> str:
         "used."
     ),
 )
-def make_plan_tool(brief: str, request: ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
+def make_plan_tool(
+    brief: str, request: schemas.ParsedRequest, runtime: ToolRuntime[MainDeps]
+) -> Command:
     # The diner card's total starts from the headcount this request states.
     return plan_meal(
         runtime,
         request.model_dump(),
         request.headcount,
         brief=brief,
-        words=turn_words(runtime.state["messages"]),
+        words=newest_user_words(runtime.state["messages"]),
     )
 
 
@@ -105,11 +105,11 @@ def plan_meal(
         held = MealTarget.model_validate(held) if held is not None else None
         if held is not None and held.from_defaults:
             held = None
-        if held is not None and not _states_counts(request):
+        if held is not None and not states_counts(request):
             request = planned_request(request, held)
         else:
             held = None
-    stated = _states_counts(request)
+    stated = states_counts(request)
     flow_input = {
         # First, so this call's request replaces the thread's stored one (a persistent key).
         **{key: state.get(key) for key in PERSISTENT_KEYS},

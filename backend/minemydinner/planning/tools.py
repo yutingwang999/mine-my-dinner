@@ -18,11 +18,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from minemydinner.agent.labels import current_table
-from minemydinner.constants import CATEGORIES, DISH_TYPES, STOCK_LEVELS
+from minemydinner.constants import CATEGORIES, STOCK_LEVELS
+from minemydinner.dish_types import PlannerDishType
 from minemydinner.llm.client import LLMClient
 from minemydinner.models import Recipe
 from minemydinner.planning.context import MealConstraints, load_planning_context
-from minemydinner.planning.dish_memory import dish_memory
+from minemydinner.planning.dish_memory import dish_memory, hit_notes, memory_fields
 from minemydinner.planning.fingerprint import spec_fingerprint
 from minemydinner.planning.inventory import (
     InventoryChange,
@@ -60,6 +61,9 @@ class PlannerDeps:
     query: str | None = None
     # The memory Store, set only on the agent engine: search hits then carry the dish's notes.
     memory_store: BaseStore | None = None
+    # Called with where the read failed ("planner_search") when the memory Store cannot be
+    # read, so the run record gets an event; set only on the agent engine.
+    on_memory_unavailable: Callable[[str], None] | None = None
 
 
 def _stricter(*limits: int | None) -> int | None:
@@ -145,7 +149,7 @@ def _plain(value: Any) -> Any:
 Category = Literal[CATEGORIES]  # type: ignore[valid-type]
 StockLevel = Literal[STOCK_LEVELS]  # type: ignore[valid-type]
 # The "other" type (drinks, sauces) is never counted, so search cannot ask for it alone.
-SearchDishType = Literal[tuple(t for t in DISH_TYPES if t != "other")]  # type: ignore[valid-type]
+SearchDishType = PlannerDishType
 MAX_EXCLUDE_IDS = 50
 RecipeIds = Annotated[list[Annotated[int, Field(ge=1)]], Field(min_length=1, max_length=20)]
 
@@ -216,7 +220,7 @@ class UpdateInventoryArgs(BaseModel):
     )
 
 
-def _run(deps: PlannerDeps, body: Callable[[Session], dict]) -> dict:
+def run_tool(deps: PlannerDeps, body: Callable[[Session], dict]) -> dict:
     """Run a tool body in its own session. Any failure rolls back, is logged, and becomes
     an error payload with no exception text, so one bad call never aborts the agent."""
     try:
@@ -250,7 +254,7 @@ def get_inventory(
     category: str | None = None,
     sort_by_expiry: bool = False,
 ) -> dict:
-    return _run(runtime.context, lambda s: inventory_snapshot(s, category, sort_by_expiry))
+    return run_tool(runtime.context, lambda s: inventory_snapshot(s, category, sort_by_expiry))
 
 
 @tool(
@@ -316,20 +320,25 @@ def search_recipes_tool(
             makeable_only=deps.mode == "fridge_only",
         )
         hits: list = result.hits
+        memory_out: dict = {}
         if deps.memory_store is not None:
             memory = dish_memory(session, deps.memory_store, [h.id for h in hits])
-            hits = [
-                {**_default(hit), "notes": memory[hit.id]["notes"]} for hit in hits
-            ]
+            hits = [{**_default(hit), **hit_notes(memory, hit.id)} for hit in hits]
+            memory_out = memory_fields(memory)
         return {
             "hits": hits,
             "left_out_unknown_allergens": [e.title for e in result.left_out_unknown_allergens],
             "semantic_paused": result.semantic_paused,
             "unresolved_must_use": result.unresolved_must_use,
             "over_time_limit": over_time_limit(session, deps, ctx, searched),
+            **memory_out,
         }
 
-    return _run(deps, body)
+    out = run_tool(deps, body)
+    # Recorded once the tool's session is closed: the recorder opens a session of its own.
+    if out.get("memory_unavailable") and deps.on_memory_unavailable is not None:
+        deps.on_memory_unavailable("planner_search")
+    return out
 
 
 @tool(
@@ -345,7 +354,7 @@ def get_recipe(runtime: ToolRuntime[PlannerDeps], recipe_id: int) -> dict:
         detail = recipe_detail(session, recipe_id)
         return {"error": "not_found"} if detail is None else detail
 
-    return _run(runtime.context, body)
+    return run_tool(runtime.context, body)
 
 
 @tool(
@@ -380,7 +389,7 @@ def compute_missing(runtime: ToolRuntime[PlannerDeps], recipe_ids: list[int]) ->
             "unknown_recipe_ids": unknown,
         }
 
-    return _run(deps, body)
+    return run_tool(deps, body)
 
 
 @tool(
@@ -406,7 +415,7 @@ def check_cookware(runtime: ToolRuntime[PlannerDeps], recipe_ids: list[int]) -> 
             "unknown_recipe_ids": unknown,
         }
 
-    return _run(deps, body)
+    return run_tool(deps, body)
 
 
 @tool(
@@ -423,7 +432,7 @@ def get_preferences(runtime: ToolRuntime[PlannerDeps]) -> dict:
         ctx = load_planning_context(session, deps.constraints)
         return {"preferences": meal_preferences(session, ctx, current_table())}
 
-    return _run(deps, body)
+    return run_tool(deps, body)
 
 
 @tool(
@@ -446,7 +455,7 @@ def update_inventory_tool(
         session.commit()
         return result
 
-    return _run(runtime.context, body)
+    return run_tool(runtime.context, body)
 
 
 PLANNER_TOOLS: list[BaseTool] = [

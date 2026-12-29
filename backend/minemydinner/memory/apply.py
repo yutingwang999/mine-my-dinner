@@ -308,7 +308,7 @@ def note_actions(
     return actions
 
 
-def _dish_decision(
+def dish_decision(
     session: Session,
     store: BaseStore,
     item: RatingItem | NoteItem,
@@ -424,7 +424,7 @@ def _same_text(left: str, right: str) -> bool:
     return left.strip().casefold() == right.strip().casefold()
 
 
-def _preference_decision(
+def preference_decision(
     store: BaseStore, item: PreferenceItem, write_id: int
 ) -> dict[str, Any]:
     """An unknown or replaced target is an add. An add or a replaces whose text equals an
@@ -550,7 +550,7 @@ def _folded(text: str | None) -> str | None:
     return text.strip().casefold() if text else None
 
 
-def _rule_decision(
+def rule_decision(
     session: Session, item: RuleItem, saved: list[DietaryRule], diner_id: int
 ) -> dict[str, Any]:
     """A restriction or dislike: known when an equal-target rule at least as strong exists;
@@ -648,12 +648,12 @@ def apply_extraction(
         for index, item in enumerate(items):
             if isinstance(item, RatingItem | NoteItem):
                 decisions.append(
-                    _dish_decision(
+                    dish_decision(
                         session, store, item, found[index], row.id, actions.get(index, ADD)
                     )
                 )
             elif isinstance(item, PreferenceItem):
-                decisions.append(_preference_decision(store, item, row.id))
+                decisions.append(preference_decision(store, item, row.id))
             else:
                 if rules is None:
                     me = ensure_self_diner(session)
@@ -661,7 +661,7 @@ def apply_extraction(
                         session.scalars(select(DietaryRule).where(DietaryRule.diner_id == me.id))
                     )
                     rules = (me.id, saved)
-                decisions.append(_rule_decision(session, item, rules[1], rules[0]))
+                decisions.append(rule_decision(session, item, rules[1], rules[0]))
         row.decisions = decisions
         session.commit()
     except Exception:

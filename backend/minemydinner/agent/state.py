@@ -4,7 +4,7 @@ from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 
 
-def _latest(_old: str, new: str) -> str:
+def latest_value(_old: str, new: str) -> str:
     return new
 
 
@@ -12,7 +12,7 @@ class ChatState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     # The latest value wins: a resume retried after a failed run writes the locale again in
     # the step where the failed resume's write is still pending.
-    locale: Annotated[str, _latest]
+    locale: Annotated[str, latest_value]
     intent: str | None
     # This turn's follow-up reading (FollowUpReading as a dict, plan 3b-2 spec 5.2) when the
     # thread had a plan with dishes; None on a routed turn.

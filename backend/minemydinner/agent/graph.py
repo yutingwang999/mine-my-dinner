@@ -212,7 +212,7 @@ from minemydinner.planning.feasibility import Shortfall, check_feasibility, need
 from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.inventory import meal_preferences
 from minemydinner.planning.search import ExcludedRecipe, unknown_allergen_exclusions
-from minemydinner.planning.dish_memory import dish_memory
+from minemydinner.planning.dish_memory import dish_memory, read_memory
 from minemydinner.planning.shortlist import (
     ShortlistEntry,
     build_shortlist_result,
@@ -555,7 +555,7 @@ def _newest_card(state: ChatState) -> tuple[int, dict] | None:
     return None
 
 
-def _button_card(state: ChatState) -> dict | None:
+def button_card(state: ChatState) -> dict | None:
     """The card that offered the button of this turn: the newest card (`_newest_card`), or
     None when no reply has a card. A card keeps the request it was built from."""
     found = _newest_card(state)
@@ -573,7 +573,7 @@ def button_request(state: dict, card: dict, action: str) -> tuple[bool, dict]:
     """A button's turn (spec 5.5): whether it revises the current plan, and the card's request
     with the button's change, in code. On a revision card that kept the plan the turn revises
     the current plan again; on any other card it plans from scratch. `card` is the card that
-    offered the button (`_button_card`)."""
+    offered the button (`button_card`)."""
     # A card whose change was done only in part (plan 3b-2 spec 5.5) revises too: the
     # button re-runs the unfinished parts against the version it shows.
     unfinished = (card.get(UNFINISHED) or {}).get("reading")
@@ -656,7 +656,7 @@ def _button_turn(state: ChatState) -> bool:
     return bool(state.get("button")) and _is_action_message(state)
 
 
-def _reply_card(
+def reply_card(
     card: dict, request: dict | None, plan_kept: bool = False, words: str = ""
 ) -> dict:
     """A reply card as `reply_plans` keeps it: with the request of the turn it was built from,
@@ -966,7 +966,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             # no model call; choose sends the turn on as after a parse.
             return {**fresh, "intent": "plan", "model_calls": [{"kind": "parse_reused"}]}
         if _is_action_message(state):
-            card = _button_card(state)
+            card = button_card(state)
             if card is None:
                 # No card to change: no route call; `choose` answers "unclear".
                 return {**fresh, "intent": "plan", "model_calls": []}
@@ -1721,9 +1721,10 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
 
     def build_opening(
         state: ChatState, session, ctx, spec: PlanSpec, vectors: dict
-    ) -> tuple[str, dict | None, list[int]]:
+    ) -> tuple[str, dict | None, list[int], bool]:
         """The shortlist (when used), then the request summary. Returns the text, the search
-        notes with the shortlist's left-out dishes, and the shortlist ids."""
+        notes with the shortlist's left-out dishes, the shortlist ids, and whether a memory
+        read failed (the opening then says so)."""
         notes = state.get("search_notes")
         summary = request_summary(state, meal_preferences(session, ctx, current_table()))
         entries = None
@@ -1741,13 +1742,28 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         if deps.memory_in_planning and deps.store is not None and entries is not None:
             memory = dish_memory(session, deps.store, ids)
         opening = planner_opening(entries, summary, complete, memory)
+        unavailable = False
         if deps.memory_in_planning and deps.store is not None:
-            preferences = [p.text for p in list_taste_preferences(deps.store)]
+            store = deps.store
+            # Only the Store call is guarded; the formatting stays outside it.
+            read = read_memory(lambda: list_taste_preferences(store))
+            preferences = None if read is None else [p.text for p in read]
+            notes_unavailable = memory is not None and memory.unavailable
             lines = memory_lines(
-                planner_today(), preferences, state.get("planner_words"), state.get("planner_brief")
+                planner_today(),
+                preferences,
+                state.get("planner_words"),
+                state.get("planner_brief"),
+                notes_unavailable=notes_unavailable,
             )
             opening = f"{opening}\n\n{lines}"
-        return opening, notes, ids
+            unavailable = preferences is None or notes_unavailable
+        return opening, notes, ids, unavailable
+
+    def record_memory_unavailable(run_id: int | None, where: str) -> None:
+        """The run record's event for a memory read that failed (A3); none without a run."""
+        if run_id is not None:
+            deps.recorder.add_event(run_id, {"kind": "memory_unavailable", "where": where})
 
     def planner_context(state: ChatState, spec: PlanSpec, vectors: dict) -> PlannerDeps:
         """The tools' runtime context for one attempt of the planner or the picker."""
@@ -1764,6 +1780,11 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             exclude_recent_days=state["request"].get("exclude_recent_days"),
             query=state["request"].get("query"),
             memory_store=deps.store if deps.memory_in_planning else None,
+            on_memory_unavailable=(
+                (lambda where: record_memory_unavailable(state.get("run_id"), where))
+                if deps.memory_in_planning
+                else None
+            ),
         )
 
     def plan_attempt(state: ChatState) -> dict:
@@ -1774,17 +1795,23 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         update: dict[str, Any] = {}
         notes = state.get("search_notes")
         opening = state.get("planner_opening")
+        memory_unavailable = False
         with deps.session_factory() as session:
             ctx = load_planning_context(session, constraints)
             if opening is None:
                 # Built once per run and stored, so every attempt sends the same bytes.
-                opening, notes, shortlist_ids = build_opening(state, session, ctx, spec, vectors)
+                opening, notes, shortlist_ids, memory_unavailable = build_opening(
+                    state, session, ctx, spec, vectors
+                )
                 update["planner_opening"] = opening
                 update["shortlist_ids"] = shortlist_ids
             messages = [HumanMessage(opening)]
             validation = state.get("validation")
             if validation is not None and not validation["passed"]:
                 messages.append(HumanMessage(retry_message(state, session, ctx)))
+        if memory_unavailable:
+            # Once per run: the opening is built once and stored.
+            record_memory_unavailable(state.get("run_id"), "opening")
         out = get_planner().invoke(
             {"messages": messages, "run_id": state["run_id"]},
             context=planner_context(state, spec, vectors),
@@ -1974,7 +2001,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         if said:
             note = "\n\n".join(part for part in (note, " ".join(said)) if part)
         # The card keeps the request it was built from, for a button on it (spec 5.5).
-        plan = _reply_card(plan, state["request"])
+        plan = reply_card(plan, state["request"])
         # The run is over: its query embeddings are no longer needed.
         deps.run_query_vectors.pop(state["run_id"], None)
         deps.recorder.finish(
@@ -2051,7 +2078,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             # frame meets its total with the split cleared. A message with an add or a stated
             # count decides by its own counts.
             mix_only = reading.conditions.any_mix and not message_sets_counts(reading)
-            start = any_mix_request(base, plan, _button_card(state)) if mix_only else base
+            start = any_mix_request(base, plan, button_card(state)) if mix_only else base
             request = request_after(start, reading, present_dishes)
             if mix_only and request.get("dishes") is not None:
                 total = ReadCounts(dishes=request["dishes"])
@@ -2063,7 +2090,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         else:
             reading = None
             request = state["request"]
-            unfinished = _button_card(state).get(UNFINISHED)
+            unfinished = button_card(state).get(UNFINISHED)
             words = (unfinished or {}).get("words") or "\n".join(_offering_words(state))
         parsed = ParsedRequest.model_validate(request)
 
@@ -3029,7 +3056,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
                     "headcount": diner_change["new_headcount"],
                 }
         words = change.get("words") or ""
-        card = _reply_card(card, state["request"], plan_kept=plan_kept, words=words)
+        card = reply_card(card, state["request"], plan_kept=plan_kept, words=words)
         left = (
             unfinished_reading(used, frame, outcome["slots"], outcome["wish_met"], result_ids)
             if shows_card

@@ -13,7 +13,7 @@ from sqlalchemy import delete
 from minemydinner.agent.graph import GraphDeps, build_graph
 from minemydinner.agent.main.tools_plan import make_plan_tool
 from minemydinner.agent.planner import TOOLS_VERSION, build_planner
-from minemydinner.agent.planner_memory import PREFERENCE_TEXT_MAX, memory_lines, turn_words
+from minemydinner.agent.planner_memory import PREFERENCE_TEXT_MAX, memory_lines, newest_user_words
 from minemydinner.agent.records import PlanningRecorder
 from minemydinner.agent.request import (
     ACTION_MESSAGES,
@@ -67,20 +67,20 @@ def test_memory_lines_cut_preference():
     assert PREFERENCE_TEXT_MAX == 80
 
 
-def test_turn_words():
-    assert turn_words([HumanMessage("first"), AIMessage("ok"), HumanMessage("今天想吃辣的")]) == (
-        "今天想吃辣的"
-    )
+def test_newest_user_words():
+    messages = [HumanMessage("first"), AIMessage("ok"), HumanMessage("今天想吃辣的")]
+    assert newest_user_words(messages) == "今天想吃辣的"
     for texts in ACTION_MESSAGES.values():
         for message in texts.values():
-            assert turn_words([HumanMessage("x"), HumanMessage(message)]) is None
-    assert turn_words([AIMessage("hi")]) is None
+            assert newest_user_words([HumanMessage("x"), HumanMessage(message)]) is None
+    assert newest_user_words([AIMessage("hi")]) is None
 
 
-def test_turn_words_replan_text_is_fixed():
+def test_newest_user_words_replan_text_is_fixed():
     for text in REPLAN_MESSAGE.values():
-        assert turn_words([HumanMessage("first"), AIMessage("ok"), HumanMessage(text)]) is None
-        assert turn_words([HumanMessage(f" {text}\n")]) is None
+        messages = [HumanMessage("first"), AIMessage("ok"), HumanMessage(text)]
+        assert newest_user_words(messages) is None
+        assert newest_user_words([HumanMessage(f" {text}\n")]) is None
 
 
 def planner_openings(env) -> list[str]:

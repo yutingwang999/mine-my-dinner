@@ -376,6 +376,15 @@ def test_change_conditions_tool_removes_breaker(env, beef, veg):
     assert out["reply_plans"][final(out).id] == out["current_plan"]
 
 
+def test_change_conditions_tool_passes_avoid_groups_on(env, beef, veg):
+    plan_state(env, [beef, veg])
+    args = {"avoid_add": ["肉"], "avoid_groups": [{"word": "肉", "category": "meat"}]}
+    out = say(env, "no meat tonight", [conditions_call(**args), AIMessage("Done.")])
+    assert tool_result(out)["status"] == "changed"
+    assert out["plan_request"]["meal_avoid"] == ["肉"]
+    assert out["plan_request"]["meal_avoid_categories"] == {"肉": "meat"}
+
+
 def test_change_conditions_message_has_no_names(env, session, beef, veg):
     first = plan_state(env, [beef, veg])
     friend, people = friend_set(session, first)

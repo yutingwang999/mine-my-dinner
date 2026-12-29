@@ -227,11 +227,11 @@ def _hand_target(
     return moved.model_dump(mode="json")
 
 
-def _now() -> str:
+def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _log_override(override: H2Override) -> dict:
+def log_override(override: H2Override) -> dict:
     """An override as the edit log keeps it: the diner key and the rule's target only."""
     entry: dict = {"diner_key": override.diner_key}
     if override.unknown_allergens:
@@ -260,7 +260,7 @@ def _diner_names(session: Session, values: dict, keys: set[str]) -> dict[str, tu
     return names
 
 
-def _conflicts(
+def find_conflicts(
     session: Session, values: dict, violations: list[Finding], locale: str
 ) -> list[Conflict]:
     """The H2 findings as conflicts, one per recipe, diner and rule, in finding order."""
@@ -347,7 +347,7 @@ def search_markers(
         if hit.blocked_unknown
     ]
     markers: dict[int, dict] = {hit.id: {"conflicts": [], "dislikes": []} for hit in hits}
-    for conflict in _conflicts(session, values, findings, locale):
+    for conflict in find_conflicts(session, values, findings, locale):
         markers[conflict.recipe_id]["conflicts"].append(conflict.model_dump())
     names = _diner_names(session, values, {d.diner_key for d in dislikes})
     for item in dislikes:
@@ -390,7 +390,7 @@ def _count_notes(values: dict, spec: PlanSpec, recipes: list[dict]) -> list[dict
     return notes
 
 
-def _check(
+def check_edit(
     session: Session,
     ctx: PlanningContext,
     values: dict,
@@ -428,7 +428,7 @@ def _kept(
     if not overrides:
         return []
     bare = validate_plan(session, ctx, spec, recipe_ids, [])
-    found = _conflicts(session, values, bare.violations, locale)
+    found = find_conflicts(session, values, bare.violations, locale)
     return [c for c in found if c.override() in overrides]
 
 
@@ -520,8 +520,8 @@ def _restored_card(
         values = {**values, **_target_state(values, model["meal_target"])}
     titles = {r["id"]: r["title"] for r in model["recipes"]}
     carried = [H2Override(**o) for o in (model.get("edit") or {}).get("overrides", [])]
-    ids, overrides, notes, result = _check(session, ctx, values, list(titles), carried, titles)
-    conflicts = _conflicts(session, values, result.violations, locale)
+    ids, overrides, notes, result = check_edit(session, ctx, values, list(titles), carried, titles)
+    conflicts = find_conflicts(session, values, result.violations, locale)
     others = [v for v in result.violations if v.code not in ("H2", "H5")]
     card = build_dishes_card(
         session,
@@ -583,7 +583,7 @@ def revised_card(
         values,
         recipe_ids=recipe_ids,
         result=result,
-        conflicts=_conflicts(session, values, result.violations, locale),
+        conflicts=find_conflicts(session, values, result.violations, locale),
         overrides=overrides,
         locked=locked,
         log=[],
@@ -621,8 +621,8 @@ def recheck(
     card = values["reply_plans"][reply_id]
     titles = {r["id"]: r["title"] for r in card["recipes"]}
     carried = [H2Override(**o) for o in (card.get("edit") or {}).get("overrides", [])]
-    ids, overrides, notes, result = _check(session, ctx, values, list(titles), carried, titles)
-    conflicts = _conflicts(session, values, result.violations, locale)
+    ids, overrides, notes, result = check_edit(session, ctx, values, list(titles), carried, titles)
+    conflicts = find_conflicts(session, values, result.violations, locale)
     if not conflicts and not notes:
         return [], {}
     versions = list(values.get("plan_versions") or [])
@@ -683,7 +683,7 @@ def apply_edit(
             # A no-plan or early-stop reply comes back with its reasons as recorded.
             card = model
         manual = versions[-1]
-        log = [*manual["edit"]["log"], {"action": "restore", "recipe_id": None, "at": _now()}]
+        log = [*manual["edit"]["log"], {"action": "restore", "recipe_id": None, "at": now_iso()}]
         versions[-1] = {**manual, "edit": {**manual["edit"], "log": log}}
         return EditOutcome(plan=card), _update(values, reply_id, versions, card)
 
@@ -725,9 +725,9 @@ def apply_edit(
         target_dump = _hand_target(session, current, op)
         values = {**values, **_target_state(values, target_dump)}
 
-    ids, overrides, notes, result = _check(session, ctx, values, recipe_ids, overrides, titles)
-    conflicts = _conflicts(session, values, result.violations, locale)
-    entry: dict | None = {"action": action.action, "recipe_id": target, "at": _now()}
+    ids, overrides, notes, result = check_edit(session, ctx, values, recipe_ids, overrides, titles)
+    conflicts = find_conflicts(session, values, result.violations, locale)
+    entry: dict | None = {"action": action.action, "recipe_id": target, "at": now_iso()}
     if isinstance(action, Add | Keep):
         asked = [c for c in conflicts if c.recipe_id == target]
         if isinstance(action, Keep) and not asked:
@@ -748,9 +748,9 @@ def apply_edit(
             overrides = [*overrides, *added]
             spec = PlanSpec.model_validate(values["spec"])
             result = validate_plan(session, ctx, spec, ids, overrides)
-            conflicts = _conflicts(session, values, result.violations, locale)
+            conflicts = find_conflicts(session, values, result.violations, locale)
         if entry is not None:
-            entry["overrides"] = [_log_override(o) for o in added]
+            entry["overrides"] = [log_override(o) for o in added]
 
     card = _edited_card(
         session,

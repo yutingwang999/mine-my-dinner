@@ -15,17 +15,19 @@ from minemydinner.agent.change_rules import fold
 from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.follow_up import FollowUpReading, ReadConditions
 from minemydinner.agent.graph import live_plan
+from minemydinner.agent.main import schemas
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.context import rule_text
 from minemydinner.agent.main.counts import RelaxSplit, apply_count_change, current_target
+from minemydinner.agent.main.plan_counts import present_counts
 from minemydinner.agent.main.state import MainDeps
-from minemydinner.agent.main.tool_message import tool_message
+from minemydinner.agent.main.tool_message import has_dishes, no_plan_command, tool_message
 from minemydinner.agent.plan_card import meal_rules
-from minemydinner.agent.request import ReadAvoidGroup
-from minemydinner.planning.composition import count_categories
+
+CHANGE_CONDITIONS = "change_conditions"
 
 
-class ConditionArgs(ReadConditions):
+class ConditionArgs(schemas.ReadConditions):
     """The conditions the user changes on the current plan."""
 
     avoid_add: list[str] = Field(
@@ -39,7 +41,7 @@ class ConditionArgs(ReadConditions):
             "a whole kind of food the meal avoids takes back the whole kind."
         ),
     )
-    avoid_groups: list[ReadAvoidGroup] = Field(
+    avoid_groups: list[schemas.ReadAvoidGroup] = Field(
         default_factory=list,
         description=(
             "The words of avoid_add that mean a whole kind of food, each with its dictionary "
@@ -129,7 +131,7 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
 
 
 @tool(
-    "change_conditions",
+    CHANGE_CONDITIONS,
     args_schema=ConditionArgs,
     description=(
         "Change the conditions of the current plan: mode, time limit, ingredients to use, "
@@ -149,8 +151,8 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
 def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:
     state = runtime.state
     plan = state.get("current_plan")
-    if not plan or not plan.get("recipes"):
-        return Command(update={"messages": [tool_message(runtime, {"status": "no_plan"})]})
+    if not has_dishes(plan):
+        return no_plan_command(runtime)
     args = ConditionArgs.model_validate(fields)
     with runtime.context.session_factory() as session:
         meal_avoid, not_avoided = meal_avoid_after(
@@ -164,7 +166,7 @@ def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Com
         if args.any_mix:
             # "荤素都行": the target's split is freed, as the relax_split button does.
             live, _ = live_plan(session, plan)
-            present = count_categories(r["dish_type"] for r in live["recipes"])
+            present = present_counts(live["recipes"])
             target = apply_count_change(
                 target, RelaxSplit(), present, load_default_table(session)
             )
@@ -174,7 +176,8 @@ def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Com
                 args.model_dump(include=set(ReadConditions.model_fields))
             ),
             meal_avoid=meal_avoid,
-            avoid_groups=args.avoid_groups,
+            # The main agent's own ReadAvoidGroup (agent/main/schemas.py): passed on as dicts.
+            avoid_groups=[group.model_dump() for group in args.avoid_groups],
         )
         change = condition_change(
             session,

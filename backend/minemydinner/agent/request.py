@@ -97,6 +97,16 @@ def load_prompt(
     return (PROMPT_DIR / f"{version}.md").read_text(encoding="utf-8")
 
 
+def known_allergen_names(value: object) -> object:
+    """The allergens of a stated list that are on the fixed list, the rest dropped: an
+    allergen outside the list is not a failure of the whole parse. A value that is not a list
+    is returned as is, for the field's own validation. Shared by the main agent's copy of
+    `StatedRules` (agent/main/schemas.py)."""
+    if isinstance(value, list):
+        return [item for item in value if item in ALLERGENS]
+    return value
+
+
 class AvoidItem(BaseModel):
     """A named ingredient or ingredient group a person avoids."""
 
@@ -136,10 +146,7 @@ class StatedRules(BaseModel):
     @field_validator("allergens", mode="before")
     @classmethod
     def _known_allergens(cls, value):
-        # An allergen outside the fixed list is dropped, not a failure of the whole parse.
-        if isinstance(value, list):
-            return [item for item in value if item in ALLERGENS]
-        return value
+        return known_allergen_names(value)
 
 
 class StatedGuest(StatedRules):

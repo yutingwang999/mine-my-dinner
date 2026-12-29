@@ -8,7 +8,7 @@ import json
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from minemydinner.agent.graph import _button_card
+from minemydinner.agent.graph import button_card
 from minemydinner.agent.request import (
     ACTION_MESSAGES,
     REPLAN_MESSAGE,
@@ -355,7 +355,7 @@ def test_count_button_on_a_fresh_card_plans_again(env, session, veg):
     env.graph.update_state(env.config, {"meal_target": {**values["meal_target"], "dishes": 3}})
     first = dict(env.graph.get_state(env.config).values)
     # The card the button is pressed on (the newest reply's).
-    card = _button_card(first)
+    card = button_card(first)
     assert not card.get("plan_kept")
     assert card["request"]["dishes"] == 2
     assert first["meal_target"]["dishes"] == 3

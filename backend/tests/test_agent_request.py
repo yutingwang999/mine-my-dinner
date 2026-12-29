@@ -22,6 +22,7 @@ from minemydinner.agent.request import (
 from minemydinner.agent.questions import parse_messages, question_text
 from minemydinner.planning.composition import side_ranges
 from minemydinner.planning.validate import PlanSpec
+from minemydinner.prompt_hash import prompt_sha256
 
 
 def parsed(**kwargs) -> ParsedRequest:
@@ -51,94 +52,69 @@ def test_prompt_versions_name_existing_files():
 
 
 def test_route_v6_and_revise_v4_are_frozen():
-    import hashlib
-
     # Both were used by plan 3b-1b development runs and round 10, so they must never change;
     # follow-ups move to follow_up and pick (plan 3b-2 spec 5.8).
-    route = (PROMPT_DIR / "route_v6.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(route).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "route_v6.md") == (
         "7354e2bc93e9999996a644693fad67e7e15555459ab0dce89ec71d4ab74d96f4"
     )
-    revise = (PROMPT_DIR / "revise_v4.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(revise).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "revise_v4.md") == (
         "cf2d42fd50b493cf7720b572b64657624c4f55965411236f6211b10c24112296"
     )
 
 
 def test_follow_up_v1_and_pick_v1_are_frozen():
-    import hashlib
-
     # Both were used by development run 1 of plan 3b-2 (one) Task 11, so they must never
     # change; the reader's next change is follow_up_v2.
-    reader = (PROMPT_DIR / "follow_up_v1.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v1.md") == (
         "40a4baf9a651feacbdb949df863d17a41f3df368adc0d5bb14805f5d3efd5ff4"
     )
-    picker = (PROMPT_DIR / "pick_v1.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(picker).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "pick_v1.md") == (
         "303e3eb9f66d68e22096734f6679f40ec211b535374d498649a9c198490e02ff"
     )
 
 
 def test_follow_up_v2_is_frozen():
-    import hashlib
-
     # Used by development run 2 of plan 3b-2 (one) Task 11, so it must never change; the
     # reader's next change is follow_up_v3.
-    reader = (PROMPT_DIR / "follow_up_v2.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v2.md") == (
         "f100e08e5f98392df224e4429f1280f9ff47f0fbc868a125c9e8bf1ead7b9dbf"
     )
 
 
 def test_follow_up_v3_and_pick_v2_are_frozen():
-    import hashlib
-
     # Both were used by development run 3 of plan 3b-2 (one) Task 11, so they must never
     # change; the picker's next change is pick_v3.
-    reader = (PROMPT_DIR / "follow_up_v3.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v3.md") == (
         "30cc49a5984fcd99f9e16f851d8b29733edb15d2fc9168a88b7a50100a9e982d"
     )
-    picker = (PROMPT_DIR / "pick_v2.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(picker).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "pick_v2.md") == (
         "965c927154ff948a0147bca40dc9e2357e7fb230ae912dfb952103ae3f303432"
     )
 
 
 def test_pick_v3_is_frozen():
-    import hashlib
-
     # Used by development run 4 of plan 3b-2 (one) Task 11, so it must never change; the
     # picker's next change is pick_v4. follow_up_v3 (run 4 too) is pinned above.
-    picker = (PROMPT_DIR / "pick_v3.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(picker).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "pick_v3.md") == (
         "0d0f73bfceefc52eb3f090e8314873b6de8540b3d8a99532e5973ff8a0a0c116"
     )
 
 
 def test_pick_v5_is_frozen():
-    import hashlib
-
     # Used by the change-fixes development runs and round 12, so it must never change; the
     # picker's next change is pick_v6.
-    picker = (PROMPT_DIR / "pick_v5.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(picker).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "pick_v5.md") == (
         "9075b47fbd3f0aed4b3c7228b7c17cbde69c1a83236a22c3742499940e5696db"
     )
 
 
 def test_follow_up_v4_and_pick_v4_are_frozen():
-    import hashlib
-
     # Used by development run 5 of plan 3b-2 (one) Task 11 and by round 11 (Task 12), so
     # they must never change; a change makes follow_up_v5 or pick_v5.
-    reader = (PROMPT_DIR / "follow_up_v4.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v4.md") == (
         "e6b676ed2bd19de9756b4dd8138a7abc2e4e7b2f31d2e1e903c704244709b274"
     )
-    picker = (PROMPT_DIR / "pick_v4.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(picker).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "pick_v4.md") == (
         "cdc3b73e48cbb1d14481801638ea667114ab96b385d1786b737abfcc81d0d9e4"
     )
 
@@ -629,20 +605,15 @@ def test_both_sides_at_most_zero_is_a_contradiction():
 
 
 def test_planner_v3_and_v4_are_frozen_and_planner_v5_is_current():
-    import hashlib
-
-    v3 = (PROMPT_DIR / "planner_v3.md").read_bytes().replace(b"\r\n", b"\n")
     # The committed planner_v3.md and planner_v4.md (versions records used) must never change.
-    assert hashlib.sha256(v3).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "planner_v3.md") == (
         "123206bf2e1030911e6c7ecf80a0854d9336fc1c110e2c8715f6232b7c89fa1e"
     )
-    v4 = (PROMPT_DIR / "planner_v4.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(v4).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "planner_v4.md") == (
         "8326569c8612e1c4b8b0a32f291fb0d976f261899ff86ce0f4d895b5b69b713b"
     )
     # planner_v5 is frozen too: records and evaluation runs used it. It stays the workflow's.
-    v5_bytes = (PROMPT_DIR / "planner_v5.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(v5_bytes).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "planner_v5.md") == (
         "e063b2a874a6dae1364ef116fc099347cf94a79441100c095993786de7739718"
     )
     assert PROMPT_VERSIONS["planner"] == "planner_v5"
@@ -657,8 +628,6 @@ def test_planner_v3_and_v4_are_frozen_and_planner_v5_is_current():
 def test_planner_v6_keeps_planner_v5():
     """planner_v6, the agent engine's planner prompt, is every planner_v5 line in order plus
     the memory additions; the workflow's version label is unchanged."""
-    import hashlib
-
     assert AGENT_PLANNER_PROMPT_VERSION == "planner_v6"
     v5 = (PROMPT_DIR / "planner_v5.md").read_text(encoding="utf-8").split("\n")
     v6_text = load_prompt("agent_planner")
@@ -676,8 +645,7 @@ def test_planner_v6_keeps_planner_v5():
     assert "红烧肉记得少放盐" in v6_text
     assert "planner_v6" not in PROMPT_VERSION and "planner_v6" not in PROMPT_VERSIONS.values()
     # planner_v6 is frozen: the memory-in-planning dev run of 2026-12-24 used it.
-    v6_bytes = (PROMPT_DIR / "planner_v6.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(v6_bytes).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "planner_v6.md") == (
         "ef20aff9a0e56acfa6e04c96212341c82557d86223f579fb9616c4facb8d7096"
     )
 
@@ -802,20 +770,15 @@ def test_prompt_versions_label():
 
 
 def test_revise_v1_v2_v3_are_frozen_and_revise_v4_keeps_its_rules():
-    import hashlib
-
-    v1 = (PROMPT_DIR / "revise_v1.md").read_bytes().replace(b"\r\n", b"\n")
     # revise_v1 and revise_v2 were used by plan 3b-1 runs, so they must never change.
-    assert hashlib.sha256(v1).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "revise_v1.md") == (
         "9062ccb0da4dfd894023e79f6fabe118c5484f9dcc94c32ddc6563f55fbb4fc3"
     )
-    v2 = (PROMPT_DIR / "revise_v2.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(v2).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "revise_v2.md") == (
         "90696404beb4ed7bfb54c36c666160d7462477cf8e916c2c1510609d7f1b5266"
     )
     # revise_v3 was used by development run 1 of plan 3b-1b, so it must never change.
-    frozen = (PROMPT_DIR / "revise_v3.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(frozen).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "revise_v3.md") == (
         "2168b11130c1be2a936030552a7b9513548549951b1eb806c2493e1deed777d8"
     )
     # revise_v4, the last revise prompt, is no longer loaded (plan 3b-2); it stays as the
@@ -844,15 +807,13 @@ def test_revise_v1_v2_v3_are_frozen_and_revise_v4_keeps_its_rules():
 
 
 def test_route_v3_is_frozen_and_route_v4_sends_a_meal_wish_to_revise():
-    import hashlib
-
     # route_v3 was used by development run 1 of plan 3b-1b, so it must never change.
-    v3 = (PROMPT_DIR / "route_v3.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(v3).hexdigest() == (
+    v3 = (PROMPT_DIR / "route_v3.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "route_v3.md") == (
         "154a7b399f6d8a509fbdd88921f071c83e7210ff27c22e73331cd221ae764438"
     )
     v4 = (PROMPT_DIR / "route_v4.md").read_text(encoding="utf-8")
-    old = v3.decode("utf-8").splitlines()
+    old = v3.splitlines()
     new = v4.splitlines()
     # One rule added, nothing else changed.
     added = [line for line in new if line not in old]
@@ -862,15 +823,13 @@ def test_route_v3_is_frozen_and_route_v4_sends_a_meal_wish_to_revise():
 
 
 def test_route_v4_is_frozen_and_route_v5_narrows_its_rule():
-    import hashlib
-
     # route_v4 was used by development run 2 of plan 3b-1b, so it must never change.
-    v4 = (PROMPT_DIR / "route_v4.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(v4).hexdigest() == (
+    v4 = (PROMPT_DIR / "route_v4.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "route_v4.md") == (
         "1ee449adb21d6c81ff457abc73bce2a8a6ea160c2a417f6abdfbc2157acaf6a9"
     )
     v5 = (PROMPT_DIR / "route_v5.md").read_text(encoding="utf-8")
-    old = v4.decode("utf-8").splitlines()
+    old = v4.splitlines()
     new = v5.splitlines()
     # route_v4's own rule is replaced (narrowed), two rules are added; nothing else changed.
     assert [line for line in old if line not in new] == [
@@ -896,17 +855,15 @@ def test_route_v4_is_frozen_and_route_v5_narrows_its_rule():
 
 
 def test_route_v5_is_frozen_and_route_v6_names_dishes_pointed_at():
-    import hashlib
-
     # route_v5 was used by development run 3 of plan 3b-1b, so it must never change.
-    v5 = (PROMPT_DIR / "route_v5.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(v5).hexdigest() == (
+    v5 = (PROMPT_DIR / "route_v5.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "route_v5.md") == (
         "5c94492f9faf6251295371aaaa7ea3b421b18b67cd3bff7bc182d57f1f170e29"
     )
     assert PROMPT_VERSIONS["route"] == "route_v6"
     v6 = load_prompt("route")
     assert v6 == (PROMPT_DIR / "route_v6.md").read_text(encoding="utf-8")
-    old = v5.decode("utf-8").splitlines()
+    old = v5.splitlines()
     new = v6.splitlines()
     # One rule added, right after the "only says to reconsider" rule; nothing else changed.
     added = [line for line in new if line not in old]
@@ -928,14 +885,12 @@ def test_route_v5_is_frozen_and_route_v6_names_dishes_pointed_at():
 
 
 def test_parse_v4_is_frozen_and_parse_v5_changes_only_the_cold_dish_rule():
-    import hashlib
-
-    v4 =(PROMPT_DIR / "parse_v4.md").read_bytes().replace(b"\r\n", b"\n")
+    v4 = (PROMPT_DIR / "parse_v4.md").read_text(encoding="utf-8")
     # parse_v4 was used by evaluation round 8 (2026-11-18), so it must never change.
-    assert hashlib.sha256(v4).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v4.md") == (
         "d5544c3033136c757d740f7818275c2ac732cbbb4c48bc8b89e5eb83fd33345f"
     )
-    old = v4.decode("utf-8").splitlines()
+    old = v4.splitlines()
     new = (PROMPT_DIR / "parse_v5.md").read_text(encoding="utf-8").splitlines()
     changed = [i for i, (a, b) in enumerate(zip(old, new)) if a != b]
     assert len(old) == len(new) and len(changed) == 1
@@ -943,14 +898,12 @@ def test_parse_v4_is_frozen_and_parse_v5_changes_only_the_cold_dish_rule():
 
 
 def test_parse_v5_is_frozen_and_parse_v6_only_adds_lines():
-    import hashlib
-
-    v5 = (PROMPT_DIR / "parse_v5.md").read_bytes().replace(b"\r\n", b"\n")
+    v5 = (PROMPT_DIR / "parse_v5.md").read_text(encoding="utf-8")
     # parse_v5 was used by evaluation round 8 and plan 3b-1 runs, so it must never change.
-    assert hashlib.sha256(v5).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v5.md") == (
         "8798894242eceaa040e5a8ff948767707d3c1f47741172eb8bc8ce30554cab82"
     )
-    old = v5.decode("utf-8").splitlines()
+    old = v5.splitlines()
     new = (PROMPT_DIR / "parse_v6.md").read_text(encoding="utf-8").splitlines()
     # Every parse_v5 line stays, unchanged and in order: parse_v6 only adds lines.
     rest = iter(new)
@@ -963,14 +916,12 @@ def test_parse_v5_is_frozen_and_parse_v6_only_adds_lines():
 
 
 def test_parse_v6_is_frozen_and_parse_v7_only_adds_lines():
-    import hashlib
-
-    v6 = (PROMPT_DIR / "parse_v6.md").read_bytes().replace(b"\r\n", b"\n")
+    v6 = (PROMPT_DIR / "parse_v6.md").read_text(encoding="utf-8")
     # parse_v6 was used by plan 3b-1 and 3b-1b runs, so it must never change.
-    assert hashlib.sha256(v6).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v6.md") == (
         "a78a47933737b77133940290acc1c4b55e0ca5212bb44685e9f2958c2061dd00"
     )
-    old = v6.decode("utf-8").splitlines()
+    old = v6.splitlines()
     new = (PROMPT_DIR / "parse_v7.md").read_text(encoding="utf-8").splitlines()
     # Every parse_v6 line stays, unchanged and in order: parse_v7 only adds lines.
     rest = iter(new)
@@ -996,14 +947,12 @@ def test_parse_v6_is_frozen_and_parse_v7_only_adds_lines():
 
 
 def test_parse_v7_is_frozen_and_parse_v8_only_adds_the_amount_rule():
-    import hashlib
-
-    v7 = (PROMPT_DIR / "parse_v7.md").read_bytes().replace(b"\r\n", b"\n")
+    v7 = (PROMPT_DIR / "parse_v7.md").read_text(encoding="utf-8")
     # parse_v7 was used by development runs 1 and 2 of plan 3b-1b, so it must never change.
-    assert hashlib.sha256(v7).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v7.md") == (
         "364f75bf5f12212497ea77124b3cc14d614e01e237f18f1214e6dd0765db774f"
     )
-    old = v7.decode("utf-8").splitlines()
+    old = v7.splitlines()
     new = (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8").splitlines()
     # Every parse_v7 line stays, unchanged and in order: parse_v8 adds one rule and one
     # example.
@@ -1027,21 +976,19 @@ def test_parse_v7_is_frozen_and_parse_v8_only_adds_the_amount_rule():
 
 
 def test_parse_v8_is_frozen_and_parse_v9_keeps_its_rules_within_the_budget():
-    import hashlib
-
     from minemydinner.agent.change_text import parse_problem
     from minemydinner.agent.graph import APP_NOTE_PREFIX, WHO_EATS_HEADER
     from minemydinner.constants import CATEGORIES
 
-    v8 = (PROMPT_DIR / "parse_v8.md").read_bytes().replace(b"\r\n", b"\n")
+    v8 = (PROMPT_DIR / "parse_v8.md").read_text(encoding="utf-8")
     # parse_v8 was used by recorded runs (rounds up to 21), so it must never change.
-    assert hashlib.sha256(v8).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v8.md") == (
         "8df4bf7eafd304b5b8706290ffac053a6582458fec1e15f1f32b1c63afcacce7"
     )
     current = (PROMPT_DIR / "parse_v9.md").read_text(encoding="utf-8")
     # Plan 3b-3b: the parse prompt's budget.
     assert len(current) <= 16500
-    old = v8.decode("utf-8").splitlines()
+    old = v8.splitlines()
     new = current.splitlines()
     # Every parse_v8 line stays, in order, except the one example spec 5.1 replaces.
     replaced = (
@@ -1095,13 +1042,10 @@ def test_parse_v8_is_frozen_and_parse_v9_keeps_its_rules_within_the_budget():
 
 
 def test_parse_v9_is_frozen_and_parse_v10_states_the_development_run_fixes():
-    import hashlib
-
     from minemydinner.constants import CATEGORIES
 
-    v9 = (PROMPT_DIR / "parse_v9.md").read_bytes().replace(b"\r\n", b"\n")
     # parse_v9 was used by plan 3b-3b development run 1, so it must never change.
-    assert hashlib.sha256(v9).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v9.md") == (
         "6e13009d20b89ffa5c9d9d2fef09734bff7f2d64046aca37f3c157395fe41651"
     )
     current = (PROMPT_DIR / "parse_v10.md").read_text(encoding="utf-8")
@@ -1250,14 +1194,11 @@ def _parse_v11_rules() -> tuple[str, ...]:
 
 
 def test_parse_v10_is_frozen_and_parse_v11_states_every_rule_within_the_budget():
-    import hashlib
-
     from minemydinner.agent.change_text import parse_problem
 
-    v10 = (PROMPT_DIR / "parse_v10.md").read_bytes().replace(b"\r\n", b"\n")
     # parse_v10 was used by recorded runs (plan 3b-3b development runs, round 22), so it must
     # never change.
-    assert hashlib.sha256(v10).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v10.md") == (
         "8ceddc84feb6cdbed98b473bd55eeb81aa34de09c785b6b2032a74570b8309f9"
     )
     current = (PROMPT_DIR / "parse_v11.md").read_text(encoding="utf-8")
@@ -1276,20 +1217,17 @@ def test_parse_v10_is_frozen_and_parse_v11_states_every_rule_within_the_budget()
 
 
 def test_parse_v11_is_frozen_and_parse_v12_adds_two_development_run_fixes():
-    import hashlib
-
-    v11 = (PROMPT_DIR / "parse_v11.md").read_bytes().replace(b"\r\n", b"\n")
     # parse_v11 was used by plan 3b-3b Task 8 development run 1, so it must never change.
-    assert hashlib.sha256(v11).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v11.md") == (
         "862b313f8a3eb6834604848809c4a4e9010358ea151b5472e5025b33360af12b"
     )
-    v12 = (PROMPT_DIR / "parse_v12.md").read_bytes().replace(b"\r\n", b"\n")
+    v12 = (PROMPT_DIR / "parse_v12.md").read_text(encoding="utf-8")
     # parse_v12 was used by plan 3b-3b Task 8 development runs and round 23, so it must never
     # change. It was not adopted; parse_v10 ships.
-    assert hashlib.sha256(v12).hexdigest() == (
+    assert prompt_sha256(PROMPT_DIR / "parse_v12.md") == (
         "d65ef85d0f3ab1bf74e7996b9f71f69851a7b5086f5d8e2f30f31dc8a626f659"
     )
-    current = v12.decode("utf-8")
+    current = v12
     # Plan 3b-3b Task 8: the short rewrite's budget.
     assert len(current) <= 10000
     # Every rule of parse_v11 stays; three phrases of the narrower-group rule are reworded,
@@ -1478,15 +1416,13 @@ def test_fixed_messages_match_the_frontend_files(locale):
 
 
 def test_follow_up_v5_is_frozen():
-    import hashlib
-
     # Used by the plan 3b-2 (two) development runs and round 14, so it must never change;
     # the reader's next change is follow_up_v6.
-    reader = (PROMPT_DIR / "follow_up_v5.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    reader = (PROMPT_DIR / "follow_up_v5.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v5.md") == (
         "b743f267e514a580a2e2867ca028830627594353327bb1bade0896c8b69c73df"
     )
-    assert len(reader.decode("utf-8")) == 6025
+    assert len(reader) == 6025
 
 
 def test_follow_up_v5_states_the_diner_change_principles():
@@ -1520,15 +1456,13 @@ def _follow_up_v5_and_v6() -> tuple[str, str]:
 
 
 def test_follow_up_v6_is_frozen():
-    import hashlib
-
     # Used by three evaluation runs after round 14, so it must never change; the reader's
     # next change is follow_up_v7.
-    reader = (PROMPT_DIR / "follow_up_v6.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    reader = (PROMPT_DIR / "follow_up_v6.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v6.md") == (
         "5d6ce96cca5e5d7ed6862be91bb389a062489c748e91d198d0e176766bf12770"
     )
-    assert len(reader.decode("utf-8")) == 6407
+    assert len(reader) == 6407
 
 
 def test_follow_up_v6_is_within_budget():
@@ -1582,16 +1516,14 @@ def _follow_up_v6_and_v7() -> tuple[str, str]:
 
 
 def test_follow_up_v7_is_frozen():
-    import hashlib
-
     # Used by eleven evaluation runs (round 15) and shipped by plan 3b-2 (two) (user decision
     # 2026-11-29, option C), so it must never change. follow_up_v8 and follow_up_v9 came
     # after it and are frozen records; the reader's next change is follow_up_v10.
-    reader = (PROMPT_DIR / "follow_up_v7.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    reader = (PROMPT_DIR / "follow_up_v7.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v7.md") == (
         "e6b92868a56683fcd2443ea178fbf48bd472b01c477a9bc9ad626ba20fcd9bb2"
     )
-    assert len(reader.decode("utf-8")) == 6398
+    assert len(reader) == 6398
 
 
 def test_follow_up_v7_is_within_budget():
@@ -1651,15 +1583,13 @@ def _follow_up_v7_and_v8() -> tuple[str, str]:
 
 
 def test_follow_up_v8_is_frozen():
-    import hashlib
-
     # Used by three evaluation runs, so it must never change; the reader's next change is
     # follow_up_v9.
-    reader = (PROMPT_DIR / "follow_up_v8.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    reader = (PROMPT_DIR / "follow_up_v8.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v8.md") == (
         "a1dbeaaaa05eca06c6d9165b33677d2cf4f1c274faa8a45ecd29a70cd1dd62fe"
     )
-    assert len(reader.decode("utf-8")) == 6406
+    assert len(reader) == 6406
 
 
 def test_follow_up_v8_is_within_budget():
@@ -1724,15 +1654,13 @@ def _follow_up_v8_and_v9() -> tuple[str, str]:
 
 
 def test_follow_up_v9_is_frozen():
-    import hashlib
-
     # Evaluated but not adopted (user decision 2026-11-29, option C: this plan ships
     # follow_up_v7); a record, so it must never change.
-    reader = (PROMPT_DIR / "follow_up_v9.md").read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(reader).hexdigest() == (
+    reader = (PROMPT_DIR / "follow_up_v9.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v9.md") == (
         "7789b800dd257cf1dd74470f0f825728c9c21be4ebc53c3e4e7a3460081bb555"
     )
-    assert len(reader.decode("utf-8")) == 7953
+    assert len(reader) == 7953
 
 
 def test_follow_up_v9_is_within_the_raised_budget():
@@ -1820,39 +1748,33 @@ def test_follow_up_reading_schema_matches_follow_up_v7():
 
 
 def test_follow_up_v10_is_frozen_and_within_budget():
-    import hashlib
-
     # Used by a development run (20261130T064600Z), so it never changes; follow_up_v11 is its
     # next step on the same line (plan 3b-3a, approach A).
-    reader = (PROMPT_DIR / "follow_up_v10.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
-    assert hashlib.sha256(reader).hexdigest() == "d84286811932aa6a382b11921da8b86488418b78b38a43554d187d1c2d7e5d0b"
-    v10 = reader.decode("utf-8")
+    reader = (PROMPT_DIR / "follow_up_v10.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v10.md") == "d84286811932aa6a382b11921da8b86488418b78b38a43554d187d1c2d7e5d0b"
+    v10 = reader
     # Plan 3b-3a spec 3: under 8,000 characters (user, 2026-11-29).
     assert len(v10) < 8000
 
 
 def test_follow_up_v11_is_frozen():
-    import hashlib
-
     # Used by a development run (20261130T070022Z), so it never changes.
-    reader = (PROMPT_DIR / "follow_up_v11.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
-    assert hashlib.sha256(reader).hexdigest() == "30495fa69f639ea8ce02b7e9f49cf68f26f4e2f820a7003646d99ecb654be85c"
-    v11 = reader.decode("utf-8")
+    reader = (PROMPT_DIR / "follow_up_v11.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v11.md") == "30495fa69f639ea8ce02b7e9f49cf68f26f4e2f820a7003646d99ecb654be85c"
+    v11 = reader
     assert len(v11) < 8000
     # The development run of v10 changed two dishes for a "来一个 X": one target only.
     assert "whose wish_targets is exactly one dish" in v11
 
 
 def test_follow_up_v12_is_frozen_in_use_and_within_budget():
-    import hashlib
-
     # Used by round 18 (plan 3b-3a approach A), so it never changes. Shipped after rounds 19
     # and 20: the shorter rewrites v13 and v14 did not meet the standard (user, 2026-11-30).
     assert PROMPT_VERSIONS["follow_up"] == "follow_up_v12"
     assert load_prompt("follow_up") == (PROMPT_DIR / "follow_up_v12.md").read_text(encoding="utf-8")
-    reader = (PROMPT_DIR / "follow_up_v12.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
-    assert hashlib.sha256(reader).hexdigest() == "fb85889b4f261f74a9c71261d1aa5dab75e99a9708116854a4350d10c3c97207"
-    v12 = reader.decode("utf-8")
+    reader = (PROMPT_DIR / "follow_up_v12.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v12.md") == "fb85889b4f261f74a9c71261d1aa5dab75e99a9708116854a4350d10c3c97207"
+    v12 = reader
     assert len(v12) < 8000
     # v11's development run: a have-one wish still named three targets, and a name no dish
     # has was taken as a slip for an unrelated dish. v12: one replace for a have-one wish; a
@@ -1866,14 +1788,13 @@ def test_follow_up_v13_is_frozen_and_within_budget():
     """Plan 3b-3a approach C: the same rules and schema as follow_up_v12, written from scratch
     and shorter (under 6,000 characters, user 2026-11-30). Used by round 19, so it never
     changes; follow_up_v14 is its next version."""
-    import hashlib
     from typing import get_args
 
     from minemydinner.agent.follow_up import FollowUpReading
 
-    reader = (PROMPT_DIR / "follow_up_v13.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
-    assert hashlib.sha256(reader).hexdigest() == "72832c90c2f3e9c101a79f3e364fe5d740e8e62d5c6d0b1a6a48d589d9561c4d"
-    v13 = reader.decode("utf-8")
+    reader = (PROMPT_DIR / "follow_up_v13.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v13.md") == "72832c90c2f3e9c101a79f3e364fe5d740e8e62d5c6d0b1a6a48d589d9561c4d"
+    v13 = reader
     assert len(v13) < 6000
     for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
         assert f"- {kind}:" in v13
@@ -1891,14 +1812,13 @@ def test_follow_up_v14_is_frozen_and_within_budget():
     """follow_up_v13 plus two lines round 19 showed missing: a message that changes who eats is
     people even when it also asks a change (with v12's example), and a fresh start is a
     different meal instead of a change to this one. Used by round 20, so it never changes."""
-    import hashlib
     from typing import get_args
 
     from minemydinner.agent.follow_up import FollowUpReading
 
-    reader = (PROMPT_DIR / "follow_up_v14.md").read_bytes().replace(bytes([13, 10]), bytes([10]))
-    assert hashlib.sha256(reader).hexdigest() == "7239ce5e3af37855681a8670d0f9bceebd509d0caee6ab288ad0e4c66e087fe6"
-    v14 = reader.decode("utf-8")
+    reader = (PROMPT_DIR / "follow_up_v14.md").read_text(encoding="utf-8")
+    assert prompt_sha256(PROMPT_DIR / "follow_up_v14.md") == "7239ce5e3af37855681a8670d0f9bceebd509d0caee6ab288ad0e4c66e087fe6"
+    v14 = reader
     assert len(v14) < 6000
     for kind in get_args(FollowUpReading.model_fields["kind"].annotation):
         assert f"- {kind}:" in v14

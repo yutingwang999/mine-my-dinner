@@ -701,15 +701,13 @@ def test_summary_lists_cases_without_any_text(tmp_path, session, seeded):
 
 
 def test_prompt_files_hash_the_three_prompts():
-    import hashlib
-
     from minemydinner.evaluation.memory import prompt_files
     from minemydinner.memory.extraction import MEMORY_PROMPT_VERSION, PROMPT_DIR
+    from minemydinner.prompt_hash import prompt_sha256
 
     files = prompt_files()
     assert set(files) == {f"{MEMORY_PROMPT_VERSION}.md", "match_v1.md", "conflict_v1.md"}
-    expected = hashlib.sha256((PROMPT_DIR / "conflict_v1.md").read_bytes()).hexdigest()
-    assert files["conflict_v1.md"] == expected
+    assert files["conflict_v1.md"] == prompt_sha256(PROMPT_DIR / "conflict_v1.md")
 
 
 def test_main_records_prompt_files_and_cases(monkeypatch, tmp_path, session, seeded):

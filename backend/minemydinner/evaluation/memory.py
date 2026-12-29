@@ -162,6 +162,7 @@ from minemydinner.agent.request import (
     ParsedRequest,
     apply_defaults,
 )
+from minemydinner.evaluation.dictionary import dictionary_row
 from minemydinner.evaluation.planning import (
     AGENT_EVAL_TASK,
     EVAL_TASK as PLANNING_EVAL_TASK,
@@ -223,8 +224,7 @@ from minemydinner.memory.matching import (
     make_matcher,
     rank_dishes,
 )
-from minemydinner.memory.store import PREFERENCES, TastePreference
-from minemydinner.memory.store import _notes_namespace as notes_namespace
+from minemydinner.memory.store import PREFERENCES, TastePreference, notes_namespace
 from minemydinner.memory.turns import CONFLICT_TASK, MATCH_TASK
 from minemydinner.models import (
     DietaryRule,
@@ -238,6 +238,7 @@ from minemydinner.models import (
 from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.validate import validate_plan
+from minemydinner.prompt_hash import is_prompt_file, prompt_sha256
 from minemydinner.recipes.embedding import embedding_text, try_embed_recipe
 from minemydinner.seed import ensure_self_diner, seed_all
 from minemydinner.settings import app_zone, get_settings
@@ -651,7 +652,7 @@ class CallWatch:
 def preference_after_code(
     item: PreferenceItem, preferences: list[SavedPreference]
 ) -> tuple[str, str | None, str]:
-    """The action, target key and text that `apply._preference_decision` would record: an
+    """The action, target key and text that `apply.preference_decision` would record: an
     unknown target is an add; an add or replaces equal to a saved text restates it. The text
     is the saved one for a restatement (what `plan_conflicts` sends)."""
     text = item.text.strip()
@@ -1539,7 +1540,7 @@ def _answer_interrupts(graph, factory: sessionmaker[Session], config: dict, cont
     """Answer what the turn asks as the planning runner answers it by default: the diner card
     accepted as shown, a conflict question declined. Any other question stops the case. The
     stubbed plan tools raise none of them; this is a backstop. Returns "" or a note."""
-    from minemydinner.evaluation.planning import _one, diner_answer
+    from minemydinner.evaluation.planning import diner_answer
     from minemydinner.models import Ingredient
 
     for _ in range(MAX_AGENT_ANSWERS):
@@ -1550,7 +1551,9 @@ def _answer_interrupts(graph, factory: sessionmaker[Session], config: dict, cont
         kind = value.get("kind") if isinstance(value, dict) else None
         if kind == "diners":
             with factory() as session:
-                answer = diner_answer(value, "accept", lambda n: _one(session, Ingredient, n).id)
+                answer = diner_answer(
+                    value, "accept", lambda n: dictionary_row(session, Ingredient, n).id
+                )
             resume: Any = None if answer is None else answer.model_dump(mode="json")
         elif kind == "confirm_conflicts":
             resume = None
@@ -1925,16 +1928,15 @@ def _file_info(path: Path) -> dict[str, str]:
         shown = path.resolve().relative_to(REPO_ROOT).as_posix()
     except ValueError:
         shown = path.name
+    if is_prompt_file(path):
+        return {"path": shown, "sha256": prompt_sha256(path)}
     return {"path": shown, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
 def prompt_files() -> dict[str, str]:
     """The sha256 of each prompt file the run uses: the memory, match and conflict prompts."""
     names = [MEMORY_PROMPT_VERSION, MATCH_PROMPT_VERSION, CONFLICT_PROMPT_VERSION]
-    return {
-        f"{name}.md": hashlib.sha256((PROMPT_DIR / f"{name}.md").read_bytes()).hexdigest()
-        for name in names
-    }
+    return {f"{name}.md": prompt_sha256(PROMPT_DIR / f"{name}.md") for name in names}
 
 
 def case_entries(
@@ -1974,8 +1976,7 @@ def case_entries(
 def main_prompt_sha256() -> str:
     """The sha256 of the main agent's prompt file with CRLF read as LF, so the hash does not
     depend on how a checkout writes line ends."""
-    raw = (AGENT_PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md").read_bytes().decode("utf-8")
-    return hashlib.sha256(raw.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+    return prompt_sha256(AGENT_PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md")
 
 
 def agent_run_conditions(

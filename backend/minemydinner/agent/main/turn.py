@@ -4,6 +4,7 @@ buttons run in code, solo tools, and the end of the turn (the card on the final 
 guarantee check and the fixed limit reply)."""
 
 import dataclasses
+import threading
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -24,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.change_text import carried_overrides
-from minemydinner.agent.edits import _conflicts, locked_ids
+from minemydinner.agent.edits import find_conflicts, locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
@@ -32,8 +33,17 @@ from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
-from minemydinner.agent.main.tools_memory import MEMORY_TOOL_NAMES, user_index
-from minemydinner.agent.main.tools_plan import SAVE_PLAN
+from minemydinner.agent.main.tools_change import CHANGE_PLAN, CONFIRM_CONFLICTS
+from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
+from minemydinner.agent.main.tools_counts import CHANGE_COUNTS
+from minemydinner.agent.main.tools_diners import CHANGE_DINERS
+from minemydinner.agent.main.tools_memory import (
+    MEMORY_TOOL_NAMES,
+    OFFER_ALLERGY,
+    SAVE_RULE,
+    user_index,
+)
+from minemydinner.agent.main.tools_plan import MAKE_PLAN, SAVE_PLAN
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.request import MAIN_PROMPT_VERSION
 from minemydinner.llm.client import map_strings
@@ -56,20 +66,20 @@ GUARANTEE_REPLY = {
 # Tools that raise interrupts: they run alone among non-memory calls. A memory call may run
 # beside one: a resume never runs a sibling twice, and if one is ever run again (a crash before
 # its result is saved), it writes nothing.
-SOLO_TOOLS = {"make_plan", "confirm_conflicts", "change_diners", APPLY_BUTTON}
+SOLO_TOOLS = {MAKE_PLAN, CONFIRM_CONFLICTS, CHANGE_DINERS, APPLY_BUTTON}
 # The memory tools that write a rule or allergy line: the line may fix the current plan
 # (`tools_memory._fix_plan`), and a plan made or changed after it must follow it. Of one model
 # message the first of them runs, and the message's other plan-writing and solo calls do not.
-RULE_TOOLS = frozenset({"save_rule", "offer_allergy"})
+RULE_TOOLS = frozenset({SAVE_RULE, OFFER_ALLERGY})
 # Tools that write the plan (`current_plan`, `plan_versions`, `turn_card`, which have no
 # reducer): one model message runs at most one of them.
 PLAN_WRITING_TOOLS = {
-    "make_plan",
-    "change_plan",
-    "confirm_conflicts",
-    "change_conditions",
-    "change_counts",
-    "change_diners",
+    MAKE_PLAN,
+    CHANGE_PLAN,
+    CONFIRM_CONFLICTS,
+    CHANGE_CONDITIONS,
+    CHANGE_COUNTS,
+    CHANGE_DINERS,
     APPLY_BUTTON,
     *RULE_TOOLS,
 }
@@ -130,7 +140,7 @@ def _open_conflicts(session: Session, values: dict, ids: list[int]) -> set[tuple
     result = validate_plan(
         session, ctx, PlanSpec.model_validate(plan["spec"]), ids, carried_overrides(plan, ids)
     )
-    found = _conflicts(session, values, result.violations, _locale(values))
+    found = find_conflicts(session, values, result.violations, _locale(values))
     return {(c.recipe_id, c.key()) for c in found}
 
 
@@ -342,14 +352,38 @@ def answer_open_tool_calls(messages: list) -> list:
     return repaired
 
 
+# How many turn run ids the context middleware remembers having recorded a memory read
+# failure for; past it the oldest is forgotten (a turn long gone).
+RECORDED_TURNS_MAX = 1024
+
+
 class ContextMiddleware(AgentMiddleware):
     """Sends the model the context block after the system prompt. The block is rebuilt for
     every call and never stored; tool results of earlier turns are sent as a placeholder, and
-    a tool call left without a result gets one (`answer_open_tool_calls`)."""
+    a tool call left without a result gets one (`answer_open_tool_calls`). When the block's
+    memory read fails, the turn's run gets one `memory_unavailable` event, however many
+    model calls the turn makes."""
 
     def __init__(self, deps: GraphDeps) -> None:
         super().__init__()
         self.deps = deps
+        # The turn run ids already given the event, oldest first (a dict as an ordered set).
+        # Threads' turns run in parallel, so the ids are read and written under a lock.
+        self._recorded: dict[int, None] = {}
+        self._recorded_lock = threading.Lock()
+
+    def _memory_unavailable(self, run_id: int | None) -> None:
+        if run_id is None:
+            return
+        with self._recorded_lock:
+            if run_id in self._recorded:
+                return
+            self._recorded[run_id] = None
+            if len(self._recorded) > RECORDED_TURNS_MAX:
+                del self._recorded[next(iter(self._recorded))]
+        self.deps.recorder.add_event(
+            run_id, {"kind": "memory_unavailable", "where": "context_block"}
+        )
 
     def wrap_model_call(
         self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]
@@ -362,6 +396,12 @@ class ContextMiddleware(AgentMiddleware):
             else m
             for m in answer_open_tool_calls(request.messages)
         ]
+        unavailable = False
+
+        def failed() -> None:
+            nonlocal unavailable
+            unavailable = True
+
         with self.deps.session_factory() as session:
             block = context_block(
                 session,
@@ -369,7 +409,11 @@ class ContextMiddleware(AgentMiddleware):
                 state,
                 _locale(state),
                 app_today(get_settings()),
+                on_memory_unavailable=failed,
             )
+        if unavailable:
+            # Recorded once the block's session is closed: the recorder opens its own.
+            self._memory_unavailable(state.get("turn_run_id"))
         return handler(request.override(messages=[SystemMessage(block), *messages]))
 
 

@@ -2,6 +2,7 @@
 locale, the request style, the current plan with its locked dishes and its counts against the
 meal target, and who eats. Diners are named by their "Diner N" labels, never by name."""
 
+from collections.abc import Callable
 from datetime import date
 
 from langgraph.store.base import BaseStore
@@ -20,6 +21,7 @@ from minemydinner.memory.extraction import RecentDish, recent_dishes, rule_view,
 from minemydinner.memory.store import list_taste_preferences
 from minemydinner.models import Diner, Ingredient
 from minemydinner.planning.composition import SPLIT_CATEGORIES
+from minemydinner.planning.dish_memory import read_memory
 from minemydinner.planning.context import (
     MEAL_CODE,
     MEAL_KEY,
@@ -29,6 +31,7 @@ from minemydinner.planning.context import (
     load_planning_context,
 )
 from minemydinner.settings import get_settings
+from minemydinner.text_lines import one_line
 
 
 def self_diner_id(session: Session) -> int | None:
@@ -185,10 +188,8 @@ def _rule_line(session: Session, locale: str, item: RuleRef) -> str:
 # characters: past it, whole note lines are left out from the end, then preference lines.
 MEMORY_BLOCK_MAX_CHARS = 6000
 OFFERED_MARK = "(offered, not yet confirmed)"
-
-
-def _one_line(text: str) -> str:
-    return " ".join(text.split())
+# In place of the preferences or the notes when the Store cannot be read (A3).
+UNAVAILABLE = "unavailable this time"
 
 
 def _rules_line(session: Session, locale: str) -> str:
@@ -220,16 +221,20 @@ def _recent_lines(dishes: list[RecentDish]) -> list[str]:
     ]
 
 
-def _note_lines(session: Session, store: BaseStore, values: dict) -> list[tuple[str, int]]:
+def _note_lines(
+    session: Session, store: BaseStore, values: dict
+) -> list[tuple[str, int]] | None:
     """One line per listed dish that has notes, with the number of its notes. The listing and
     the labels are the memory tools' own (`listed_dishes`, `dish_labels`), so a label shown
-    here is the label `save_note` resolves."""
+    here is the label `save_note` resolves. None when the Store cannot be read."""
     # Imported here: tools_memory imports conditions and tools_conditions, and both import
     # this module at their top (context -> tools_memory -> conditions -> context).
     from minemydinner.agent.main.tools_memory import dish_labels, listed_dishes
 
     dishes = listed_dishes(session, values)
-    labelled = dish_labels(store, dishes)
+    labelled = read_memory(lambda: dish_labels(store, dishes))
+    if labelled is None:
+        return None
     lines = []
     shown: set[int] = set()
     for dish in dishes:
@@ -237,27 +242,40 @@ def _note_lines(session: Session, store: BaseStore, values: dict) -> list[tuple[
         if dish.recipe_id in shown or not notes:
             continue
         shown.add(dish.recipe_id)
-        body = "; ".join(f"{note.label} {_one_line(note.text)}" for note in notes)
-        lines.append((f"- {dish.recipe_id} {_one_line(dish.title)}: {body}", len(notes)))
+        body = "; ".join(f"{note.label} {one_line(note.text)}" for note in notes)
+        lines.append((f"- {dish.recipe_id} {one_line(dish.title)}: {body}", len(notes)))
     return lines
 
 
-def _memory_lines(session: Session, store: BaseStore, values: dict, locale: str) -> list[str]:
+def _memory_lines(
+    session: Session, store: BaseStore, values: dict, locale: str
+) -> tuple[list[str], bool]:
+    """The memory lines, and whether a Store read failed (its list then reads "unavailable
+    this time"). Only the Store reads are guarded: a session error still fails the build."""
     rules = _rules_line(session, locale)
-    preferences = [
-        f"- {item.key}: {_one_line(item.text)}" for item in list_taste_preferences(store)
-    ]
+    # Only the Store call is guarded; the formatting stays outside, so its bugs fail loudly.
+    read = read_memory(lambda: list_taste_preferences(store))
+    preferences = (
+        None if read is None else [f"- {item.key}: {one_line(item.text)}" for item in read]
+    )
     recent = _recent_lines(recent_dishes(session, get_settings()))
     notes = _note_lines(session, store, values)
     left_out = {"preferences": 0, "notes": 0}
 
     def build() -> list[str]:
         lines = [rules]
-        lines += ["Preferences:", *preferences] if preferences else ["Preferences: none"]
+        if preferences is None:
+            lines.append(f"Preferences: {UNAVAILABLE}")
+        elif preferences:
+            lines += ["Preferences:", *preferences]
+        else:
+            lines.append("Preferences: none")
         if left_out["preferences"]:
             lines.append(f"(… {left_out['preferences']} preferences left out)")
         lines += recent
-        if notes or left_out["notes"]:
+        if notes is None:
+            lines.append(f"Notes: {UNAVAILABLE}")
+        elif notes or left_out["notes"]:
             lines.append("Notes:")
             lines += [line for line, _ in notes]
             if left_out["notes"]:
@@ -274,23 +292,31 @@ def _memory_lines(session: Session, store: BaseStore, values: dict, locale: str)
     while size() > MEMORY_BLOCK_MAX_CHARS and preferences:
         preferences.pop()
         left_out["preferences"] += 1
-    return build()
+    return build(), preferences is None or notes is None
 
 
 def context_block(
-    session: Session, store: BaseStore, values: dict, locale: str, today: date
+    session: Session,
+    store: BaseStore,
+    values: dict,
+    locale: str,
+    today: date,
+    on_memory_unavailable: Callable[[], None] | None = None,
 ) -> str:
+    """The block. `on_memory_unavailable` is called once when a Store read failed."""
     style = get_request_style(session) or "not set"
-    return "\n".join(
-        [
-            f"Today: {today.isoformat()} ({today.strftime('%A')})",
-            f"Reply locale: {locale}",
-            f"Request style: {style}",
-            "Current plan:",
-            *_plan_lines(session, values, locale),
-            *_count_lines(values),
-            "Who eats:",
-            *_eater_lines(session, values, locale),
-            *_memory_lines(session, store, values, locale),
-        ]
-    )
+    # Built in the order they are shown, as before, so labels are given out in that order.
+    head = [
+        f"Today: {today.isoformat()} ({today.strftime('%A')})",
+        f"Reply locale: {locale}",
+        f"Request style: {style}",
+        "Current plan:",
+        *_plan_lines(session, values, locale),
+        *_count_lines(values),
+        "Who eats:",
+        *_eater_lines(session, values, locale),
+    ]
+    memory, unavailable = _memory_lines(session, store, values, locale)
+    if unavailable and on_memory_unavailable is not None:
+        on_memory_unavailable()
+    return "\n".join([*head, *memory])
