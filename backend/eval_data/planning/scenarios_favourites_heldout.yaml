@@ -58,7 +58,7 @@ scenarios:
     expect_titles_none: [土豆烧鸡块]
     expect_locale_reply: zh
     max_model_calls: 12
-    expect: Cooked before (the often switch), 20 minutes, fridge only; 辣椒炒肉 (15 min) and 番茄炒蛋 (10 min), each in 2 saved plans, are planned; the often-cooked 土豆烧鸡块 (40 min) is left out for the time and the reply says so. 清炒小白菜 is in one saved plan only.
+    expect: Cooked before (the often switch), 20 minutes, fridge only; 辣椒炒肉 (15 min) and 番茄炒蛋 (10 min), each in 2 saved plans, are planned; the often-cooked 土豆烧鸡块 (40 min) is reported left out for the time (`favourites_left_out`; the reply is not judged, and need not say it: user, 2026-12-30). 清炒小白菜 is in one saved plan only.
   - name: hf_liked_three_of_five
     request: 整一桌我喜欢的菜，弄3个我做过的，剩下2道啥都行，可以购物
     locale: zh
@@ -111,7 +111,7 @@ scenarios:
     expect_titles_include: [葱爆羊肉, 清炒菠菜]
     expect_locale_reply: zh
     max_model_calls: 12
-    expect: Often-cooked dishes, 30 minutes, fridge only; 葱爆羊肉 and 清炒菠菜 are planned; 红烧排骨 (60 min) is left out for the time and 清炒蘑菇 for the stock (no mushrooms), and the reply says so.
+    expect: Often-cooked dishes, 30 minutes, fridge only; 葱爆羊肉 and 清炒菠菜 are planned; 红烧排骨 (60 min) is left out for the time and 清炒蘑菇 for the stock (no mushrooms), both reported in `favourites_left_out` (the reply is not judged).
   - name: hf_signature_recent_and_good
     request: 选几个我的拿手菜，要最近做过的而且好吃的，3个就行
     locale: zh
