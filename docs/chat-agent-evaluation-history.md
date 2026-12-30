@@ -458,3 +458,5 @@ Largest call input 19,481 tokens (the budget is 32,000).
 - Every new miss is a main-agent choice in a request with no favourites; none involves the `favourites` field or the planner's favourites lines.
 
 **Cost:** $0.117 cache-aware (baseline $0.007, counts $0.012, plan2a $0.020, diners $0.022, parse $0.038, own_rules $0.018).
+
+**Decision (user, 2026-12-30):** run-to-run variation, no regression of record; no control run on `main`. Next, the held-out set.
