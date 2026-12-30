@@ -49,13 +49,13 @@ Counts per section (2026-12-29; every row recounted from the status tags):
 | Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 4 |
 | Deferred from the T1.6 memory_v3 plan | 6 | 5 | 3 | 0 |
 | From the main agent design | 2 | 0 | 0 | 0 |
-| Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
+| Deferred from the main agent plan 1 | 31 | 0 | 0 | 4 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 24 | 0 | 0 | 9 |
 | Deferred from the main agent memory plan | 16 | 1 | 1 | 3 |
 | Deferred from the main agent memory-in-planning plan | 19 | 0 | 0 | 10 |
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
-| **Total** | **343** | **48** | **12** | **163** |
+| **Total** | **342** | **48** | **12** | **164** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1407,8 +1407,15 @@ Minor findings deferred during the task reviews of the main agent plan 1 (the ag
 - `Open` **The agent-engine evaluation test does not compare against a workflow run of the same scenario (Task 7 review) (→ plan 4).** No test runs the same scenario on the agent engine and on the workflow engine and compares the two.
 - `Open` **`results.jsonl` has two entries per scenario with `--engine both` (Task 7 review) (→ before `notes_review.py` is next used on a `both` run).** `evaluation/notes_review.py` must tell the two engines' entries apart, or its rows mix them.
 - `Open` **The workflow node name `present_plan` is a literal in two places (Task 7 review) (→ the next change to the evaluation wrapper).** `evaluation/planning.py` compares the node name `"present_plan"` as a literal in its agent wrapper, and the workflow graph (`agent/graph.py`) has the same literal; a shared constant would keep them together.
-- `Open` **Change turns on the agent engine make no planner run, so follow-up scenarios read as turn "none" (Ruling 11) (→ plan 4).** `change_plan` and `confirm_conflicts` write no `PlanningRun` of the planner, so the evaluation's revision scoring, which looks at the judged turn's planner run, finds none for a follow-up scenario judged as a revision. Scoring that suits the agent engine belongs to plan 4.
 - `Open` **Transcript titles repeat the previous card on a turn without its own card (Task 7 report) (→ the next change to `transcripts` in `evaluation/planning.py`).** In `transcripts.md` the dishes listed after a turn are the newest card's, so a turn that made no card of its own shows the previous turn's dishes again.
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **Change turns on the agent engine make no planner run, so follow-up scenarios read as turn "none" (Ruling 11) (→ plan 4).** `change_plan` and `confirm_conflicts` write no `PlanningRun` of the planner, so the evaluation's revision scoring, which looks at the judged turn's planner run, finds none for a follow-up scenario judged as a revision. Scoring that suits the agent engine belongs to plan 4.
+  - Status (2026-12-30): done on branch `feat/phase-1-agent-change-scoring`. An agent turn's kind and route come from the tools the main agent called (`evaluation/agent_turn.py`), so change turns are scored; the skipped checks are listed in `docs/local-development.md`.
+
+</details>
 
 ## Deferred from the main agent plan 2a
 
@@ -1483,12 +1490,15 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **Agent wording after count results (browser check of the dish counts plan) (→ plan 4, `main_v4`).** (1) After `change_diners` with `defaults_moved` and a soup gap, the agent asked whether to add a soup instead of filling the gap with `change_plan` (acceptable, but `main_v3` says to fill gaps). (2) On a `no_plan` result short only of a soup it said "主菜的部分应该没问题" without evidence. (3) A stray space in "你 的规则不变", and "人数据默认设的" for "人数是按默认设的".
 - `Open` **Recipe data seen in the browser check of the dish counts plan (→ library data cleanup).** "肉末" in 肉末茄子煲 is linked to 牛肉末, and 蒜苗炒肉 lists both 猪肉 and 牛肉 for its "肉", so "不要牛肉" removes or flags both; 炒蘑菇 is typed `meat dish`. The conflict checks are right for the data; the data is doubtful.
 - `Open` **The agent changes the counts unasked (chat agent evaluation round 2) (→ plan 4, `main_v4`; maybe a code guard).** diner_changes `total_raised_on_the_card`: the user stated two dishes, then a fourth person joined. `change_diners` kept the target at 2 (decision 5), but the model then called `change_counts` `add` one meat and one vegetable dish by itself and filled them, although `main_v3` says to change the target only when the user asks. Code cannot tell whether the user asked; the prompt needs a sharper rule and an example ("人多了" → ask, never `change_counts`).
+  - Status (2026-12-30): now checked: follow-ups that state no count in the development sets carry `expect_tools_not_called: [change_counts]`. Still `Open`: the agent is not fixed.
 - `Open` **diner_changes expectations encode the workflow's count rule (chat agent evaluation round 2) (→ plan 4, the agent's own scoring).** The set's scenarios state counts in the first message ("两个菜") and expect the counts to move with the people (a soup or a dish added). On agent threads decision 5 keeps a stated target and the agent asks instead, so `friend_joins_rule_breaks_unlocked`, `join_after_a_solo_plan`, `join_breaks_most_dishes_made_again` and `join_plus_removal` (new misses in round 2) and `guest_without_rule_moves_the_count`, `person_leaves_runner_unticks`, `only_me_after_a_shared_set`, `skipped_follow_up_card` (already misses) fail by design. These scenarios need per-engine expectations, or the design's rule for stated counts needs revisiting for headcount changes.
   - Status (2026-12-06): the user decided the agent's behaviour is right: on a stated target, a headcount change keeps the target and the agent asks. Decision 5 stands; these scenarios get agent expectations (target kept, a question about adding or removing a dish, no dish changed for the count) with plan 4's scoring of agent change turns.
+  - Status (2026-12-30): `agent_expect` is written for 11 scenarios: ten in `scenarios_diner_changes.yaml` (`friend_joins_rule_breaks_unlocked`, `guest_without_rule_moves_the_count`, `join_after_a_solo_plan`, `join_breaks_most_dishes_made_again`, `person_leaves_runner_unticks`, `only_me_after_a_shared_set`, `join_plus_removal`, `friend_joins_rule_breaks_locked`, `total_raised_on_the_card`, `invite_a_few_more_friends`) and `unnamed_person_joins` in `scenarios_parse.yaml`. The user approved the four beyond those named above on 2026-12-30. `skipped_follow_up_card` has none, because its message asks for the soup itself. The agent form cannot require the question, since a text question on a `change_diners` turn is not counted. Kept `Open` until the baseline round is read.
 - `Open` **The agent asks instead of calling `change_diners` for "a few more friends" (chat agent evaluation round 2) (→ plan 4, `main_v4`).** `invite_a_few_more_friends` ("我再叫几个朋友过来"): the agent asked how many and their rules in text; no diner card was shown, which is the place that asks. Passed in round 1 (`main_v2`).
 - `Open` **The agent credits a hand add's count to the headcount (chat agent evaluation round 2) (→ plan 4, `main_v4`).** `friend_joins_rule_breaks_locked`: the target was 3 because the user had added a dish by hand (decision 11); after `change_diners` the reply said "按人数现在菜数调到 3 道". The result carries no `defaults_moved`, so the reply should not say the people moved the counts.
 - `Open` **"不要素菜" read as an ingredient avoidance (chat agent evaluation rounds 0 and 2) (→ plan 4, `main_v4` example).** counts `three_dishes_no_vegetable_shopping`: `make_plan` got `meal_avoid` ["素菜"] and `avoid_groups` vegetable along with `vegetable_dishes` 0, so every dish with any vegetable was excluded and only two meat dishes were left. Round 1 filled it right; round 0 made the same mistake. Neither `main_v2` nor `main_v3` says that a dish type is a count, not an avoidance.
 - `Open` **Extra searches after `make_plan` reports the meal cannot be made (chat agent evaluation round 2) (→ plan 4, `main_v4`).** counts `three_dishes_at_most_one_vegetable_fridge`: after `make_plan`'s `no_plan` the agent called `get_inventory` and `search_recipes` three times to check, 6 model calls against the scenario's limit of 3; its answer was right.
+  - Status (2026-12-30): now checked on every agent turn: a `search_recipes` call after a `no_plan` result fails the scenario. Still `Open`: the agent is not fixed.
 
 <details>
 <summary>Closed items (9)</summary>

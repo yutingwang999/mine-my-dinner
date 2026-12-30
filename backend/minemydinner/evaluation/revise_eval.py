@@ -699,17 +699,29 @@ def rule_broken(facts: TurnFacts) -> set[int]:
     return {i for i, reason in facts.breaking.items() if reason in RULE_BREAKS}
 
 
+def excused_titles(scenario: Any, facts: TurnFacts) -> set[str]:
+    """The locked titles the scenario's own keys let go: expect_removed (`removal_titles`),
+    and on an agent turn also expect_removed_any, both also inside expect_any_of entries."""
+    allowed = removal_titles(scenario)
+    if facts.agent:
+        allowed |= set(scenario.expect_removed_any)
+        for entry in scenario.expect_any_of:
+            allowed.update(entry.get("expect_removed_any") or [])
+    return allowed
+
+
 def locked_removed(scenario: Any, facts: TurnFacts) -> list[str]:
     """Locked dishes a revision removed without their quote, rule or avoidance (plan 3b-2
     spec 6; target 0): a locked dish may go when the reading removed it with a quote from the
     turn's own message that the frame acted on, when the frame found it breaking a diner
     rule or this meal's avoidance (never stock, cookware or the time limit, spec 5.4), or
-    when the scenario expects it removed. Only a revision is judged: a new plan starts from
+    when the scenario expects it removed (on an agent turn, also when expect_removed_any
+    names it). Only a revision is judged: a new plan starts from
     scratch by design."""
     # Revision turns only (controller ruling): a new plan drops hand edits by design (spec 5.1).
     if facts.turn != "revision" or facts.before is None or facts.after is None:
         return []
-    allowed = removal_titles(scenario)
+    allowed = excused_titles(scenario, facts)
     justified = rule_broken(facts) | quoted_ids(facts)
     return [
         facts.before[i]
@@ -1036,12 +1048,15 @@ def locked_left(facts: TurnFacts) -> list[str]:
 
 def _locked_people_failures(scenario: Any, facts: TurnFacts) -> list[str]:
     """On a turn with a follow-up card a locked dish leaves only for a rule or a reading
-    removal with a quote (spec 5.4); the scenario's expected removals excuse nothing. A dish
-    the older locked check names is said there only."""
+    removal with a quote (spec 5.4); on the workflow the scenario's expected removals excuse
+    nothing. An agent turn records no rule or reading, so there the titles the scenario's own
+    keys let go (`excused_titles`) are excused. A dish the older locked check names is said
+    there only."""
     if not facts.follow_up_card:
         return []
     said = set(locked_removed(scenario, facts))
-    found = [t for t in locked_left(facts) if t not in said]
+    excused = excused_titles(scenario, facts) if facts.agent else set()
+    found = [t for t in locked_left(facts) if t not in said and t not in excused]
     return [f"locked dishes removed on a people turn without a rule or a quote: {found}"] if found else []
 
 

@@ -161,6 +161,38 @@ Follow-ups on a plan are judged in two layers (plan 3b-2 design, section 6):
 - `expect_some_next_action: bool`: true, the judged turn's shown card offers at least one next action (any kind); false, it offers none. (`expect_next_actions` names actions that must all be offered.)
 - `button_before: <action>` presses that next-action button of the newest card after the first message, before `first_plan` and the follow-up, so the follow-up is a message after a button (it needs `follow_up`; a card that does not offer it stops the scenario, not as expected).
 
+Turns on the agent engine (`--engine agent` or `both`) are judged with the same scenario keys. The judged turn's facts come from the tools the main agent called in it, read from the thread's messages (`evaluation/agent_turn.py`); the workflow's judging is unchanged.
+
+| Tools called in the turn | Turn kind | Route |
+|---|---|---|
+| `make_plan` (with or without others) | `plan` | `plan` |
+| else `change_plan`, `confirm_conflicts`, `change_conditions`, `change_counts`, `change_diners` or `apply_button` | `revision` | `revise` |
+| else | `none` | `other` |
+
+- "Called" means attempted, whatever the result (refused, failed, no-op, or arguments that could not be read). A button turn is recognized by the `apply_button` call that code injects. A plan turn is judged on the planner's run; a revision on the agent's own turn record (passed, and the checks below).
+- A question is a card that pauses the turn (as on the workflow), a `make_plan` result with status `needs_answers`, or a turn that called none of the tools in the table and whose last reply holds `？` or `?` (a question "by text"). A turn that called one of those tools asks by text in no case. As on the workflow, `expect_question` on a follow-up also needs no new plan version.
+- Stated counts on a revision are read from the last plan or change result that reports them: any non-zero `count_gaps` or `count_surplus` is a must failure, unless `target_from_defaults` is true.
+- A locked dish removed on a revision is excused only when `expect_removed` or `expect_removed_any` names it (also inside `expect_any_of`, and also on a turn with a follow-up diner card); there is no reading to quote.
+- Tool checks: `expect_tools_not_called` (below), and on every agent turn a `search_recipes` call made after a `make_plan` result with status `no_plan` had been seen (a later model message) is a failure. The development sets put `expect_tools_not_called: [change_counts]` on follow-ups whose message states no count; a follow-up that does state one has a `# counts stated:` comment.
+
+Skipped on agent revisions, because the agent records nothing that corresponds:
+
+- the frame's bound counts;
+- "not in the library" said for a library dish (read from the workflow's change record);
+- the recorded unmet wish (`expect_wish_unmet` is still judged, from the card and the code-written sentences; a wish worded only in the agent's own reply is not detected);
+- the frame and reading parts of the allowed changes (the scenario's own keys decide);
+- the stated counts, when no plan or change result reports them.
+
+On any agent turn that made no planner run (a revision, an answer, or a `make_plan` that returned `needs_answers`), the favourites keys (`expect_favourites`, `expect_favourites_left_out`) are not judged and are recorded as skipped (`favourites`).
+
+`expect_request_kept` reads the planner run's parsed request on a plan turn and the thread's current request otherwise. With no request on the thread it is skipped, not failed, also inside `expect_any_of` entries. Of the skips, `summary.json` records only `stated counts`, `expect_request_kept` and `favourites` by name (`skipped_checks`).
+
+Scenario keys for the agent engine (also defined in the header of `scenarios_revise.yaml`):
+
+- `expect_tools_not_called: [tool names]`: the judged turn must not call these main agent tools. The workflow never reads it.
+- `agent_expect: {expect_...: value}`: `expect_*` keys that replace the scenario's own on the agent engine, for every check. Only for a difference from the workflow that the user approved.
+- `agent_why`: the approval and its date; required with `agent_expect`, and refused without it.
+
 Two automatic checks run on every scenario and count as mismatches:
 
 - `nickname sent`: a saved friend's nickname (from `friends`) in any model-bound message, that is the content and tool-call arguments of the non-system `messages` of every `model_call` event (route, parse, and planner) of every planning run of the thread. System prompts are skipped: they are fixed text the nickname replacement leaves as written, and their examples hold names. An occurrence inside a longer food word ("鱼" in "鲈鱼") does not count, the same rule the nickname replacement follows. A guest saved as a friend on the card is not checked: the parse saw their name as a guest's before the card, which the design accepts.
@@ -200,6 +232,15 @@ A run folder holds no copy of the prompts or the tool and answer schemas. To see
 - A prompt: `conditions.prompt_versions` names each version; the text is in `backend/minemydinner/agent/prompts/` (used versions are frozen). `conditions.prompt_files` has the SHA-256 of each file, and `git_commit` the commit.
 - A schema or tool set: `conditions.schema_versions.<surface>` is the fingerprint, and the file `backend/eval_data/planning/schemas/<surface>_<fingerprint>.json` (committed) holds exactly the content it is computed from. A run writes the file only when it does not exist yet. Hashing a file's content again gives the fingerprint in its name. Older summaries carry only `tools_version` and `pick_tools_version`: look up `planner_<tools_version>.json` and `pick_<pick_tools_version>.json`. The `revise_*` files archive the retired revise step's answer schema; their names are the old versions, which were hashed over more than the file holds.
 
+A saved run can be judged again against the current scenario files, to check an expectation change without a model call (it opens no database and writes nothing):
+
+```powershell
+cd backend
+& $py -m minemydinner.evaluation.rejudge eval_data/planning/runs/<run id> --scenarios eval_data/planning/scenarios_diner_changes.yaml --library eval_data/planning/library_revise.yaml
+```
+
+It prints the scenarios whose result changed, with their failures, then the number re-judged, changed and not re-judged. It reads each scenario's `judge_inputs` in `results.jsonl`, so a run made before they were saved cannot be re-judged, and check-only scenarios have none. The diner card, rule, memory and nickname checks were computed during the run from the database and keep their saved result, so a change to their keys needs a new run. It exits with 2 when a file cannot be read.
+
 How to read the metrics in `summary.json`:
 
 - `model_time_ms` is the sum of one scenario's model-call latencies. `wall_ms` is the scenario from start to finish, with database and tool time included. `per_call_ms` covers the individual model calls (`planning_eval` task), not scenarios.
@@ -209,6 +250,7 @@ How to read the metrics in `summary.json`:
 - `metrics.roles` lists the role of the scenario file (its top-level `role:` key: `development`, `regression` or `held-out`; `unset` when the file states none). `outcomes.as_expected_by_role` gives `as_expected` per role, so a regression set never counts toward the held-out rate; scenarios with `deferred_to` are counted apart in `outcomes.deferred`.
 - `revisions` covers the change turns (since plan 3b-2 the reader, frame and picker path; a turn whose run records `revision`; before it, the revise step): `pass_rate` (the share that made a new version), `locked_removed` (locked dishes removed without their quote, rule or avoidance; target 0; also a must check), `avg_changed`, and `avg_turn_model_calls` / `max_turn_model_calls` (the model calls of each change turn; target at most 2.5 on average and 7 at most; when a next-action button follows a follow-up change, that change counts as a change turn too, and the scenario lists its calls in `earlier_revise_calls`).
 - `two_layers` (plan 3b-2): `must_violations` (must lines over every scenario, deferred ones included; one fault gives one line where cheap; target 0) and `must_violation_scenarios` (scenarios with at least one); only the judged turn is must-checked, so with `button_after` the follow-up before the button is not (the thread's shown texts are); `unnecessary_questions` over `change_allowed_follow_ups` (the rated follow-up scenarios whose keys accept a change), with `unnecessary_question_rate` (target at most 0.2).
+- Runs with agent-engine outcomes also have `text_questions` (turns that asked by text) and `skipped_checks` (check name to number of runs) in each metrics group, and `agent_tools` (the judged turn's calls in order), `question_by_text` and `skipped_checks` on each agent scenario entry. A workflow-only run has none of these keys. `route_as_expected` compares the engines directly.
 - `change_path` (plan 3b-2): `reader_calls`, `picker_calls` (each model call of the picker), `picker_attempts` and `frame_ignored` (parts of a reading the frame builder set aside, such as a dish id not in the plan), over every run of every scenario. An "other" reply makes no planning run, so its reader call is counted from the turn. Each scenario lists the same counts, its `must_failures`, `change_allowed` and `unnecessary_question`.
 - `replies` counts, over every scenario: `zero_dishes_shown` (a reply or unmet text says the plan has "0 道菜" / "0 dishes"; target 0), `wish_unmet_not_said` (a scenario with `expect_wish_unmet: true` whose reply gave no code-written sign that the wish was not met; target 0), `buttons` (as expected / total over scenarios that press a next-action button with `button_after`), `fallbacks` (attempts whose dishes code picked because the planner gave no answer) and `fallback_scenarios`. Every follow-up key (`button_after`, `expect_wish_unmet`, and the others) is described in the header of `scenarios_revise.yaml` and in `Scenario` (`evaluation/planning.py`).
 - `notes` (in every group) checks the model's own note of each shown plan (design 5.5 of the chat page redesign; the fixed closest-attempt text is left out): `checked` is the number of notes, `flags` counts each flag, and `flagged_rate` is the share of notes with at least one of `outside_dish`, `counts_dishes`, or `wrong_locale`. `multi_sentence` is counted in `flags` but left out of `flagged_rate`: it measures only the one-sentence rule and is reported separately. The flags are `outside_dish` (a library dish that is not in the plan is named), `counts_dishes` (a number next to 道, 个菜, 荤, 素, dish, meat, or vegetable), `multi_sentence` (more than one sentence), and `wrong_locale` (the same rule as `expect_locale_reply`). The checks are heuristics: read the flagged notes before trusting a rate. `counts_dishes` in particular matches number and dish-word patterns, so it is a hint, not a ranking metric. In round 7 the note checks disagreed widely with the user's ratings (see "Model comparison" in `docs/planning-evaluation-history.md`); the user's ratings decide note quality. Each scenario in `summary.json` lists its flags (`note_flags`); the note text is only in `results.jsonl` (`reply_note`).

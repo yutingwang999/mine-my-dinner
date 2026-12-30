@@ -27,6 +27,29 @@ Favourites keys (the main agent's `make_plan` switch; judged on the judged turn'
 `expect_request_kept` may also name `favourites`, read from the run's request.
 The two favourites keys are checked on the agent engine only; the workflow (no switch)
 ignores them.
+
+Agent turns (`evaluation/agent_turn.py`) are judged from the tools the main agent called, read
+from the thread's messages. `make_plan` makes the turn a plan (route plan); else a change tool
+or `apply_button` a revision (revise); else an answer (other). A question is a pausing card, a
+`needs_answers` result, or a `？`/`?` in the reply of a turn without those tools. A revision's
+stated counts are read from its last plan or change result (not when the target is from the
+defaults), a locked dish may go only when `expect_removed` or `expect_removed_any` names it
+(also on a turn with a follow-up diner card), and a `search_recipes` call after a seen
+`no_plan` result fails every agent turn.
+
+Skipped on agent revisions, for lack of a record: the frame's bound counts, "not in the
+library" said for a library dish, the recorded unmet wish, the frame and reading parts of the
+allowed changes, and the stated counts when no result reports them. `expect_request_kept` is
+skipped when the thread holds no request.
+
+On any agent turn that made no planner run (a revision, an answer, or a `make_plan` that
+returned `needs_answers`), the favourites keys are not judged and are recorded as skipped.
+
+Keys: `expect_tools_not_called` (tools the judged turn must not call); `agent_expect`
+(`expect_*` keys that replace the scenario's own on the agent engine), which needs `agent_why`.
+`summary.json` of a run with agent outcomes adds `text_questions`, `skipped_checks` and, per
+agent scenario, `agent_tools` and `question_by_text`. A saved run is judged again, without a
+model call, by `python -m minemydinner.evaluation.rejudge` (see `docs/local-development.md`).
 """
 
 import argparse
@@ -918,9 +941,15 @@ def judge_turn(
         ingredient_names=ingredient_names,
     )
     failures += inputs.diner_checks
-    failures += favourites_failures(
-        scenario, inputs.run_request, inputs.run_events, agent=inputs.engine == "agent"
-    )
+    if turn is not None and not inputs.run_request:
+        # No planner run on the turn (a revision, an answer, or a make_plan that stopped to
+        # ask): there is no parsed request whose favourites could be judged.
+        if scenario.expect_favourites is not None or scenario.expect_favourites_left_out:
+            skipped.append("favourites")
+    else:
+        failures += favourites_failures(
+            scenario, inputs.run_request, inputs.run_events, agent=inputs.engine == "agent"
+        )
     # Plan 3b-2 spec 6: what must never be wrong, on every scenario ("0 dishes" among it,
     # plan 3b-1b spec 5.6); a must failure also makes the scenario not as expected.
     must = must_failures(scenario, inputs.facts, library_titles)
@@ -3223,7 +3252,10 @@ METRICS_BASIS = (
     "reply of a turn without those tools is a question (text_questions counts the latter). "
     "On agent revisions the frame's bound counts, \"not in the library\" said for a library "
     "dish, the recorded unmet wish and the frame and reading parts of the allowed changes "
-    "are not checked, and skipped_checks counts the checks left out for lack of a record. "
+    "are not checked, and a locked dish that expect_removed or expect_removed_any names may "
+    "go (on a diner-card turn too). On any agent turn with no planner run (a revision, an "
+    "answer, or a make_plan that returned needs_answers) the favourites keys are not "
+    "judged. skipped_checks counts the checks left out for lack of a record. "
     "Every turn record is saved in results.jsonl. With engine both, each engine has its own "
     "metrics and scenarios under `engines`."
 )

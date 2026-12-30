@@ -5077,3 +5077,70 @@ def test_development_follow_ups_rule_out_unasked_count_changes():
             if "change_counts" not in scenario.expect_tools_not_called:
                 missing.append(f"{name}: {scenario.name}")
     assert not missing, missing
+
+
+def test_expect_removed_any_excuses_a_locked_dish_on_the_agent_only():
+    locked = {"locked_before": frozenset({2, 3})}
+    for keys in (
+        {"expect_removed_any": ["红烧茄子", "青椒肉丝"]},
+        {"expect_any_of": [{"expect_removed_any": ["红烧茄子"]}]},
+    ):
+        scenario = _scenario(follow_up="x", **keys)
+        assert must_failures(scenario, _facts(agent=True, **locked)) == [], keys
+        [line] = must_failures(scenario, _facts(**locked))
+        assert line.startswith("must: locked dishes removed") and "红烧茄子" in line, keys
+
+
+def test_favourites_are_skipped_on_an_agent_change_turn(monkeypatch, eval_db):
+    outcome = _agent_change(monkeypatch, eval_db, expect_favourites="liked",
+                            expect_favourites_left_out=[{"title": "红烧茄子", "reason": "x"}])
+    assert outcome.as_expected, outcome.failures
+    assert outcome.skipped_checks.count("favourites") == 1
+
+
+def test_the_scenario_excuses_a_locked_dish_on_an_agent_card_turn():
+    """A follow-up diner card: on the workflow only a rule or a quote lets a locked dish go;
+    on the agent the scenario's own removal keys do too (no rule or reading is recorded)."""
+    card = {"locked_before": frozenset({2, 3}), "follow_up_card": True}
+
+    def locked_lines(scenario, facts):
+        return [line for line in must_failures(scenario, facts) if "locked dishes removed" in line]
+
+    for keys in (
+        {"expect_removed": ["红烧茄子"]},
+        {"expect_removed_any": ["红烧茄子"]},
+        {"expect_any_of": [{"expect_removed": ["红烧茄子"]}]},
+        {"expect_any_of": [{"expect_removed_any": ["红烧茄子"]}]},
+    ):
+        scenario = _scenario(follow_up="x", **keys)
+        assert locked_lines(scenario, _facts(agent=True, **card)) == [], keys
+        [line] = locked_lines(scenario, _facts(**card))
+        assert "红烧茄子" in line, keys
+    [line] = locked_lines(_scenario(follow_up="x", expect_removed=["红烧茄子"]), _facts(**card))
+    assert "on a people turn" in line
+
+
+_FAVOURITES = {"expect_favourites": "liked",
+               "expect_favourites_left_out": [{"title": "红烧茄子", "reason": "x"}]}
+
+
+def test_favourites_are_skipped_on_an_agent_answer_turn(monkeypatch, eval_db):
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph), _agent_turn(graph, (), "好的。"),
+    ], follow_up="谢谢啦", expect_route="other", **_FAVOURITES)
+    assert outcome.turn == "none"
+    assert outcome.as_expected, outcome.failures
+    assert outcome.skipped_checks.count("favourites") == 1
+
+
+def test_favourites_are_skipped_when_make_plan_asks_first(monkeypatch, eval_db):
+    """make_plan returned needs_answers: a plan turn, but no planner run was recorded."""
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_turn(graph, [("make_plan", {"status": "needs_answers", "fields": ["mode"]})],
+                    "家里的菜够吗，还是可以去买？"),
+    ], expect_question=True, expect_plan=False, **_FAVOURITES)
+    assert outcome.turn == "plan" and outcome.planning_run_id is None
+    assert outcome.as_expected, outcome.failures
+    assert outcome.skipped_checks.count("favourites") == 1
