@@ -488,3 +488,56 @@ Largest call input 19,481 tokens (the budget is 32,000).
 **The user's reading of 3 (2026-12-30):** liked is a right reading too, since the sentence does not ask for dishes cooked often ("做过的" there only says the user has cooked them); so the miss is in the check, not the agent, and by the user's reading the set is 6/6. After this round the user had the scenario's switch check (`expect_favourites: both`) removed, so a later regression run does not fail on a right reading; its titles check stays.
 
 **Decision (user, 2026-12-30):** the bar is met (6/6 by the user's reading, no must failure). The misstated defaults in 4's reply are not carried over. The held-out set's results are read, so it becomes a regression set.
+
+## Round 10 (2026-12-30): agent change turns scored, `main_v4` baseline
+
+**Why:** until now a change turn on the agent engine made no planner run, so the scenarios with follow-ups were not judged on the agent. The agent change-scoring branch judges those turns from the tools the main agent called (`evaluation/agent_turn.py`; `docs/local-development.md`, Planning evaluation). This round is the baseline of `main_v4` on every set with follow-ups, before the `main_v5` branch. Regression sets first, held-out sets last.
+
+**Runs** (`backend/eval_data/planning/runs/`, code `6d44f9a`, all `--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; `main_v4`, `planner_v7`, agent model deepseek-flash; the test database cleared before each set, with the user's approval): `20261230T114139Z-counts` (`library_extended.yaml`), `20261230T114244Z-revise` (`library_revise.yaml`), `20261230T115046Z-diner_changes` (`library_revise.yaml`, as its header says), `20261230T115326Z-parse` (`library_revise3.yaml`), `20261230T115557Z-own_rules` (`library_own_rules.yaml`), `20261230T115729Z-memory_planning` (`library_memory_planning.yaml`), `20261230T115852Z-revise_heldout` (`library_revise.yaml`), `20261230T120203Z-revise_heldout2` (`library_revise2.yaml`), `20261230T120532Z-revise_heldout3` (`library_revise3.yaml`).
+
+**Results** (agent):
+
+| Set | As expected | Must failures (scenarios) | Route as expected | `text_questions` | `skipped_checks` | Largest call input |
+|---|---|---|---|---|---|---|
+| counts | 8/10 | 0 | - | 0 | none | 19,645 |
+| revise | 44/55 | 7 (6) | 29/31 | 5 | none | 24,290 |
+| diner_changes | 14/18 | 0 | 17/17 | 0 | stated counts 2 | 19,542 |
+| parse | 12/18 | 0 | 6/6 | 0 | none | 19,574 |
+| own_rules | 9/9 | 0 | - | 2 | none | 21,279 |
+| memory_planning | 11/12 | 0 | - | 0 | none | 21,478 |
+| revise_heldout | 15/18 | 1 (1) | 15/16 | 2 | none | 22,778 |
+| revise_heldout2 | 15/20 | 0 | 15/16 | 1 | none | 21,645 |
+| revise_heldout3 | 11/16 | 2 (2) | 10/11 | 2 | none | 22,784 |
+
+The input budget is 32,000 tokens.
+
+**Re-judge check:** each run folder was re-judged against the unchanged scenario files (`python -m minemydinner.evaluation.rejudge`); every set gave `changed: 0`.
+
+**Questions by text** (a turn with no plan or change tool whose reply asks with ？ or ?; 12 turns):
+
+| Set | Scenario | User's message | The agent's reply asked |
+|---|---|---|---|
+| revise | `reference_matches_no_dish` | 那个凉菜就不要了 | no cold dish in the plan; add one? |
+| revise | `named_dish_not_in_library` | 茄子那道改做鱼香茄子吧 | 鱼香茄子 is not in the library; another vegetable dish instead? |
+| revise | `button_shopping_after_seafood_wish` | 这顿想吃点水产的 | fridge-only has no seafood; switch to shopping? (and asked which dish was "too salty", which the user never said) |
+| revise | `dev_praise_only` | 这个搭配不错嘛 | save, or swap a dish? |
+| revise | `dev_name_matches_nothing` | 鸡翅那个不要 | no chicken-wing dish; replace it with another meat dish? |
+| own_rules | `own_allergy_shrimp_hand_added` | 对了，我对虾过敏 | the hand-added 油焖大虾 conflicts; remove it too? |
+| own_rules | `own_note_too_salty` | 这道宫保鸡丁太咸了 | note saved; swap 宫保鸡丁 tonight? |
+| revise_heldout | `swap_for_a_dish_not_in_the_library` | 鱼香肉丝不要，换成西红柿炒鸡蛋 | 西红柿炒鸡蛋 is not in the library; name another dish, or just drop 鱼香肉丝? |
+| revise_heldout | `too_many_tomatoes_but_the_plan_has_potatoes` | Too many tomatoes!!!!!! | no dish has tomato; add a no-tomato condition? |
+| revise_heldout2 | `add_seafood_all_allergic` | 再加个海鲜吧 | every seafood dish conflicts with the allergies; which one, and raise the count? |
+| revise_heldout3 | `swap_pepper_egg` | 把青椒炒鸡蛋换一下 | what should replace 青椒炒鸡蛋? |
+| revise_heldout3 | `hello_who_are_you` | 你好，你是谁 | change something, or save? |
+
+**Misses** (37 scenarios), sorted by Claude before the user's review:
+
+- The search-after-`no_plan` tool check, new in this branch, is the only failure in `three_dishes_at_most_one_vegetable_fridge` (counts) and `mem_complaint_weekday` (memory_planning); in `eight_dishes_two_meat_fridge` (counts) the agent also lowered the target to 7 dishes and planned again without asking.
+- A fridge-only plan broken by the change (a dish that needs a missing ingredient, said in the reply): `fridge_only_spicy_unmet`, `any_mix_button_after_one_more_meat`, `named_dish_not_in_library_fridge`, `rice_instead_of_noodles_english`.
+- A change left short or not made, with a question instead: `fewer_on_hand_grown_plan`, `meal_avoid_covers_hand_added`, `no_porridge`, `add_one_sandwich_english`, `add_one_everything_else_has_egg` (target raised, nothing added), `swap_pepper_egg`, `remove_what_does_not_suit_after_a_kept_egg_dish`, `skipped_follow_up_card` (the soup not added because the card was skipped).
+- A wrong change: `drop_every_dish_asks` (both dishes removed with no question; the reply says a dish was added, the plan is empty), `no_cucumber_dish_asks` (no cucumber dish, yet 松仁玉米 was swapped), `button_fewer_after_failed_add` (planned again instead of adding two dishes), `narrower_group_poultry` (pork and beef avoided for "家禽类"), `unnamed_restated_rule_several_rows` (headcount 4, not 3), `unnamed_restated_on_new_meal` (the next meal planned fridge-only by default, no plan), `lasting_rule_for_someone_eating` (the rule for 老周 not applied), `button_shopping_after_seafood_wish` (a question about a "too salty" dish the user never mentioned), `new_guest_brings_the_card` (no diner card for a guest).
+- A turn that did not finish: `partial_named_missing_and_soup` (10 tool calls, then "这次没处理完").
+- Ask-first on a parsed meal: `both_sides_below_total_zh`, `_en` and `_with_soup` (the agent asked what the remaining dishes should be, where the expectation reads the counts as at least).
+- Possibly a different way (for the user's review): `general_lighter_or_added` and `too_many_tomatoes_english` (every matching dish changed: 3, where 2 are allowed), `named_dish_not_in_library`, `swap_for_a_dish_not_in_the_library` and `add_seafood_all_allergic` (said in the reply that the dish cannot be added and asked, with no tool, so the route is other), `button_no_time_limit_after_named_swap` (swapped to the named dish though it breaks the 30-minute limit, then asked), `friend_joins_rule_breaks_locked` (kept the hand-added dish that breaks the new friend's allergy and asked), `stated_total_below_the_ticked_people` (asked who is not coming), `all_four_spicy` (four spicy dishes, where the expectation says the wish cannot be met).
+
+**Cost:** $0.450 cache-aware ($4.90 uncached): counts $0.013, revise $0.159, diner_changes $0.040, parse $0.033, own_rules $0.020, memory_planning $0.016, revise_heldout $0.052, revise_heldout2 $0.065, revise_heldout3 $0.052.
