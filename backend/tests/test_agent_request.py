@@ -697,6 +697,10 @@ def test_planner_v7_keeps_planner_v6():
     assert v7_text.index("saved_plans_90d") > v7_text.index("Memory:")
     assert v7_text.index("saved_plans_90d") < v7_text.index("Your final answer")
     assert "planner_v7" not in PROMPT_VERSION and "planner_v7" not in PROMPT_VERSIONS.values()
+    # planner_v7 is frozen: the favourites dev run of 2026-12-30 used it.
+    assert prompt_sha256(PROMPT_DIR / "planner_v7.md") == (
+        "def8439d5b221616181d099e16f5e80167dc838b9181260d85a156b7e4f90142"
+    )
 
 
 def _pick_v4_and_v5() -> tuple[str, str]:
