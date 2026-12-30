@@ -71,8 +71,8 @@ FOLLOW_UP_KEYS = (
     "expect_stated_total",
     "expect_saved",
 )
-# expect_* keys an expect_any_of entry may not hold: the list itself, and the diner,
-# memory and favourites checks, which are judged once over the whole scenario.
+# Keys an expect_any_of entry may not hold: the list itself; the diner, memory, favourites
+# and tool-call checks, which are judged once over the whole scenario; and agent_expect.
 NOT_IN_ANY_OF = (
     "expect_any_of",
     "expect_card",
@@ -81,6 +81,8 @@ NOT_IN_ANY_OF = (
     "expect_no_memory",
     "expect_favourites",
     "expect_favourites_left_out",
+    "expect_tools_not_called",
+    "agent_expect",
 )
 # The tables a hidden dish's rows live in, parent first.
 _RECIPE_TABLES: tuple[Table, ...] = (

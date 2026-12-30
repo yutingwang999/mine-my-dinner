@@ -23,6 +23,7 @@ from minemydinner.evaluation.planning import (
     check_test_database,
     ensure_empty,
     evaluate,
+    for_engine,
     load_library,
     load_scenarios,
     summarize,
@@ -4530,3 +4531,80 @@ def test_memory_planning_scenarios_load(session):
         assert (zh.locale, en.locale) == ("zh", "en")
         assert (zh.ratings, zh.notes, zh.preferences) == (en.ratings, en.notes, en.preferences)
         assert zh.library_exclude == en.library_exclude
+
+
+# ---- agent-only scenario keys ----
+
+
+def _agent_scenarios_file(tmp_path, **keys):
+    path = tmp_path / "s.yaml"
+    item = {
+        "name": "agent_keys",
+        "request": "dinner",
+        "locale": "en",
+        "inventory": {},
+        "cookware": [],
+        **keys,
+    }
+    path.write_text(yaml.safe_dump({"scenarios": [item]}, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def test_for_engine_replaces_keys_on_the_agent_only():
+    s = _scenario(
+        expect_counts={"dishes": 1},
+        agent_expect={"expect_counts": {"dishes": 2}},
+        agent_why="the agent keeps the target",
+    )
+    assert for_engine(s, "agent").expect_counts == {"dishes": 2}
+    assert for_engine(s, "workflow") is s
+    assert s.expect_counts == {"dishes": 1}
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        {"agent_expect": {"expect_counts": {"dishes": 2}}},
+        {"agent_expect": {"expect_counts": {"dishes": 2}}, "agent_why": "  "},
+        {"agent_why": "why"},
+        {"agent_expect": ["expect_counts"], "agent_why": "why"},
+        {"agent_expect": {"follow_up": "x"}, "agent_why": "why"},
+        {"agent_expect": {"expect_agent_expect": 1}, "agent_why": "why"},
+        {"expect_tools_not_called": ["no_such_tool"]},
+        {"expect_tools_not_called": "change_counts"},
+        {"agent_expect": {"expect_tools_not_called": ["no_such_tool"]}, "agent_why": "why"},
+    ],
+)
+def test_the_loader_refuses_bad_agent_keys(tmp_path, keys):
+    with pytest.raises(ValueError, match="agent_keys"):
+        load_scenarios(_agent_scenarios_file(tmp_path, **keys))
+
+
+def test_the_loader_reads_the_agent_keys(tmp_path):
+    path = _agent_scenarios_file(
+        tmp_path,
+        expect_tools_not_called=["change_counts"],
+        agent_expect={"expect_question": True},
+        agent_why="the agent asks",
+    )
+    [scenario] = load_scenarios(path)
+    assert scenario.expect_tools_not_called == ["change_counts"]
+    assert for_engine(scenario, "agent").expect_question is True
+    assert scenario.expect_question is None
+
+
+@pytest.mark.parametrize(
+    "agent_expect",
+    [
+        {"expect_removed": ["Missing dish"]},
+        {"expect_any_of": [{"expect_removed": ["Missing dish"]}]},
+        {"expect_route": "nowhere"},
+        {"expect_any_of": [{"expect_agent_expect": 1}]},
+    ],
+)
+def test_the_agent_form_is_checked_like_the_scenario(tmp_path, agent_expect):
+    path = _agent_scenarios_file(
+        tmp_path, follow_up="more", agent_expect=agent_expect, agent_why="why"
+    )
+    with pytest.raises(ValueError, match="agent_keys"):
+        load_scenarios(path, library_titles=["Known dish"])

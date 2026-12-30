@@ -71,6 +71,7 @@ from minemydinner.agent.graph import (
 from minemydinner.agent.diners import DinerAnswer, GuestAnswer, RuleChoice, settled_from_plan
 from minemydinner.agent.main.engine import build_main_graph, main_context
 from minemydinner.agent.main.offered import offered_scope
+from minemydinner.agent.main.tools import ALL_TOOLS
 from minemydinner.agent.main import turn as main_turn
 from minemydinner.agent.main.turn import AGENT_FINISH_NODE
 from minemydinner.agent import planner_memory
@@ -467,6 +468,14 @@ class Scenario:
     saved_plans: list[dict[str, Any]] = field(default_factory=list)
     expect_favourites: str | None = None
     expect_favourites_left_out: list[dict[str, str]] = field(default_factory=list)
+    # ---- agent change scoring (the keys are defined in the header of
+    # scenarios_revise.yaml) ----
+    # Tools the judged turn must not call.
+    expect_tools_not_called: list[str] = field(default_factory=list)
+    # expect_* keys that replace the scenario's own on the agent engine (for_engine), and
+    # why the agent is expected to differ.
+    agent_expect: dict[str, Any] = field(default_factory=dict)
+    agent_why: str | None = None
 
 
 def _ratio(part: float, whole: int) -> float:
@@ -1176,6 +1185,14 @@ def read_library(path: Path) -> list[dict[str, Any]]:
     return _read_yaml(path, "dishes")
 
 
+def for_engine(scenario: Scenario, engine: str) -> Scenario:
+    """The scenario as `engine` is judged by: on the agent engine, `agent_expect` replaces
+    the scenario's own keys. Pure."""
+    if engine != "agent" or not scenario.agent_expect:
+        return scenario
+    return replace(scenario, **scenario.agent_expect)
+
+
 def load_scenarios(path: Path, library_titles: Collection[str] | None = None) -> list[Scenario]:
     """Read and check the scenarios. With `library_titles`, every title a follow-up key names
     must be a library dish (`check_titles`)."""
@@ -1194,16 +1211,55 @@ def load_scenarios(path: Path, library_titles: Collection[str] | None = None) ->
             raise ValueError(f"Bad scenario {item.get('name', '?')}: {error}") from error
         if scenario.locale not in ("zh", "en"):
             raise ValueError(f"Scenario {scenario.name}: locale must be zh or en")
-        _check_diner_keys(scenario)
-        _check_favourite_keys(scenario)
-        check_revise_keys(scenario, ANY_OF_KEYS)
-        for entry in scenario.expect_any_of:
-            # The entry's own values are checked as a scenario's (unknown values refused).
-            check_revise_keys(_any_of_entry(scenario, entry), ANY_OF_KEYS)
+        _check_agent_keys(scenario)
+        _check_values(scenario)
+        if scenario.agent_expect:
+            _check_values(for_engine(scenario, "agent"))
         scenarios.append(scenario)
     if library_titles is not None:
         check_titles(scenarios, library_titles)
+        check_titles([for_engine(s, "agent") for s in scenarios if s.agent_expect], library_titles)
     return scenarios
+
+
+def _check_values(scenario: Scenario) -> None:
+    """The value checks of one scenario, as the file states it or in its agent form."""
+    _check_diner_keys(scenario)
+    _check_favourite_keys(scenario)
+    _check_tool_names(scenario)
+    check_revise_keys(scenario, ANY_OF_KEYS)
+    for entry in scenario.expect_any_of:
+        # The entry's own values are checked as a scenario's (unknown values refused).
+        check_revise_keys(_any_of_entry(scenario, entry), ANY_OF_KEYS)
+
+
+def _check_agent_keys(scenario: Scenario) -> None:
+    """Refuse an `agent_expect` that for_engine cannot apply, or one without its reason."""
+
+    def bad(what: str) -> ValueError:
+        return ValueError(f"Scenario {scenario.name}: {what}")
+
+    expected, why = scenario.agent_expect, scenario.agent_why
+    if not isinstance(expected, dict):
+        raise bad("agent_expect must be a mapping of expect_* keys")
+    known = {f.name for f in fields(Scenario) if f.name.startswith("expect_")}
+    unknown = [key for key in expected if key not in known]
+    if unknown:
+        raise bad(f"agent_expect holds keys that are not expect_* keys: {unknown}")
+    if why is not None and not (isinstance(why, str) and why.strip()):
+        raise bad("agent_why must be a non-empty text")
+    if bool(expected) != (why is not None):
+        raise bad("agent_expect and agent_why must be given together")
+
+
+def _check_tool_names(scenario: Scenario) -> None:
+    """Refuse an expect_tools_not_called that names no tool of the main agent."""
+    names = scenario.expect_tools_not_called
+    known = sorted(tool.name for tool in ALL_TOOLS)
+    if not isinstance(names, list) or not all(name in known for name in names):
+        raise ValueError(
+            f"Scenario {scenario.name}: expect_tools_not_called must be a list of {known}"
+        )
 
 
 def check_titles(scenarios: Sequence[Scenario], library_titles: Collection[str]) -> None:

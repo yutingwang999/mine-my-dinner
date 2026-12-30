@@ -69,6 +69,11 @@
 #   turn's request, such as an earlier wish kept after a button.
 # - expect_rules_applied / expect_rules_not_applied: [{who, ingredient? | allergen?}] - the
 #   rules of the judged turn; `who: meal` is this meal's one-meal avoidance.
+# - expect_tools_not_called: [tool names] - the judged turn calls none of these tools of the
+#   main agent.
+# - agent_expect: {expect_* keys} - on the agent engine only, these replace the scenario's
+#   own keys; the workflow ignores them. Needs agent_why.
+# - agent_why: text - why the agent is expected to differ; only with agent_expect.
 # The set's role (docs/planning-evaluation-history.md, "Scenario sets").
 role: development
 scenarios:
