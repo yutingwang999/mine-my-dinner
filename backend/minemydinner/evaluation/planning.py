@@ -125,7 +125,17 @@ from minemydinner.models import (
     RecipeCookware,
     RecipeIngredient,
 )
-from minemydinner.evaluation.agent_turn import AgentTurn, turn_from_json, turn_to_json
+from minemydinner.agent.main.tools_button import BUTTON_CALL_PREFIX
+from minemydinner.evaluation.agent_turn import (
+    AgentTurn,
+    agent_count_failures,
+    agent_question,
+    agent_tool_failures,
+    agent_turn_kind,
+    read_agent_turn,
+    turn_from_json,
+    turn_to_json,
+)
 from minemydinner.evaluation.dictionary import dictionary_row
 from minemydinner.evaluation.revise_eval import (
     NOT_IN_ANY_OF,
@@ -322,6 +332,14 @@ class RunOutcome:
     # What `judge_turn` read (`judge_inputs_to_json`), to judge the run again without running
     # it. For results.jsonl only (never in summary.json); empty on a check-only scenario.
     judge_inputs: dict = field(default_factory=dict)
+    # ---- agent turns judged from the tools called ----
+    # The judged agent turn's attempted tool calls, in call order (empty on the workflow).
+    agent_tools: list[str] = field(default_factory=list)
+    # The judged agent turn asked by text: it planned and changed nothing, and its reply
+    # holds a question mark.
+    question_by_text: bool = False
+    # The checks left out of judging this run (`Judgement.skipped`), by name.
+    skipped_checks: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -519,6 +537,7 @@ def summarize(all_runs: list[RunOutcome]) -> dict[str, Any]:
     changeable = [r for r in rated if r.follow_up and r.change_allowed]
     asked = sum(r.unnecessary_question for r in changeable)
     return {
+        **_agent_turn_metrics(runs),
         "first_pass_rate": _ratio(sum(r.first_passed for r in plans), len(plans)),
         "final_pass_rate": _ratio(sum(r.final_passed for r in plans), len(plans)),
         "avg_retries": _ratio(sum(r.retries for r in plans), len(plans)),
@@ -568,6 +587,21 @@ def summarize(all_runs: list[RunOutcome]) -> dict[str, Any]:
         "picker_calls": sum(r.picker_calls for r in runs),
         "picker_attempts": sum(r.picker_attempts for r in runs),
         "frame_ignored": sum(r.frame_ignored for r in runs),
+    }
+
+
+def _agent_turn_metrics(runs: list[RunOutcome]) -> dict[str, Any]:
+    """Over the runs, when any ran on the agent engine: the turns that asked by text, and how
+    often each check was skipped. Nothing otherwise, so a workflow summary does not move."""
+    if not any(r.engine == "agent" for r in runs):
+        return {}
+    skipped: dict[str, int] = {}
+    for r in runs:
+        for name in r.skipped_checks:
+            skipped[name] = skipped.get(name, 0) + 1
+    return {
+        "text_questions": sum(r.question_by_text for r in runs),
+        "skipped_checks": skipped,
     }
 
 
@@ -849,8 +883,27 @@ def judge_turn(
     library_titles: Sequence[str] = (),
     ingredient_names: Sequence[str] = (),
 ) -> Judgement:
-    """Judge one run of `scenario`, as its engine is judged (`for_engine`). Pure."""
+    """Judge one run of `scenario`, as its engine is judged (`for_engine`). An agent turn
+    (`inputs.agent_turn`) is also judged on the tools it called: the stated counts of its
+    last plan or change result on a revision, and the tool checks. Pure."""
     scenario = for_engine(scenario, inputs.engine)
+    turn = inputs.agent_turn
+    skipped: list[str] = []
+    stated = scenario.expect_request_kept or any(
+        "expect_request_kept" in entry for entry in scenario.expect_any_of
+    )
+    if turn is not None and inputs.facts.request is None and stated:
+        # No request to read on the thread: the check is skipped, not failed, at the top
+        # level and in every expect_any_of entry.
+        scenario = replace(
+            scenario,
+            expect_request_kept=[],
+            expect_any_of=[
+                {key: value for key, value in entry.items() if key != "expect_request_kept"}
+                for entry in scenario.expect_any_of
+            ],
+        )
+        skipped.append("expect_request_kept")
     failures = expectation_failures(
         scenario,
         inputs.plan,
@@ -871,10 +924,18 @@ def judge_turn(
     # Plan 3b-2 spec 6: what must never be wrong, on every scenario ("0 dishes" among it,
     # plan 3b-1b spec 5.6); a must failure also makes the scenario not as expected.
     must = must_failures(scenario, inputs.facts, library_titles)
+    if turn is not None and inputs.facts.turn == "revision":
+        counts = agent_count_failures(turn)
+        if counts is None:
+            skipped.append("stated counts")
+        else:
+            must += [f"must: {line}" for line in counts]
     failures += must
+    if turn is not None:
+        failures += agent_tool_failures(turn, scenario.expect_tools_not_called)
     if inputs.setup_note is not None:
         failures.append(f"follow-up not sent: {inputs.setup_note}")
-    return Judgement(failures=failures, must=must, skipped=[])
+    return Judgement(failures=failures, must=must, skipped=skipped)
 
 
 # The TurnFacts fields JSON cannot hold as they are: dicts keyed by dish id, and tuples.
@@ -2135,6 +2196,17 @@ class AgentRunner:
         return self.graph.update_state(config, values, as_node=as_node)
 
 
+def _button_pressed(messages: Sequence[Any], start: int) -> bool:
+    """The turn from `start` holds the `apply_button` call code injects for a pressed
+    button (its id starts with BUTTON_CALL_PREFIX; a model never sends that id)."""
+    return any(
+        str(call.get("id") or "").startswith(BUTTON_CALL_PREFIX)
+        for message in messages[start:]
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+    )
+
+
 def run_scenario(
     graph,
     factory: sessionmaker[Session],
@@ -2150,14 +2222,18 @@ def run_scenario(
     scenario has one, else the first message. With a follow-up, the first turn's plan may be
     replaced (`first_plan`) and edited by hand (`edits_between_turns`) before it.
 
-    On the "agent" engine `graph` is an `AgentRunner`. The judged run is the planner's (the
-    plan flow `make_plan` ran), never the agent's own turn record, and the model calls count
-    the main agent's with the planner's."""
+    On the "agent" engine `graph` is an `AgentRunner`, and the scenario is judged in its
+    agent form (`for_engine`). The judged turn's kind, route and questions come from the
+    tools the main agent called (`read_agent_turn`): a plan turn is judged on the planner's
+    run (the plan flow `make_plan` ran), a change turn on the agent's own turn record, and
+    the model calls count the main agent's with the planner's."""
     if scenario.shortlist_spread is not None:
         if client is None:
             raise ValueError(f"Scenario {scenario.name} is check-only and needs a client")
         return replace(_spread_outcome(factory, client, scenario), engine=engine)
     agent = engine == "agent"
+    # The expectations the outcome reads; on the workflow, the scenario itself.
+    judged = for_engine(scenario, engine)
     tasks = (EVAL_TASK, AGENT_EVAL_TASK) if agent else (EVAL_TASK,)
     started = time.perf_counter()
     with factory() as session:
@@ -2320,9 +2396,13 @@ def run_scenario(
             .where(PlanningRun.thread_id == thread_id)
             .order_by(PlanningRun.id)
         ).all()
-        # The planning runs; the main agent's turn records are saved, never judged.
+        # The planning runs, and the main agent's turn records of the judged turn (a change
+        # turn on the agent engine is judged on the newest).
         runs = [r for r in all_runs if r.prompt_version != MAIN_PROMPT_VERSION]
         turn_runs = [r for r in runs if r.id > run_mark]
+        turn_records = [
+            r for r in all_runs if r.prompt_version == MAIN_PROMPT_VERSION and r.id > run_mark
+        ]
         run = turn_runs[-1] if turn_runs else None
         turn_events = [list(r.events or []) for r in turn_runs]
         all_rows = session.scalars(
@@ -2337,10 +2417,10 @@ def run_scenario(
             "llm_calls": [_call_row(r) for r in all_rows],
         }
         diner_checks = _diner_failures(
-            session, scenario, state, cards, [r.events for r in all_runs],
+            session, judged, state, cards, [r.events for r in all_runs],
             thread_id if agent else None,
         )
-        if agent and scenario.expect_no_memory:
+        if agent and judged.expect_no_memory:
             written = session.scalar(
                 select(func.count()).select_from(MemoryWrite).where(
                     MemoryWrite.thread_id == thread_id
@@ -2356,17 +2436,39 @@ def run_scenario(
         earlier_runs = [r for r in runs if low_run < r.id <= run_mark]
         if earlier_runs and (earlier_runs[-1].request or {}).get("revision") is not None:
             earlier_revise_calls = sum(low_call < r.id <= call_mark for r in rows)
+    # On the agent engine: the judged turn's tool calls (none when it never ran), its own
+    # turn record when it is a revision, and its route.
+    agent_turn: AgentTurn | None = None
+    turn_record: PlanningRun | None = None
+    agent_route: str | None = None
+    messages = state.get("messages") or []
+    turn_start = state.get("turn_start", 0)
+    if agent:
+        agent_turn = AgentTurn(()) if setup_failed else read_agent_turn(messages, turn_start)
     if setup_failed:
         # The judged turn never ran; the first turn's run is not judged in its place.
         turn = "none"
         run = None
+    elif agent_turn is not None:
+        turn, agent_route = agent_turn_kind(agent_turn)
+        if turn != "plan":
+            # A change or an answer: the planner's run is not the turn's. A change is judged
+            # on the agent's own turn record; an answer has no plan to pass or fail.
+            run = None
+        if turn == "revision":
+            turn_record = turn_records[-1] if turn_records else None
     elif run is None:
         turn = "none" if follow_up_sent else "plan"
     elif (run.request or {}).get("revision") is not None:
         turn = "revision"
     else:
         turn = "plan"
-    route = route_of(turn_events, state) if follow_up_sent or not scenario.follow_up else None
+    if not (follow_up_sent or not scenario.follow_up):
+        route = None
+    elif agent:
+        route = agent_route
+    else:
+        route = route_of(turn_events, state)
     frame_event, change_event = change_events(turn_events)
     reply = next(
         (
@@ -2378,17 +2480,35 @@ def run_scenario(
     )
     # The revise step asked back (which dish?) or asked whether to plan a new meal.
     revise_asked = turn == "revision" and (asked_back(state) or asked_empty(state))
+    # The agent asked without a card (`agent_question`), read from the judged turn's own
+    # last reply only.
+    agent_asked: str | None = None
+    if agent_turn is not None and not setup_failed:
+        turn_reply = next(
+            (str(m.content) for m in reversed(messages[turn_start:]) if isinstance(m, AIMessage)),
+            "",
+        )
+        agent_asked = agent_question(agent_turn, turn_reply)
+    asked_any = asked or agent_asked is not None
     run_request = (run.request or {}) if run is not None else {}
+    button = run_request.get("button")
+    request = judged_request(run_request)
+    if agent_turn is not None and not setup_failed:
+        if _button_pressed(messages, turn_start):
+            # The injected `apply_button` call: code built the turn from the button.
+            button = scenario.button_after
+        if turn != "plan":
+            request = state.get("request")
     shared = {
         "turn": turn,
         "route": route,
-        "questions": len(questions) + int(revise_asked),
+        "questions": len(questions) + int(revise_asked) + int(agent_asked is not None),
         "follow_up_card": follow_up_card,
         "wish_unmet_said": wish_unmet_said(_last_reply_card(state), reply, turn),
         "offered": offered,
         "button_blocked": button_blocked,
-        "button": run_request.get("button"),
-        "request": judged_request(run_request),
+        "button": button,
+        "request": request,
     }
     plan = _shown_plan(state)
     # Plan 3b-2: what the change path recorded and what the user saw, for the must checks.
@@ -2399,7 +2519,7 @@ def run_scenario(
         change=change_event,
         rule_breaks_shown=_rule_breaks_shown(plan, turn),
         shown_texts=tuple(_shown_texts(state)),
-        ended_with=_ended_with(state, turn, asked, reply, follow_up_sent),
+        ended_with=_ended_with(state, turn, asked_any, reply, follow_up_sent),
         # The judged turn's own message: the follow-up (on a button turn, the offering
         # turn's words), else the first message.
         words=scenario.follow_up or scenario.request,
@@ -2432,7 +2552,7 @@ def run_scenario(
         after_plan = state.get("current_plan") or {}
         facts = TurnFacts(
             **shared,
-            question=versions_now == versions_before and (asked or revise_asked),
+            question=versions_now == versions_before and (asked_any or revise_asked),
             saved=turn_saved(saved_before, state.get("saved_plans")),
             before=plan_dishes(before),
             after=plan_dishes(after_plan),
@@ -2441,9 +2561,13 @@ def run_scenario(
             types_before={r["id"]: r["dish_type"] for r in (before or {}).get("recipes", [])},
         )
     else:
-        facts = TurnFacts(**shared, question=asked)
-    passed = bool(run and run.final_passed)
-    first_passed = bool(run and run.first_passed)
+        facts = TurnFacts(**shared, question=asked_any)
+    if turn_record is not None:
+        passed = bool(turn_record.final_passed)
+        first_passed = bool(turn_record.first_passed)
+    else:
+        passed = bool(run and run.final_passed)
+        first_passed = bool(run and run.first_passed)
     zero_dishes = zero_dish_texts(_shown_texts(state))
     inputs = JudgeInputs(
         facts=facts,
@@ -2460,6 +2584,7 @@ def run_scenario(
         run_request=run_request,
         run_events=tuple(run.events or []) if run else (),
         engine=engine,
+        agent_turn=agent_turn,
         setup_note=note if setup_failed else None,
     )
     judgement = judge_turn(scenario, inputs, library_titles, ingredient_names)
@@ -2493,7 +2618,7 @@ def run_scenario(
         model_calls=len(rows),
         note=note,
         detail=_plan_detail(plan),
-        expected_plan=scenario.expect_plan,
+        expected_plan=judged.expect_plan,
         input_tokens=sum(r.input_tokens or 0 for r in rows),
         cached_input_tokens=sum(r.cached_input_tokens or 0 for r in rows),
         max_call_input_tokens=max((r.input_tokens or 0 for r in rows), default=0),
@@ -2521,9 +2646,9 @@ def run_scenario(
         turn=turn,
         route_intent=facts.route,
         route_as_expected=(
-            None if scenario.expect_route is None else facts.route == scenario.expect_route
+            None if judged.expect_route is None else facts.route == judged.expect_route
         ),
-        locked_removed=len(locked_removed(scenario, facts)),
+        locked_removed=len(locked_removed(judged, facts)),
         changed=len(facts.gone()),
         deferred_to=scenario.deferred_to,
         turn_model_calls=len(turn_rows),
@@ -2531,20 +2656,23 @@ def run_scenario(
         role=scenario.role,
         button=scenario.button_after,
         zero_dishes_shown=bool(zero_dishes),
-        wish_unmet_missed=scenario.expect_wish_unmet is True and not facts.wish_unmet_said,
+        wish_unmet_missed=judged.expect_wish_unmet is True and not facts.wish_unmet_said,
         fallbacks=fallback_count(r.events for r in runs),
         fallback_calls=fallback_call_count(rows),
         parse_reasks=parse_reask_count(r.events for r in runs),
         earlier_revise_calls=earlier_revise_calls,
         must_failures=must,
-        change_allowed=change_allowed(scenario),
-        unnecessary_question=unnecessary_question(scenario, facts),
+        change_allowed=change_allowed(judged),
+        unnecessary_question=unnecessary_question(judged, facts),
         people_turn=turn == "revision" and diner_change is not None,
         engine=engine,
         main_calls=sum(r.task == AGENT_EVAL_TASK for r in rows),
         planner_calls=sum(r.task == EVAL_TASK for r in rows),
         transcript=transcript,
         judge_inputs=judge_inputs_to_json(inputs),
+        agent_tools=list(agent_turn.called()) if agent_turn is not None else [],
+        question_by_text=agent_asked == "text",
+        skipped_checks=list(judgement.skipped),
         **counts,
     )
 
@@ -2798,6 +2926,10 @@ def print_summary(outcomes: list[RunOutcome]) -> None:
             f"{s['picker_calls']} picker calls in {s['picker_attempts']} attempts, "
             f"{s['frame_ignored']} reading parts ignored"
         )
+    if "text_questions" in s:
+        print(f"  agent questions by text: {s['text_questions']}")
+        skipped = ", ".join(f"{name} {count}" for name, count in s["skipped_checks"].items())
+        print(f"  agent checks skipped:    {skipped or 'none'}")
     print(
         "  (latency is summed over each scenario's model calls; a failed run counts as not passed)"
     )
@@ -3083,8 +3215,16 @@ METRICS_BASIS = (
     "or a quote, and the frame's bound counts are met or the reply says why not. Engines: "
     "on the agent engine model_calls (and the max_model_calls check) count the main "
     "agent's calls (main_calls, chat_agent_eval) with the planner's (planner_calls, "
-    "planning_eval), and the judged run is the planner's; the agent's own turn records are "
-    "saved in results.jsonl, never judged. With engine both, each engine has its own "
+    "planning_eval). An agent turn is judged from the tools the main agent called (read "
+    "from the thread's messages): make_plan makes it a plan turn, judged on the planner's run; "
+    "a change tool makes it a revision, judged on the agent's own turn record (passed, the "
+    "stated counts of its last plan or change result, and the tool checks); no such tool "
+    "makes it an answer (route other); a needs_answers result or a question mark in the "
+    "reply of a turn without those tools is a question (text_questions counts the latter). "
+    "On agent revisions the frame's bound counts, \"not in the library\" said for a library "
+    "dish, the recorded unmet wish and the frame and reading parts of the allowed changes "
+    "are not checked, and skipped_checks counts the checks left out for lack of a record. "
+    "Every turn record is saved in results.jsonl. With engine both, each engine has its own "
     "metrics and scenarios under `engines`."
 )
 
@@ -3102,6 +3242,12 @@ def _stats(values: list[int], with_max: bool = False) -> dict[str, int]:
 
 def _average(total: Decimal, count: int) -> Decimal:
     return (total / count).quantize(Decimal("0.000001")) if count else Decimal("0")
+
+
+# The metrics only a run with agent-engine outcomes has (`_agent_turn_metrics`).
+AGENT_TURN_KEYS = ("text_questions", "skipped_checks")
+# The RunOutcome fields only an agent-engine scenario entry of summary.json holds.
+AGENT_OUTCOME_KEYS = ("agent_tools", "question_by_text", "skipped_checks")
 
 
 def group_metrics(
@@ -3202,6 +3348,7 @@ def group_metrics(
             "fallback_calls": s["fallback_calls"],
             "parse_reasks": s["parse_reasks"],
         },
+        **{key: s[key] for key in AGENT_TURN_KEYS if key in s},
         "notes": {
             "checked": len(checked),
             "flags": {f: sum(f in o.note_flags for o in checked) for f in NOTE_FLAGS},
@@ -3259,6 +3406,10 @@ def _engine_summary(
         item.pop("card")
         item.pop("transcript")
         item.pop("judge_inputs")
+        if outcome.engine != "agent":
+            # The agent-turn fields: a workflow entry stays as it was.
+            for key in AGENT_OUTCOME_KEYS:
+                item.pop(key)
         scenarios.append(item)
     return {
         "metrics": {

@@ -4733,3 +4733,313 @@ def test_run_scenario_saves_its_judge_inputs(monkeypatch, eval_db):
     judged = judge_turn(scenario, saved, LIBRARY_TITLES)
     assert outcome.failures and judged.failures == outcome.failures
     assert judged.must == outcome.must_failures and judged.skipped == []
+
+
+# ---- agent turns judged from the tools called ----
+
+
+from langchain_core.messages import ToolMessage  # noqa: E402
+from langgraph.store.memory import InMemoryStore  # noqa: E402
+
+from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION  # noqa: E402
+from minemydinner.agent.main.tools_button import BUTTON_CALL_PREFIX  # noqa: E402
+from minemydinner.agent.request import MAIN_PROMPT_VERSION  # noqa: E402
+
+KEPT = [FIRST[0], FIRST[2]]
+
+
+class AgentStubGraph(StubGraph):
+    """An agent thread's state without the graph: `_drive` is stubbed, and the context
+    carries the memory Store `reset_scenario_memory` empties."""
+
+    def __init__(self):
+        super().__init__()
+        self.context = SimpleNamespace(store=InMemoryStore())
+
+
+def _agent_turn(graph, calls=(), reply="好的。", *, after=None, passed=True, note="",
+                planner=False, button=False):
+    """One agent turn: each of `calls` (name, result) is a model message with one call and,
+    unless the result is None, its tool message; then the reply. `after` is the new plan's
+    dishes (a new card); `planner` records a planner run as make_plan's plan flow does; the
+    turn record passes when `passed`. With `note` the turn stops after the calls, unfinished
+    and with no reply."""
+
+    def turn(thread_id, recorder):
+        values = graph.values
+        run_id = recorder.start(
+            thread_id, {"messages": []}, [], MAIN_PROMPT_VERSION, MAIN_TOOLS_VERSION, False
+        )
+        values["turn_start"] = len(values["messages"])
+        values["turn_run_id"] = run_id
+        for index, (name, result) in enumerate(calls):
+            prefix = BUTTON_CALL_PREFIX if button and name == "apply_button" else "call-"
+            call_id = f"{prefix}{run_id}-{index}"
+            values["messages"].append(
+                AIMessage("", tool_calls=[{"name": name, "args": {}, "id": call_id}])
+            )
+            if result is not None:
+                values["messages"].append(
+                    ToolMessage(json.dumps(result, ensure_ascii=False), tool_call_id=call_id,
+                                name=name)
+                )
+        if planner:
+            planner_id = recorder.start(thread_id, {"parsed": {}}, [], "v", "t", False)
+            recorder.finish(planner_id, 0, True, True, None)
+            values["run_id"] = planner_id
+        if note:
+            return note
+        card = None if after is None else _card(after)
+        recorder.finish(run_id, 0, passed, passed, card)
+        _reply(graph, reply, card)
+        return ""
+
+    return turn
+
+
+def _agent_plan_turn(graph, card=None, reply="这顿做三个菜。"):
+    turn = _agent_turn(graph, [("make_plan", {"status": "planned"})], reply, planner=True)
+
+    def planned(thread_id, recorder):
+        turn(thread_id, recorder)
+        shown = card or _card(FIRST)
+        last = graph.values["messages"][-1]
+        graph.values["reply_plans"][last.id] = shown
+        graph.values["current_plan"] = shown
+        graph.values["plan_versions"].append(shown)
+        return ""
+
+    return planned
+
+
+def _agent_outcome(monkeypatch, eval_db, graph, turns, name="agent", engine="agent", **changes):
+    _stub_drive(monkeypatch, eval_db, graph, turns)
+    scenario = _scenario(name, inventory={}, cookware=[], **changes)
+    try:
+        return run_scenario(graph, eval_db, PlanningRecorder(eval_db), scenario,
+                            library_titles=LIBRARY_TITLES, engine=engine)
+    finally:
+        planning_module.clear_app_tables(eval_db)
+
+
+_REMOVED = {"status": "changed", "dishes": [], "refused": []}
+_REVISE = {"follow_up": "茄子不要了", "expect_route": "revise", "expect_removed": ["红烧茄子"]}
+
+
+def _agent_change(monkeypatch, eval_db, *, passed=True, **changes):
+    graph = AgentStubGraph()
+    return _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_plan", _REMOVED)], "去掉了红烧茄子。", after=KEPT,
+                    passed=passed),
+    ], **{**_REVISE, **changes})
+
+
+def test_an_agent_change_turn_is_a_revision(monkeypatch, eval_db):
+    outcome = _agent_change(monkeypatch, eval_db)
+    assert outcome.turn == "revision" and outcome.route_intent == "revise"
+    assert outcome.as_expected, outcome.failures
+    assert outcome.agent_tools == ["change_plan"]
+    assert outcome.planning_run_id is None and outcome.route_as_expected
+
+
+def test_an_agent_change_turn_takes_passed_from_its_record(monkeypatch, eval_db):
+    outcome = _agent_change(monkeypatch, eval_db, passed=False)
+    assert "plan passed=False, expected True" in outcome.failures
+    assert not outcome.final_passed
+
+
+def test_an_agent_answer_is_route_other(monkeypatch, eval_db):
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph), _agent_turn(graph, (), "好的。"),
+    ], follow_up="谢谢啦", expect_route="other", expect_unchanged=True)
+    assert outcome.turn == "none" and outcome.route_intent == "other"
+    assert outcome.as_expected, outcome.failures
+    # The plan flag is not judged: no run, and still no "plan passed" line.
+    assert not outcome.final_passed and outcome.agent_tools == []
+
+
+def test_an_agent_text_question_counts(monkeypatch, eval_db):
+    def run(**changes):
+        graph = AgentStubGraph()
+        return _agent_outcome(monkeypatch, eval_db, graph, [
+            _agent_turn(graph, (), "来几位朋友？"),
+        ], **changes)
+
+    asked = run(expect_question=True)
+    assert asked.as_expected, asked.failures
+    assert asked.question_by_text and asked.turn == "none"
+    refused = run(expect_no_question=True)
+    assert any(f.startswith("a question was asked") for f in refused.failures)
+
+
+def test_only_the_judged_reply_counts_for_a_text_question(monkeypatch, eval_db):
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph, reply="这顿做三个菜，要再加一道吗？"),
+        _agent_turn(graph, (), "好的。"),
+    ], follow_up="谢谢啦")
+    assert not outcome.question_by_text
+
+
+def test_needs_answers_is_a_question(monkeypatch, eval_db):
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_turn(graph, [("make_plan", {"status": "needs_answers", "fields": ["mode"]})],
+                    "家里的菜够吗，还是可以去买？"),
+    ], expect_question=True, expect_plan=False)
+    assert outcome.turn == "plan"
+    assert outcome.as_expected, outcome.failures
+    assert not outcome.question_by_text
+
+
+def test_tools_not_called_and_search_after_no_plan(monkeypatch, eval_db):
+    graph = AgentStubGraph()
+    counts = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_counts", {"status": "changed"})], "改成两道。", after=KEPT),
+    ], follow_up="两道就行", expect_tools_not_called=["change_counts"])
+    assert "tools called that the scenario rules out: ['change_counts']" in counts.failures
+    graph = AgentStubGraph()
+    searched = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_turn(graph, [("make_plan", {"status": "no_plan"}),
+                            ("search_recipes", {"results": []})], "没有合适的菜。"),
+    ], expect_plan=False)
+    assert "search_recipes called after make_plan reported no_plan" in searched.failures
+
+
+def test_stated_counts_on_an_agent_change(monkeypatch, eval_db):
+    short = {**_REMOVED, "target": {"dishes": 3}, "target_from_defaults": False,
+             "present": {"dishes": 2}, "count_gaps": {"dishes": 1}, "count_surplus": {}}
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_plan", short)], "去掉了红烧茄子。", after=KEPT),
+    ], **_REVISE)
+    assert "must: stated counts not met (gaps, surplus): {'dishes': 1}, {}" in (
+        outcome.must_failures
+    )
+    assert outcome.skipped_checks == []
+    graph = AgentStubGraph()
+    unread = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_plan", None)], "去掉了红烧茄子。", after=KEPT),
+    ], **_REVISE)
+    assert "stated counts" in unread.skipped_checks
+    assert not any("stated counts" in f for f in unread.failures)
+
+
+def test_request_kept_reads_the_thread_request(monkeypatch, eval_db):
+    def run(request):
+        graph = AgentStubGraph()
+        change = _agent_turn(graph, [("change_plan", _REMOVED)], "去掉了红烧茄子。", after=KEPT)
+
+        def turn(thread_id, recorder):
+            if request is not None:
+                graph.values["request"] = request
+            return change(thread_id, recorder)
+
+        return _agent_outcome(monkeypatch, eval_db, graph, [_agent_plan_turn(graph), turn],
+                              **_REVISE, expect_request_kept=["query"])
+
+    kept = run({"query": "海鲜"})
+    assert kept.as_expected, kept.failures
+    # The change result shows no counts, so only the stated counts are skipped.
+    assert kept.skipped_checks == ["stated counts"]
+    absent = run(None)
+    assert absent.as_expected, absent.failures
+    assert absent.skipped_checks == ["expect_request_kept", "stated counts"]
+
+
+def test_agent_expect_is_used_on_the_agent_only(monkeypatch, eval_db):
+    flipped = {"expect_unchanged": True, "agent_expect": {"expect_unchanged": False},
+               "agent_why": "the agent removes the dish"}
+    agent = _agent_change(monkeypatch, eval_db, **flipped)
+    assert agent.as_expected, agent.failures
+    workflow = _stubbed_outcome(
+        monkeypatch, eval_db, [_first_turn, _other_turn], "other", follow_up="谢谢啦",
+        expect_route="other", **flipped,
+    )
+    assert workflow.as_expected, workflow.failures
+
+
+def test_a_button_turn_on_the_agent_reads_apply_button(monkeypatch, eval_db):
+    graph = AgentStubGraph()
+    offering = _card(FIRST, next_actions=["switch_to_shopping"])
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph, offering),
+        _agent_turn(graph, [("apply_button", {"status": "planned"})], "可以买菜了。",
+                    after=FIRST, button=True),
+    ], button_after="switch_to_shopping")
+    assert outcome.turn == "revision" and outcome.agent_tools == ["apply_button"]
+    assert not any("not built in code" in f for f in outcome.failures), outcome.failures
+
+
+def test_a_failed_agent_turn_is_still_judged(monkeypatch, eval_db):
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_plan", _REMOVED)], note="failed: AllModelsFailed"),
+    ], **_REVISE)
+    assert outcome.note == "failed: AllModelsFailed"
+    assert outcome.agent_tools == ["change_plan"] and outcome.turn == "revision"
+    assert "plan passed=False, expected True" in outcome.failures
+
+
+def test_the_summary_counts_text_questions_on_the_agent_only(tmp_path):
+    def run(name, engine, **changes):
+        return RunOutcome(name, True, True, 0, Decimal("0"), 0, 1, engine=engine, **changes)
+
+    agent = [
+        run("a", "agent", question_by_text=True, skipped_checks=["stated counts"]),
+        run("b", "agent", skipped_checks=["stated counts", "expect_request_kept"]),
+    ]
+    s = summarize(agent)
+    assert s["text_questions"] == 1
+    assert s["skipped_checks"] == {"stated counts": 2, "expect_request_kept": 1}
+    workflow = [run("a", "workflow")]
+    assert "text_questions" not in summarize(workflow)
+    assert "skipped_checks" not in summarize(workflow)
+    both = build_summary("RID", _info(tmp_path), [*agent, *workflow], 0, engine="both")
+    engines = both["engines"]
+    assert engines["agent"]["metrics"]["groups"]["all"]["text_questions"] == 1
+    assert engines["agent"]["metrics"]["groups"]["all"]["skipped_checks"] == {
+        "stated counts": 2, "expect_request_kept": 1,
+    }
+    assert "text_questions" not in engines["workflow"]["metrics"]["groups"]["all"]
+    assert "skipped_checks" not in engines["workflow"]["metrics"]["groups"]["all"]
+    scenario = engines["agent"]["scenarios"][0]
+    assert scenario["agent_tools"] == [] and scenario["question_by_text"] is True
+    # A workflow entry of summary.json holds none of the agent-turn fields.
+    for summary in (engines["workflow"], build_summary("RID", _info(tmp_path), workflow, 0)):
+        entry = summary["scenarios"][0]
+        assert not {"agent_tools", "question_by_text", "skipped_checks"} & set(entry)
+
+
+def test_request_kept_in_an_any_of_entry_is_skipped_too(monkeypatch, eval_db):
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_plan", _REMOVED)], "去掉了红烧茄子。", after=KEPT),
+    ], **_REVISE, expect_any_of=[
+        {"expect_request_kept": ["query"], "expect_max_changed": 1},
+        {"expect_unchanged": True},
+    ])
+    assert outcome.as_expected, outcome.failures
+    assert outcome.skipped_checks.count("expect_request_kept") == 1
+
+
+def test_agent_expect_governs_the_whole_agent_outcome(monkeypatch, eval_db):
+    """The outcome's own fields read the agent form too: route, plan flag, change keys."""
+    own = {"expect_route": "plan", "expect_plan": False, "expect_unchanged": True}
+    wrong = _agent_change(monkeypatch, eval_db, **own)
+    assert not wrong.as_expected and wrong.route_as_expected is False
+    # The plan stays and no version is expected: no change is allowed in the own form.
+    assert wrong.expected_plan is False and not wrong.change_allowed
+    agent_form = {"expect_route": "revise", "expect_plan": True, "expect_unchanged": None}
+    right = _agent_change(monkeypatch, eval_db, **own, agent_expect=agent_form,
+                          agent_why="the agent changes the plan in place")
+    assert right.as_expected, right.failures
+    assert right.route_as_expected is True and right.expected_plan is True
+    assert right.change_allowed

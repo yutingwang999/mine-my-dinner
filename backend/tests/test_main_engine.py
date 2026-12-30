@@ -622,3 +622,23 @@ def test_new_message_while_diner_card_pending(env, session, veg):
     env.session.expire_all()
     assert asked.final_passed is False
     assert turn_run(env.session).final_passed is True
+
+
+def test_a_change_turn_record_holds_the_tool_trace(env, session, veg, meat):
+    """Spec "Records": a change turn's record keeps the call the model made, the result it
+    saw on its next call, and the changed plan."""
+    say(env, "one dish for me", [make_plan_call(), final_proposal([veg.id]), AIMessage("Here.")])
+    swap = calls(call("change_plan", {"replace": [{"out": veg.id, "in": meat.id}]}))
+    say(env, "swap the cabbage for the stew", [swap, AIMessage("Swapped.")])
+    record = turn_run(session)
+    model_calls = [e for e in record.events if e["kind"] == "model_call"]
+    assert model_calls[0]["step"] == "main"
+    assert [c["name"] for c in model_calls[0]["response"]["tool_calls"]] == ["change_plan"]
+    later = model_calls[1:]
+    results = [
+        m for event in later for m in event["messages"]
+        if m["type"] == "tool" and m["name"] == "change_plan"
+    ]
+    assert results and results[-1]["status"] == "success"
+    assert json.loads(results[-1]["content"])["status"] == "changed"
+    assert [r["id"] for r in record.final_plan["recipes"]] == [meat.id]
