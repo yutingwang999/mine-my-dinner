@@ -541,3 +541,22 @@ The input budget is 32,000 tokens.
 - Possibly a different way (for the user's review): `general_lighter_or_added` and `too_many_tomatoes_english` (every matching dish changed: 3, where 2 are allowed), `named_dish_not_in_library`, `swap_for_a_dish_not_in_the_library` and `add_seafood_all_allergic` (said in the reply that the dish cannot be added and asked, with no tool, so the route is other), `button_no_time_limit_after_named_swap` (swapped to the named dish though it breaks the 30-minute limit, then asked), `friend_joins_rule_breaks_locked` (kept the hand-added dish that breaks the new friend's allergy and asked), `stated_total_below_the_ticked_people` (asked who is not coming), `all_four_spicy` (four spicy dishes, where the expectation says the wish cannot be met).
 
 **Cost:** $0.450 cache-aware ($4.90 uncached): counts $0.013, revise $0.159, diner_changes $0.040, parse $0.033, own_rules $0.020, memory_planning $0.016, revise_heldout $0.052, revise_heldout2 $0.065, revise_heldout3 $0.052.
+
+**Workflow comparison** (the nine "different way" candidates on the workflow engine, code `f4d7f04`, `--engine workflow --with-embeddings`, from subset files of the four scenario files; runs `20261230T124436Z-compare_revise`, `20261230T124532Z-compare_diner_changes`, `20261230T124621Z-compare_revise_heldout`, `20261230T124706Z-compare_revise_heldout2`, each `-shortlist-vectors`; $0.019): **9/9** as expected. The workflow changed 2 of the matching dishes in `general_lighter_or_added`, `too_many_tomatoes_english` and `all_four_spicy` and said that a wish changes at most half of the dishes at a time (a cap in the workflow's frame code, which `main_v4` does not have); kept the plan with the import-recipes button in `named_dish_not_in_library`, `swap_for_a_dish_not_in_the_library` and `add_seafood_all_allergic` (in the last it said the library has no seafood, where the agent named the allergies); held the swap behind the drop-time-limit button in `button_no_time_limit_after_named_swap`; replaced the hand-added 油焖大虾 in `friend_joins_rule_breaks_locked`; answered "没有找到可以改的地方" in `stated_total_below_the_ticked_people`. Re-judging these runs against the edited files gave `changed: 0`, so the workflow's judging did not move.
+
+**Decisions (user, 2026-12-31):**
+
+- Approved as the main agent's own way, each now with an `agent_expect` and an `agent_why` naming the approval: changing every dish a wish names (`general_lighter_or_added`, `too_many_tomatoes_english`); saying in the reply that a dish cannot be added and asking, with no tool call (`named_dish_not_in_library`, `swap_for_a_dish_not_in_the_library`, `add_seafood_all_allergic`); swapping in the named dish at once and saying it breaks the time limit (`button_no_time_limit_after_named_swap`); asking who is not coming when the stated total names nobody (`stated_total_below_the_ticked_people`); `all_four_spicy`, where 鱼香肉丝 (豆瓣酱) counts as spicy, so four spicy dishes are possible.
+- Not approved: in `friend_joins_rule_breaks_locked` a joining diner's saved allergy removes the hand-added dish, as on the workflow.
+- The missing import-recipes button and every other miss are carryover items for `main_v5` ("Misses of the agent baseline round" in `docs/phase-1-carryover.md`).
+
+**Re-judged** (the round's runs against the edited files; agent, as expected):
+
+| Set | Run | Re-judged |
+|---|---|---|
+| revise | 44/55 | 47/55 |
+| diner_changes | 14/18 | 15/18 |
+| revise_heldout | 15/18 | 17/18 |
+| revise_heldout2 | 15/20 | 17/20 |
+
+The other five sets have no new `agent_expect` and keep their numbers. Over the nine sets the `main_v4` baseline is 147/176 re-judged (139/176 as run), with 29 misses left.

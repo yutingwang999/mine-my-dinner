@@ -19,7 +19,7 @@ Every item starts with its status. The statuses were checked against the code an
 
 A new item gets a status when it is added. When an item is done, change its status, add a status line, and move it under its section's "Closed items".
 
-Counts per section (2026-12-29; every row recounted from the status tags):
+Counts per section (2026-12-31; every row recounted from the status tags):
 
 | Section | Open | Note | Watch | Closed |
 |---|---|---|---|---|
@@ -53,9 +53,11 @@ Counts per section (2026-12-29; every row recounted from the status tags):
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 24 | 0 | 0 | 9 |
 | Deferred from the main agent memory plan | 16 | 1 | 1 | 3 |
-| Deferred from the main agent memory-in-planning plan | 19 | 0 | 0 | 10 |
+| Deferred from the main agent memory-in-planning plan | 16 | 0 | 0 | 13 |
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
-| **Total** | **342** | **48** | **12** | **164** |
+| Deferred from the main agent favourites plan | 12 | 0 | 0 | 1 |
+| Deferred from the agent change-scoring plan | 16 | 0 | 0 | 0 |
+| **Total** | **367** | **48** | **12** | **168** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1685,3 +1687,16 @@ Deferred review findings of `docs/superpowers/plans/2026-12-30-phase-1-agent-cha
 - `Open` **An `expect_any_of` entry that states only `expect_request_kept` counts as met on an agent turn with no request (Task 4 re-review) (→ the baseline round's review).** The key is skipped there (recorded in `skipped_checks`), which leaves the entry empty, and an empty entry is met, so the other entries have no effect for that run. No development scenario is known to have such an entry; look again if one shows up in the baseline round.
 - `Open` **Re-judge command polish (Task 5 review) (→ any later touch of `evaluation/rejudge.py`).** A run from before judge inputs were saved prints only `name: no judge inputs` per scenario, with no line saying why such runs cannot be re-judged. The counts line counts re-judged entries (one per engine) but not-re-judged names. A results line of an older shape ends in a traceback rather than a message and exit code 2. The tests build the results line by hand, not through `write_run`, so a renamed field there would go unnoticed.
 - `Open` **The development-set check does not catch a follow-up with both the `# counts stated:` comment and `change_counts` ruled out (Task 6 review) (→ any later edit of the development sets).** `test_development_follow_ups_rule_out_unasked_count_changes` accepts either form; a scenario with both passes although they contradict each other.
+
+### Misses of the agent baseline round (Task 8, chat-agent round 10) (→ plan 4 branch 2, `main_v5`)
+
+The round's runs are listed in `docs/chat-agent-evaluation-history.md`, round 10 (code `6d44f9a`, `main_v4`). The user sorted the "different way" candidates on 2026-12-31; the nine approved ones have `agent_expect` entries. Every item below is a main-agent miss.
+
+- `Open` **`search_recipes` after a `no_plan` result (3 scenarios).** counts `eight_dishes_two_meat_fridge` (the agent also lowered the target to 7 dishes and planned again, unasked), counts `three_dishes_at_most_one_vegetable_fridge` and memory_planning `mem_complaint_weekday` (the reply was right in both; only the tool rule fails). `main_v5` should say that after `no_plan` the agent reports the reason and the options and does not search to build the plan itself.
+- `Open` **A change breaks a fridge-only meal (4 scenarios).** revise `fridge_only_spicy_unmet`, revise_heldout2 `any_mix_button_after_one_more_meat`, revise_heldout3 `named_dish_not_in_library_fridge` (also swapped in a dish the user did not name) and `rice_instead_of_noodles_english`: the agent swaps in a dish that needs a missing ingredient and says so after the change. On a fridge-only meal the change must keep to stock, or say the wish cannot be met and offer the shopping switch, without changing the plan.
+- `Open` **A change left short or not made, with a question instead (8 scenarios).** revise `fewer_on_hand_grown_plan` (target set to 4, no dish removed), `meal_avoid_covers_hand_added` (chicken dishes removed, the gap not filled), revise_heldout2 `no_porridge` (the staple not replaced) and `add_one_sandwich_english` (the sandwich not added, with a wrong reason), revise_heldout3 `add_one_everything_else_has_egg` (target raised, nothing added: a stated-counts must failure) and `swap_pepper_egg` (asked what to swap to), revise_heldout `remove_what_does_not_suit_after_a_kept_egg_dish` ("把不适合的菜去掉" names the kept egg dish, yet it stayed), diner_changes `skipped_follow_up_card` (the soup not added because the card was skipped). The user's rule (plan 3b-2): an ambiguous change is made and explained, not asked.
+- `Open` **A wrong change or a wrong reading (9 scenarios).** revise `drop_every_dish_asks` (both dishes removed with no question; the reply says a dish was added, the plan is empty), revise_heldout3 `no_cucumber_dish_asks` (no cucumber dish, yet 松仁玉米 was swapped), revise `button_fewer_after_failed_add` (planned again instead of adding two dishes), `button_shopping_after_seafood_wish` (asked about a "too salty" dish the user never mentioned), `new_guest_brings_the_card` (a guest joined with no `change_diners` call and no card), parse `narrower_group_poultry` (pork and beef avoided for "家禽类"), `unnamed_restated_rule_several_rows` (headcount 4, not 3), `unnamed_restated_on_new_meal` (the next meal planned fridge-only by default although the meal before allowed shopping), diner_changes `lasting_rule_for_someone_eating` (老周's lasting rule not applied).
+- `Open` **A saved rule broken by a joining diner leaves the locked dish in (diner_changes `friend_joins_rule_breaks_locked`).** The user decided on 2026-12-31 that a saved allergy of a diner who joins removes the dish the user added by hand, as on the workflow, and the reply says why; the agent kept 油焖大虾 against 阿芳's crustacean allergy and asked. A rule only offered in this turn (`own_rules` `own_allergy_shrimp_hand_added`) is not such a rule: there the dish stays and the agent asks.
+- `Open` **A turn that did not finish (revise `partial_named_missing_and_soup`).** Ten tool calls (four searches, `change_counts`, five `change_plan`), then the fixed "这次没处理完" reply; the plan lost 蒜蓉西兰花. Look at why `change_plan` was refused four times before raising any limit.
+- `Open` **Ask-first on a parsed meal where the counts read as at least (parse `both_sides_below_total_zh`, `_en`, `_with_soup`).** "四个菜，荤菜一个、素菜一个" got a question about the other two dishes; the expectation reads the sides as at least and plans. Teach the reading in `main_v5` or in `make_plan`'s description.
+- `Open` **No import-recipes button for a dish not in the library (revise `named_dish_not_in_library`, revise_heldout `swap_for_a_dish_not_in_the_library`).** The user approved the agent's reply and question on 2026-12-31, but the workflow also offers `import_recipes`. When the agent can offer that button, put `expect_next_actions: [import_recipes]` back into `named_dish_not_in_library`'s `agent_expect`.

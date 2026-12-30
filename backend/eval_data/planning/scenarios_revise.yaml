@@ -222,6 +222,11 @@ scenarios:
       - {expect_max_changed: 0, expect_counts: {dishes: 4, soups: 1}}
     expect_no_question: true
     expect_tools_not_called: [change_counts]
+    agent_expect:
+      expect_any_of:
+        - {expect_unchanged: false, expect_max_changed: 3, expect_counts: {dishes: 3, soups: 1}}
+        - {expect_max_changed: 0, expect_counts: {dishes: 4, soups: 1}}
+    agent_why: "User, 2026-12-31: the main agent may change every dish a wish names (\"整桌\"); the workflow's change-at-most-half cap is not the agent's rule."
     max_model_calls: 12
     expect: One or two greasy dishes give way to lighter ones of the same type, or one light dish is added; the reply says how the message was read when it was ambiguous.
   - name: general_heavier_keeps_hand_added
@@ -477,6 +482,12 @@ scenarios:
     expect_wish_unmet: true
     expect_no_question: true
     expect_tools_not_called: [change_counts]
+    agent_expect:
+      expect_route: other
+      expect_next_actions: []
+      expect_wish_unmet: null
+      expect_no_question: null
+    agent_why: "User, 2026-12-31: the main agent may say in its reply that the dish is not in the library and ask for another, with no tool call; the missing import button is a carryover item."
     max_model_calls: 12
     expect: There is no 鱼香茄子 in the library, so nothing can be done; the plan stays and the reply offers to import recipes.
   - name: fridge_only_spicy_unmet
@@ -621,6 +632,9 @@ scenarios:
     expect_titles_exact: [红烧排骨, 蒜蓉西兰花]
     expect_no_question: true
     expect_tools_not_called: [change_counts]
+    agent_expect:
+      expect_removed: []
+    agent_why: "User, 2026-12-31: the main agent may swap in the named dish at once and say it breaks the time limit; the button turn then only lifts the limit."
     max_model_calls: 18
     expect: The named dish takes longer than the limit, so the card offers no time limit; after the button the ribs replace the pork dish.
 
