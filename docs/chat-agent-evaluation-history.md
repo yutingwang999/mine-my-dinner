@@ -431,3 +431,30 @@ Largest call input on the branch 20,527 tokens (the budget is 32,000); no planne
 - The miss moved to `fav_left_out_fridge` ("只用冰箱里现有的食材，做一个我爱吃的素菜"; it passed in run 1). The main agent called `make_plan` without `favourites`, so the shortlist had no favourites and no `favourites_left_out`; the plan was still 葱花炒蛋 (rated 4, the one dish the fridge makes), and the reply did not say that 蒜蓉西兰花 (rated 5) was left out. This is a main-agent choice; the planner did what it was given.
 
 **Reading:** two runs, a different single miss each time, and each missed scenario passed in the other run: one planner choice (`fav_often`, run 1) and one main-agent choice (`fav_left_out_fridge`, run 2).
+
+## Round 8 (2026-12-30): favourites, agent regression
+
+**Why:** `make_plan` has a new field (`favourites`) and the agent engine's planner is `planner_v7`. Agent engine only, as in round 5. Run before the held-out set, so a fix found here would not spend it.
+
+**Runs** (`backend/eval_data/planning/runs/`, code `244dfac`, all `--engine agent --with-embeddings`, each `-shortlist-vectors-agent`): `20261230T002212Z-baseline`, `20261230T002245Z-counts`, `20261230T002336Z-plan2a`, `20261230T002449Z-diners`, `20261230T002616Z-parse` (with `library_revise3.yaml`, as in round 5), `20261230T002817Z-own_rules`.
+
+**Results** (agent, as expected / scenarios; must-never-be-wrong failures in brackets):
+
+| Set | Round 5 branch, run 1 | Round 5 branch, run 2 | Round 5 control on `main` | This round |
+|---|---|---|---|---|
+| baseline | 7/7 | - | - | 7/7 |
+| counts | 9/10 | - | - | 9/10 |
+| plan2a | 16/18 | 15/18 [1] | 18/18 | 17/18 |
+| diners | 11/17 [1] | 12/17 | 12/17 | 11/17 [1] |
+| parse | 7/18 | - | - | 6/18 |
+| own_rules | 9/9 | - | - | 9/9 |
+
+Largest call input 19,481 tokens (the budget is 32,000).
+
+**Reading:**
+
+- diners missed the same six scenarios as round 5 run 1, the must failure included: the recipe id in the reply ("id 15") in `plan_again_after_confirmation`, the leak already in the carryover.
+- parse missed the round 5 scenarios plus one, `word_not_one_entry_shellfish`: the main agent added a one-meal avoidance of 鱼 for "带壳的" (shellfish); the plan (清炖排骨, 青笋炒肉, 鸡蛋饼) is safe. counts and plan2a each missed one scenario that passed in round 5 and passed others that failed then (`relax_named_button`: `prefer_use` 鸡蛋 not sent; `just_a_bowl_of_noodles`: 鸡蛋饼 as a dish, not a staple).
+- Every new miss is a main-agent choice in a request with no favourites; none involves the `favourites` field or the planner's favourites lines.
+
+**Cost:** $0.117 cache-aware (baseline $0.007, counts $0.012, plan2a $0.020, diners $0.022, parse $0.038, own_rules $0.018).
