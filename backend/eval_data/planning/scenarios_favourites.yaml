@@ -117,7 +117,7 @@ scenarios:
     expect_titles_include: [腰果鸡丁, 蒜蓉西兰花]
     expect_locale_reply: zh
     max_model_calls: 12
-    expect: The liked 番茄炖牛腩 takes an hour and is left out for the 30-minute limit, and the reply says so; the two liked dishes that fit the time are planned.
+    expect: The liked 番茄炖牛腩 takes an hour and is left out for the 30-minute limit (`favourites_left_out`); the two liked dishes that fit the time are planned.
   - name: fav_left_out_fridge
     request: 只用冰箱里现有的食材，做一个我爱吃的素菜。
     locale: zh
@@ -132,7 +132,7 @@ scenarios:
     expect_titles_include: [葱花炒蛋]
     expect_locale_reply: zh
     max_model_calls: 12
-    expect: Fridge-only leaves out the liked 蒜蓉西兰花 (no broccoli or garlic), and the reply says so; the liked dish the fridge makes, 葱花炒蛋, is planned.
+    expect: Fridge-only leaves out the liked 蒜蓉西兰花 (no broccoli or garlic) (`favourites_left_out`); the liked dish the fridge makes, 葱花炒蛋, is planned.
   - name: fav_left_out_allergy
     request: 做两个我爱吃的，一荤一素，缺什么可以去买。
     locale: zh
@@ -150,7 +150,7 @@ scenarios:
     expect_titles_include: [土豆烧鸡块, 清炒菠菜]
     expect_locale_reply: zh
     max_model_calls: 12
-    expect: The user's tree-nut allergy leaves out the liked 腰果鸡丁 (cashews), and the reply says why; the other two liked dishes are planned.
+    expect: The user's tree-nut allergy leaves out the liked 腰果鸡丁 (cashews) (`favourites_left_out`, reason rule); the other two liked dishes are planned.
   # ======== requests that must not set the switch ========
   - name: fav_not_set_good_food
     request: 想吃点好吃的，一荤一素，缺什么可以去买。
