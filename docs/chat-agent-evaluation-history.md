@@ -460,3 +460,31 @@ Largest call input 19,481 tokens (the budget is 32,000).
 **Cost:** $0.117 cache-aware (baseline $0.007, counts $0.012, plan2a $0.020, diners $0.022, parse $0.038, own_rules $0.018).
 
 **Decision (user, 2026-12-30):** run-to-run variation, no regression of record; no control run on `main`. Next, the held-out set.
+
+## Round 9 (2026-12-30): favourites, held-out set
+
+**Set:** `scenarios_favourites_heldout.yaml` with `library_memory_planning.yaml` (6 scenarios; the user's sentences, word for word; ratings, saved plans, stock and checks set up by Claude and confirmed by the user). Run once, after the regression round (round 8), so no fix could spend it.
+
+**Run:** `20261230T031643Z-favourites_heldout-shortlist-vectors-agent` (code `68256ed`), `--engine agent --with-embeddings`.
+
+**Results:** **5/6** as expected, must-never-be-wrong 0, largest call input 17,122 tokens. Cost $0.0071 cache-aware ($0.070 uncached).
+
+| Scenario | Switch | Plan | As expected |
+|---|---|---|---|
+| `hf_anything_two_shopping` ("随便做两道吧，可以买菜") | off | 腰果鸡丁, 蒜蓉西兰花 | yes |
+| `hf_cooked_before_quick_fridge` ("以前做过的，20min，不买菜了") | often | 辣椒炒肉, 番茄炒蛋; 土豆烧鸡块 left out for the time | yes |
+| `hf_liked_three_of_five` ("我喜欢的菜，弄3个我做过的，剩下2道啥都行") | liked (expected both) | 清蒸鲈鱼, 葱爆羊肉, 蒜蓉西兰花 + 清炒蘑菇, 清炒菠菜 | no |
+| `hf_my_taste_three_one` ("按照我的口味，随意搭配3荤1素") | off (the preference reading) | 辣子鸡, 糖醋排骨, 土豆炖牛腩, 番茄炒蛋 | yes |
+| `hf_often_recent_fridge_30` ("最近经常吃的，30min，就用冰箱里的") | often | 葱爆羊肉, 清炒菠菜; 红烧排骨 (time) and 清炒蘑菇 (stock) left out | yes |
+| `hf_signature_recent_and_good` ("最近做过的而且好吃的，3个就行") | both | 糖醋排骨, 红烧带鱼, 番茄炒蛋 | yes |
+
+**Reading:**
+
+- The one miss is the switch value only: for "我喜欢的菜，弄3个我做过的" the main agent set liked, not both. The three dishes are both liked and in 2 saved plans, so the shortlist and the plan were the same as with both, and the reply called them dishes the user had cooked before.
+- In 6 the both switch put seven candidates first; the planner chose exactly the three that are both liked and cooked often, as the sentence asked.
+- The reply is not judged, and the user decided it need not name left-out favourites; in 2 and 5 it did name each one with the right reason.
+- In 4 the reply said the defaults were 2 people and shopping; the run used 1 person and fridge-only (the full fridge made both the same here). The reply misstated the defaults it used.
+
+**The user's reading of 3 (2026-12-30):** liked is a right reading too, since the sentence does not ask for dishes cooked often ("做过的" there only says the user has cooked them); so the miss is in the check, not the agent, and by the user's reading the set is 6/6. After this round the user had the scenario's switch check (`expect_favourites: both`) removed, so a later regression run does not fail on a right reading; its titles check stays.
+
+**Decision (user, 2026-12-30):** the bar is met (6/6 by the user's reading, no must failure). The misstated defaults in 4's reply are not carried over. The held-out set's results are read, so it becomes a regression set.

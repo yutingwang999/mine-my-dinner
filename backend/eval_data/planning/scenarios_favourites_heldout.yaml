@@ -16,11 +16,15 @@
 #   must keep to them, and a plan that does not is not as expected. 6 asks for dishes that
 #   are both liked and cooked often, while the both switch is the union, so the planner
 #   chooses among its candidates.
+# - Changed after round 9 (user, 2026-12-30): 3 no longer checks the switch. Its sentence
+#   does not ask for dishes cooked often, so liked is a right reading as well as both; the
+#   three dishes are both liked and cooked often, so either value plans them. Round 9 ran
+#   it with `expect_favourites: both` (chat-agent-evaluation-history.md).
 #
 # Scenarios 4 and 6 say nothing about shopping, so they plan from a full fridge: every
 # ingredient of the library is in stock. Every scenario's app date is 2026-12-30, a
 # Wednesday. Keys are those of scenarios_favourites.yaml. No subagent opens this file.
-role: held-out
+role: regression  # since chat agent round 9 (its results were read; 2026-12-30)
 scenarios:
   - name: hf_anything_two_shopping
     request: 随便做两道吧，可以买菜
@@ -70,13 +74,12 @@ scenarios:
       - {days_ago: 8, titles: [清蒸鲈鱼, 葱爆羊肉, 蒜蓉西兰花]}
       - {days_ago: 30, titles: [清蒸鲈鱼, 葱爆羊肉, 蒜蓉西兰花]}
     expect_plan: true
-    expect_favourites: both
     expect_counts: {dishes: 5}
     expect_spec: {mode: shopping}
     expect_titles_include: [清蒸鲈鱼, 葱爆羊肉, 蒜蓉西兰花]
     expect_locale_reply: zh
     max_model_calls: 12
-    expect: Liked and cooked before (the both switch), five dishes; the three dishes that are liked and in 2 saved plans are all planned, and the other two are free.
+    expect: Liked dishes the user has cooked (the liked or the both switch, not checked), five dishes; the three dishes that are liked and in 2 saved plans are all planned, and the other two are free.
   - name: hf_my_taste_three_one
     request: 按照我的口味，随意搭配3荤1素
     locale: zh
