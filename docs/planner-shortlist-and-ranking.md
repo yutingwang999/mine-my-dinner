@@ -32,6 +32,17 @@ Example (shortened): two soups exist, five slots, so both are listed; seven vege
 {"vegetable dish":{"complete":false,"candidates":[{"id":11,"title":"清炒白菜", ...}, ...five entries...]},"soup":{"complete":true,"candidates":[{"id":21,"title":"蛋花汤", ...},{"id":22,"title":"紫菜汤", ...}]}}
 ```
 
+## 1b. Favourite dishes (agent engine)
+
+When `make_plan`'s request sets `favourites` (`liked`: rated 4 or 5; `often`: in 2 or more plans saved in the last 90 days, the current meal's own saved plan not counted; `both`: either), code finds those dishes (`find_favourites`, `planning/favourites.py`) and puts them in front of their dish type's list (`build_shortlist_result`, `planning/shortlist.py`). With the switch off, and on the workflow engine, nothing changes.
+
+- A favourite goes first only when its dish type is one the meal needs, tonight's fetch (step 1) returns it, and it lacks no cookware.
+- At most `max(5, needed + 3)` favourites per dish type (`slots_for`, the same number as the type's slots), in favourite order: rating high to low (unrated last), then saved plans, then newest saved.
+- The ordinary candidates follow, built as above from the other recipes: the spread, the slots and the protections apply to them alone. Favourites take none of their slots, so a list may hold up to twice the slots.
+- `complete` still means that the list holds every recipe the fetch returned for that type.
+
+The favourites that were not put first are given a reason for the reply, except those past the cap, whose reason (`over_cap`) is only in the run record; and the listed favourites carry `saved_plans_90d` (`docs/planner-what-each-model-sees.md`, Section 16).
+
 ## 2. Ranking: eight levels
 
 Ranking compares level 1 first; only recipes tied on level 1 are compared on level 2, and so on.

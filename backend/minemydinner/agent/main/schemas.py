@@ -2,7 +2,8 @@
 `ParsedRequest` with its nested models (agent/request.py) and of the follow-up reader's
 `ReadConditions` (agent/follow_up.py). The main agent owns them so a later change to one side
 never moves the other's schema or version. Today they send the same JSON schema byte for byte
-(tests/test_main_schemas.py). Validator bodies are not copied: both sides call the same
+(tests/test_main_schemas.py), except that `make_plan`'s `PlanRequest` adds `favourites`.
+Validator bodies are not copied: both sides call the same
 module-level function of the home module."""
 
 from typing import Literal
@@ -237,6 +238,26 @@ class ParsedRequest(BaseModel):
         description=(
             "Allergies, avoided ingredients, or diet words the user states for themselves; "
             "null when none. Taste preferences go to query, never to avoid."
+        ),
+    )
+
+
+class PlanRequest(ParsedRequest):
+    """What the user asked for in this conversation. A null field was not stated."""
+
+    # `make_plan`'s request only: `change_diners`' `people` and the workflow parse have no
+    # `favourites`. The docstring is `ParsedRequest`'s: the model reads it as the request's
+    # description.
+
+    favourites: Literal["liked", "often", "both"] | None = Field(
+        default=None,
+        description=(
+            "Set only when the user asks for their own favourite dishes: liked for dishes "
+            "they like or rate highly (\"我爱吃的\", \"我打过高分的\"); often for what they "
+            "usually cook (\"老样子\", \"常做的那些\"); both for both at once "
+            "(\"家里常做的、我爱吃的\"). Null for anything else, including a general wish for "
+            "good food (\"想吃点好吃的\"), \"随便\", and another person's taste. Not a search "
+            "query, and it names no dish: code finds the dishes."
         ),
     )
 

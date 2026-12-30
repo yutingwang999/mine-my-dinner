@@ -7,10 +7,12 @@
 # missed 1, 2, 3, 8 and 11 at least once and passed 4-7 both times: those four do not need
 # memory to pass on the workflow.
 #
-# Scenario 2 (mem_favourites) is deferred: ratings only rank dishes the request's search
-# already found, and the shortlist is cut before the dishes rated 5 when the request's words
-# do not point to them (carryover "Ratings act only on dishes the search already found").
-# It is run and reported, and kept out of this plan's bar (`deferred_to`).
+# Scenario 2 (mem_favourites) was deferred: ratings only ranked dishes the request's search
+# already found, and the shortlist was cut before the dishes rated 5 when the request's words
+# did not point to them (carryover "Ratings act only on dishes the search already found").
+# The favourites plan resolved it: on the agent engine the main agent's `make_plan` switch
+# (`favourites: liked`) puts the liked dishes first in the shortlist, so it now counts. On
+# the workflow (no switch) it is still decided by the query alone.
 #
 # This is the development set: Claude wrote these sentences, and they are used while
 # building. It uses the memory and date keys defined in the module docstring of
@@ -76,7 +78,6 @@ scenarios:
     expect_plan: true
     expect_counts: {dishes: 2}
     expect_titles_include: [腰果鸡丁, 蒜蓉西兰花]
-    deferred_to: the tools review plan (refactor/phase-1-main-agent-tools)
     expect_locale_reply: zh
     max_model_calls: 12
     expect: '"The ones I love" is read from the ratings: the request asks for one meat dish and one vegetable dish, and both dishes rated 5 (腰果鸡丁, 蒜蓉西兰花) are in the plan, out of a library of thirty where nothing in the request points to them.'

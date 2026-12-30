@@ -77,8 +77,10 @@ def test_main_schemas_are_main_owned():
         request.ParsedRequest
     )
     assert make_plan_tool.args_schema.model_fields["request"].annotation is (
-        schemas.ParsedRequest
+        schemas.PlanRequest
     )
+    assert issubclass(schemas.PlanRequest, schemas.ParsedRequest)
+    assert not issubclass(schemas.PlanRequest, request.ParsedRequest)
     people = change_diners_tool.args_schema.model_fields["people"].annotation
     assert people is schemas.ParsedRequest and people is not request.ParsedRequest
     assert not issubclass(ConditionArgs, follow_up.ReadConditions)
@@ -121,3 +123,30 @@ def test_copies_reject_the_same_input(bad):
     assert main_error.value.errors(include_url=False) == workflow_error.value.errors(
         include_url=False
     )
+
+
+def test_change_diners_schema_unchanged():
+    people = change_diners_tool.args_schema.model_fields["people"].annotation
+    assert json.dumps(people.model_json_schema(), ensure_ascii=False) == json.dumps(
+        request.ParsedRequest.model_json_schema(), ensure_ascii=False
+    )
+
+
+def test_plan_request_has_favourites():
+    plan = make_plan_tool.args_schema.model_fields["request"].annotation.model_json_schema()
+    workflow = request.ParsedRequest.model_json_schema()
+    favourites = plan["properties"].pop("favourites")
+    assert favourites["default"] is None
+    assert favourites["anyOf"] == [
+        {"enum": ["liked", "often", "both"], "type": "string"},
+        {"type": "null"},
+    ]
+    # Nothing else the model reads moves; only the model's own name differs.
+    assert plan.pop("title") == "PlanRequest" and workflow.pop("title") == "ParsedRequest"
+    assert json.dumps(plan, ensure_ascii=False) == json.dumps(workflow, ensure_ascii=False)
+
+
+def test_workflow_request_ignores_favourites():
+    parsed = request.ParsedRequest.model_validate({**FULL_REQUEST, "favourites": "liked"})
+    assert not hasattr(parsed, "favourites")
+    assert "favourites" not in parsed.model_dump()

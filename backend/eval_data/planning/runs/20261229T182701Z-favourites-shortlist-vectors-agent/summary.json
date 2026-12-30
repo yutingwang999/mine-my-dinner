@@ -1,0 +1,1224 @@
+{
+  "run_id": "20261229T182701Z-favourites-shortlist-vectors-agent",
+  "started_at": "2026-12-29T18:27:01.939759+00:00",
+  "finished_at": "2026-12-29T18:28:05.259922+00:00",
+  "conditions": {
+    "git_commit": "468e445a8d1842e15e3ca1442a96d0924370f830",
+    "planning_model": "deepseek-flash",
+    "scenarios_file": {
+      "path": "backend/eval_data/planning/scenarios_favourites.yaml",
+      "sha256": "134b8f93fad3fd5b4f15ec4c710fc06f48193c6b4ef25b4853491f294bc194a2"
+    },
+    "library_file": {
+      "path": "backend/eval_data/planning/library_memory_planning.yaml",
+      "sha256": "0194071cd19309d74d8820638e3daadb41277dd89a06fca1c4e9437f6655922e"
+    },
+    "prompt_version": "route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6",
+    "prompt_versions": {
+      "route": "route_v6",
+      "parse": "parse_v10",
+      "planner": "planner_v5",
+      "follow_up": "follow_up_v12",
+      "pick": "pick_v6"
+    },
+    "prompt_files": {
+      "route_v6.md": "7354e2bc93e9999996a644693fad67e7e15555459ab0dce89ec71d4ab74d96f4",
+      "parse_v10.md": "8ceddc84feb6cdbed98b473bd55eeb81aa34de09c785b6b2032a74570b8309f9",
+      "planner_v5.md": "e063b2a874a6dae1364ef116fc099347cf94a79441100c095993786de7739718",
+      "follow_up_v12.md": "fb85889b4f261f74a9c71261d1aa5dab75e99a9708116854a4350d10c3c97207",
+      "pick_v6.md": "fbce16897b0ff8262927a79c8e7c7c10298c17c442eeef553744d70c2a0ea03d"
+    },
+    "prompt_lengths": {
+      "route_v6": 2402,
+      "parse_v10": 16452,
+      "planner_v5": 4015,
+      "follow_up_v12": 7834,
+      "pick_v6": 5210
+    },
+    "tools_version": "879ee251b6eb",
+    "pick_tools_version": "8af3a84018f5",
+    "schema_versions": {
+      "planner": "879ee251b6eb",
+      "pick": "8af3a84018f5",
+      "route": "00912c2721e1",
+      "parse": "d6b748c00cfe",
+      "follow_up": "cf0dd64dba2a"
+    },
+    "flags": {
+      "no_shortlist": false,
+      "with_embeddings": true
+    },
+    "constants": {
+      "MODEL_CALL_LIMIT": 6,
+      "TOOL_CALL_LIMIT": 10,
+      "PLANNER_INPUT_TOKEN_BUDGET": 32000,
+      "SHORTLIST_MIN_PER_CATEGORY": 5,
+      "SHORTLIST_MARGIN": 3,
+      "SHORTLIST_SAME_MAIN": 2
+    },
+    "models": {
+      "planning_eval": {
+        "essential": false,
+        "candidates": [
+          {
+            "provider": "deepseek",
+            "model": "deepseek-flash",
+            "input_usd_per_mtok": "0.3",
+            "cached_input_usd_per_mtok": "0.006",
+            "cache_write_usd_per_mtok": null,
+            "output_usd_per_mtok": "1.2"
+          },
+          {
+            "provider": "openai",
+            "model": "gpt-6-luna",
+            "input_usd_per_mtok": "0.1",
+            "cached_input_usd_per_mtok": "0.01",
+            "cache_write_usd_per_mtok": "0.125",
+            "output_usd_per_mtok": "0.5"
+          }
+        ]
+      },
+      "embeddings": {
+        "essential": false,
+        "candidates": [
+          {
+            "provider": "google_genai",
+            "model": "gemini-embedding-001",
+            "input_usd_per_mtok": "0.15",
+            "cached_input_usd_per_mtok": null,
+            "cache_write_usd_per_mtok": null,
+            "output_usd_per_mtok": "0"
+          }
+        ]
+      },
+      "prices_updated": "2026-11-14",
+      "chat_agent_eval": {
+        "essential": false,
+        "candidates": [
+          {
+            "provider": "deepseek",
+            "model": "deepseek-flash",
+            "input_usd_per_mtok": "0.3",
+            "cached_input_usd_per_mtok": "0.006",
+            "cache_write_usd_per_mtok": null,
+            "output_usd_per_mtok": "1.2"
+          },
+          {
+            "provider": "openai",
+            "model": "gpt-6-luna",
+            "input_usd_per_mtok": "0.1",
+            "cached_input_usd_per_mtok": "0.01",
+            "cache_write_usd_per_mtok": "0.125",
+            "output_usd_per_mtok": "0.5"
+          }
+        ]
+      }
+    },
+    "agent": {
+      "model": "deepseek-flash",
+      "prompt_version": "main_v4",
+      "prompt_sha256": "0d26ccb2d2147b892f5b3bc069a6870799f663679b5b8f60ed6154b9a844fcd1",
+      "planner_prompt_version": "planner_v7",
+      "planner_prompt_sha256": "def8439d5b221616181d099e16f5e80167dc838b9181260d85a156b7e4f90142",
+      "tools_version": "ec83995ab344",
+      "constants": {
+        "MAIN_MODEL_CALL_LIMIT": 8,
+        "MAIN_TOOL_CALL_LIMIT": 12,
+        "MAIN_INPUT_TOKEN_BUDGET": 32000
+      }
+    }
+  },
+  "timing": {
+    "total_seconds": 63.3
+  },
+  "engine": "agent",
+  "metrics": {
+    "basis": "model_time_ms: sum of the scenario's model-call latencies; wall_ms: scenario start to finish (database and tool time included); per_call: individual planning_eval model calls. Groups: all and expect_plan/expect_stop (by the scenario's expect_plan); check-only scenarios are in no group. Aggregates compare only within the same scenario set; compare same-named scenarios across different sets. Outcomes (first and final pass rate, retries) are over new plans only; revisions (the judged turn ran the revise step) have their own pass rate, locked dishes removed (target 0), dishes changed and model calls per revise turn (turn_model_calls: that turn's calls only; with a button after a follow-up revision, that revision's calls, earlier_revise_calls, count as a revise turn too). Route accuracy is reported for follow-ups (route_as_expected) and first messages apart. Deferred scenarios (deferred_to) are left out of every rate and as_expected, and counted in `deferred`; their cost, calls, tokens and latency count. as_expected_by_role: the same as_expected per scenario-file role (development, regression, held-out), so a regression set never counts toward the held-out rate. replies (over every scenario, deferred included): zero_dishes_shown (a reply or unmet text says the plan has 0 dishes; target 0), wish_unmet_not_said (expect_wish_unmet true but no code-written sign; target 0), buttons (as expected after a next-action button, deferred left out), fallbacks (attempts whose dishes code picked because the planner gave no answer), fallback_scenarios and fallback_calls (model calls that went to the fallback model, `fallback_used`; also per scenario), parse_reasks (times the parse was asked again because a meal_avoid word matched no food; also per scenario). Plan 3b-2: a revision is a turn of the change path (reader, frame, picker; its run records `revision`), and its pass rate is the share that made a new version. two_layers: must_violations (what must never be wrong, over every scenario, deferred included; target 0) and must_violation_scenarios; unnecessary_questions over change_allowed_follow_ups (rated follow-ups whose keys accept a change; a follow-up that ended with a question other than the empty-plan and the which-dish question), with unnecessary_question_rate (target at most 0.2). change_path: reader_calls, picker_calls (each picker model call), picker_attempts and frame_ignored over every run of every scenario; an \"other\" reply's reader call, which no run records, is counted from the turn. must_violations counts must lines (one fault gives one line where cheap: a locked dish removed is said by the locked check only, and the allowed-changes findings share one line); must_violation_scenarios counts scenarios. Only the judged turn is must-checked: with button_after, the follow-up before the button is not (its shown texts are, as every shown text of the thread is). Plan 3b-2 (two): a people turn is a revision whose run recorded a `diner_change` event (a change in who eats on the plan); people_turns, avg_people_turn_model_calls and max_people_turn_model_calls are over the rated people turns (their calls also count in the calls per revise turn). On a turn with a follow-up diner card the must checks also cover the confirmed set: no dish of the result breaks its rules (H2 with carried overrides), a card confirmed as shown loses no diner, guest or meal-only rule, a locked dish leaves only for a rule or a quote, and the frame's bound counts are met or the reply says why not. Engines: on the agent engine model_calls (and the max_model_calls check) count the main agent's calls (main_calls, chat_agent_eval) with the planner's (planner_calls, planning_eval), and the judged run is the planner's; the agent's own turn records are saved in results.jsonl, never judged. With engine both, each engine has its own metrics and scenarios under `engines`.",
+    "checks": "0/0",
+    "roles": [
+      "development"
+    ],
+    "groups": {
+      "all": {
+        "scenarios": 12,
+        "outcomes": {
+          "first_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "as_expected": "11/12",
+          "avg_retries": 0.0,
+          "deferred": "0/0",
+          "as_expected_by_role": {
+            "development": "11/12"
+          }
+        },
+        "calls": {
+          "model_calls": 42,
+          "avg_model_calls": 3.5,
+          "max_model_calls": 6,
+          "main_calls": 28,
+          "planner_calls": 14,
+          "embedding_calls": {
+            "library": 30,
+            "scenarios": 3,
+            "total": 33
+          }
+        },
+        "tokens": {
+          "input": 530758,
+          "cached": 503034,
+          "written": 0,
+          "avg_per_scenario": {
+            "input": 44230,
+            "cached": 41920,
+            "written": 0
+          },
+          "cache_hit_rate": 0.9477652715550213,
+          "max_call_input": 19129
+        },
+        "cost": {
+          "cache_aware_usd": "0.016400",
+          "uncached_usd": "0.1642926",
+          "avg_per_scenario": {
+            "cache_aware_usd": "0.001367",
+            "uncached_usd": "0.013691"
+          }
+        },
+        "latency": {
+          "wall_ms": {
+            "avg": 3672,
+            "p50": 3277,
+            "p95": 5801,
+            "max": 5801
+          },
+          "model_time_ms": {
+            "avg": 3042,
+            "p50": 2645,
+            "p95": 4956
+          },
+          "per_call_ms": {
+            "avg": 869,
+            "p50": 855,
+            "p95": 1047
+          }
+        },
+        "revisions": {
+          "turns": 0,
+          "pass_rate": 0.0,
+          "locked_removed": 0,
+          "avg_changed": 0.0,
+          "avg_turn_model_calls": 0.0,
+          "max_turn_model_calls": 0,
+          "route_as_expected": "0/0",
+          "route_first_as_expected": "0/0",
+          "people_turns": 0,
+          "avg_people_turn_model_calls": 0.0,
+          "max_people_turn_model_calls": 0
+        },
+        "two_layers": {
+          "must_violations": 0,
+          "must_violation_scenarios": 0,
+          "unnecessary_questions": 0,
+          "change_allowed_follow_ups": 2,
+          "unnecessary_question_rate": 0.0
+        },
+        "change_path": {
+          "reader_calls": 0,
+          "picker_calls": 0,
+          "picker_attempts": 0,
+          "frame_ignored": 0
+        },
+        "replies": {
+          "zero_dishes_shown": 0,
+          "wish_unmet_not_said": 0,
+          "buttons": "0/0",
+          "fallbacks": 0,
+          "fallback_scenarios": 0,
+          "fallback_calls": 0,
+          "parse_reasks": 0
+        },
+        "notes": {
+          "checked": 12,
+          "flags": {
+            "outside_dish": 3,
+            "counts_dishes": 11,
+            "multi_sentence": 12,
+            "wrong_locale": 0
+          },
+          "flagged_rate": 0.9166666666666666
+        }
+      },
+      "expect_plan": {
+        "scenarios": 12,
+        "outcomes": {
+          "first_pass_rate": 1.0,
+          "final_pass_rate": 1.0,
+          "as_expected": "11/12",
+          "avg_retries": 0.0,
+          "deferred": "0/0",
+          "as_expected_by_role": {
+            "development": "11/12"
+          }
+        },
+        "calls": {
+          "model_calls": 42,
+          "avg_model_calls": 3.5,
+          "max_model_calls": 6,
+          "main_calls": 28,
+          "planner_calls": 14,
+          "embedding_calls": {
+            "scenarios": 3
+          }
+        },
+        "tokens": {
+          "input": 530758,
+          "cached": 503034,
+          "written": 0,
+          "avg_per_scenario": {
+            "input": 44230,
+            "cached": 41920,
+            "written": 0
+          },
+          "cache_hit_rate": 0.9477652715550213,
+          "max_call_input": 19129
+        },
+        "cost": {
+          "cache_aware_usd": "0.016400",
+          "uncached_usd": "0.1642926",
+          "avg_per_scenario": {
+            "cache_aware_usd": "0.001367",
+            "uncached_usd": "0.013691"
+          }
+        },
+        "latency": {
+          "wall_ms": {
+            "avg": 3672,
+            "p50": 3277,
+            "p95": 5801,
+            "max": 5801
+          },
+          "model_time_ms": {
+            "avg": 3042,
+            "p50": 2645,
+            "p95": 4956
+          },
+          "per_call_ms": {
+            "avg": 869,
+            "p50": 855,
+            "p95": 1047
+          }
+        },
+        "revisions": {
+          "turns": 0,
+          "pass_rate": 0.0,
+          "locked_removed": 0,
+          "avg_changed": 0.0,
+          "avg_turn_model_calls": 0.0,
+          "max_turn_model_calls": 0,
+          "route_as_expected": "0/0",
+          "route_first_as_expected": "0/0",
+          "people_turns": 0,
+          "avg_people_turn_model_calls": 0.0,
+          "max_people_turn_model_calls": 0
+        },
+        "two_layers": {
+          "must_violations": 0,
+          "must_violation_scenarios": 0,
+          "unnecessary_questions": 0,
+          "change_allowed_follow_ups": 2,
+          "unnecessary_question_rate": 0.0
+        },
+        "change_path": {
+          "reader_calls": 0,
+          "picker_calls": 0,
+          "picker_attempts": 0,
+          "frame_ignored": 0
+        },
+        "replies": {
+          "zero_dishes_shown": 0,
+          "wish_unmet_not_said": 0,
+          "buttons": "0/0",
+          "fallbacks": 0,
+          "fallback_scenarios": 0,
+          "fallback_calls": 0,
+          "parse_reasks": 0
+        },
+        "notes": {
+          "checked": 12,
+          "flags": {
+            "outside_dish": 3,
+            "counts_dishes": 11,
+            "multi_sentence": 12,
+            "wrong_locale": 0
+          },
+          "flagged_rate": 0.9166666666666666
+        }
+      },
+      "expect_stop": {
+        "scenarios": 0,
+        "outcomes": {
+          "first_pass_rate": 0.0,
+          "final_pass_rate": 0.0,
+          "as_expected": "0/0",
+          "avg_retries": 0.0,
+          "deferred": "0/0",
+          "as_expected_by_role": {}
+        },
+        "calls": {
+          "model_calls": 0,
+          "avg_model_calls": 0.0,
+          "max_model_calls": 0,
+          "main_calls": 0,
+          "planner_calls": 0,
+          "embedding_calls": {
+            "scenarios": 0
+          }
+        },
+        "tokens": {
+          "input": 0,
+          "cached": 0,
+          "written": 0,
+          "avg_per_scenario": {
+            "input": 0,
+            "cached": 0,
+            "written": 0
+          },
+          "cache_hit_rate": 0.0,
+          "max_call_input": 0
+        },
+        "cost": {
+          "cache_aware_usd": "0",
+          "uncached_usd": "0",
+          "avg_per_scenario": {
+            "cache_aware_usd": "0",
+            "uncached_usd": "0"
+          }
+        },
+        "latency": {
+          "wall_ms": {
+            "avg": 0,
+            "p50": 0,
+            "p95": 0,
+            "max": 0
+          },
+          "model_time_ms": {
+            "avg": 0,
+            "p50": 0,
+            "p95": 0
+          },
+          "per_call_ms": {
+            "avg": 0,
+            "p50": 0,
+            "p95": 0
+          }
+        },
+        "revisions": {
+          "turns": 0,
+          "pass_rate": 0.0,
+          "locked_removed": 0,
+          "avg_changed": 0.0,
+          "avg_turn_model_calls": 0.0,
+          "max_turn_model_calls": 0,
+          "route_as_expected": "0/0",
+          "route_first_as_expected": "0/0",
+          "people_turns": 0,
+          "avg_people_turn_model_calls": 0.0,
+          "max_people_turn_model_calls": 0
+        },
+        "two_layers": {
+          "must_violations": 0,
+          "must_violation_scenarios": 0,
+          "unnecessary_questions": 0,
+          "change_allowed_follow_ups": 0,
+          "unnecessary_question_rate": 0.0
+        },
+        "change_path": {
+          "reader_calls": 0,
+          "picker_calls": 0,
+          "picker_attempts": 0,
+          "frame_ignored": 0
+        },
+        "replies": {
+          "zero_dishes_shown": 0,
+          "wish_unmet_not_said": 0,
+          "buttons": "0/0",
+          "fallbacks": 0,
+          "fallback_scenarios": 0,
+          "fallback_calls": 0,
+          "parse_reasks": 0
+        },
+        "notes": {
+          "checked": 0,
+          "flags": {
+            "outside_dish": 0,
+            "counts_dishes": 0,
+            "multi_sentence": 0,
+            "wrong_locale": 0
+          },
+          "flagged_rate": 0.0
+        }
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001272",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 37752,
+      "cached_input_tokens": 35712,
+      "max_call_input_tokens": 16988,
+      "uncached_cost": "0.0117720",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "7336e4ba-a925-4064-ba0a-d3d68e449437",
+      "planning_run_id": 1656,
+      "titles": [
+        "葱爆羊肉",
+        "清炒蘑菇"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 3264,
+      "note_flags": [
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_liked",
+      "model_time_ms": 2800
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001222",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 37804,
+      "cached_input_tokens": 35584,
+      "max_call_input_tokens": 17009,
+      "uncached_cost": "0.0116832",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "322eeaa3-4752-49fb-946b-37445cd03706",
+      "planning_run_id": 1658,
+      "titles": [
+        "土豆烧鸡块",
+        "清炒小白菜"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 2828,
+      "note_flags": [
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_often",
+      "model_time_ms": 2411
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001219",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 37772,
+      "cached_input_tokens": 35584,
+      "max_call_input_tokens": 16998,
+      "uncached_cost": "0.0116808",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "9cdb4c14-4e76-4da0-9c63-84494b948e2d",
+      "planning_run_id": 1660,
+      "titles": [
+        "清蒸鲈鱼",
+        "清炒菠菜"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 3000,
+      "note_flags": [
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_both",
+      "model_time_ms": 2589
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.002125",
+      "model_calls": 4,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 56926,
+      "cached_input_tokens": 52864,
+      "max_call_input_tokens": 19129,
+      "uncached_cost": "0.0176682",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "c1b61ace-5cf3-49b7-a7c4-b92a8c2b5895",
+      "planning_run_id": 1662,
+      "titles": [
+        "腰果鸡丁",
+        "蒜蓉西兰花"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 1,
+      "wall_ms": 4756,
+      "note_flags": [
+        "outside_dish",
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 4,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 3,
+      "planner_calls": 1,
+      "name": "fav_left_out_time",
+      "model_time_ms": 3681
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.000847",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 36856,
+      "cached_input_tokens": 35709,
+      "max_call_input_tokens": 16841,
+      "uncached_cost": "0.0113448",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": false,
+      "failures": [
+        "favourites switch none, expected liked",
+        "no favourites event on the judged run, expected favourites left out"
+      ],
+      "check_only": false,
+      "thread_id": "9b43e49b-b9e8-424b-95de-a3eb3a1349c4",
+      "planning_run_id": 1664,
+      "titles": [
+        "葱花炒蛋"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 3292,
+      "note_flags": [
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_left_out_fridge",
+      "model_time_ms": 2910
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001215",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 37768,
+      "cached_input_tokens": 35712,
+      "max_call_input_tokens": 17019,
+      "uncached_cost": "0.0117144",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "9b67938d-555f-4ed1-a259-b81ac5d98b75",
+      "planning_run_id": 1666,
+      "titles": [
+        "土豆烧鸡块",
+        "清炒菠菜"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 3277,
+      "note_flags": [
+        "outside_dish",
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_left_out_allergy",
+      "model_time_ms": 2743
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001128",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 37592,
+      "cached_input_tokens": 35712,
+      "max_call_input_tokens": 16975,
+      "uncached_cost": "0.0116268",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "85a7b1a8-cfbe-4254-aa30-3005f4934059",
+      "planning_run_id": 1668,
+      "titles": [
+        "辣子鸡",
+        "番茄炒蛋"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 1,
+      "wall_ms": 3459,
+      "note_flags": [
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_not_set_good_food",
+      "model_time_ms": 2480
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001009",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 37463,
+      "cached_input_tokens": 35712,
+      "max_call_input_tokens": 16870,
+      "uncached_cost": "0.0115089",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "24d114dc-75df-4615-a71d-8eee258e94a8",
+      "planning_run_id": 1670,
+      "titles": [
+        "腰果鸡丁",
+        "清炒菠菜"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 2890,
+      "note_flags": [
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_not_set_anything",
+      "model_time_ms": 2486
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001553",
+      "model_calls": 5,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 59026,
+      "cached_input_tokens": 56832,
+      "max_call_input_tokens": 17108,
+      "uncached_cost": "0.0182610",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "5274eddb-2771-4644-9580-ff69a7ced771",
+      "planning_run_id": 1674,
+      "titles": [
+        "腰果鸡丁",
+        "蒜蓉西兰花"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 5121,
+      "note_flags": [
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 2,
+      "follow_up": true,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": true,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 3,
+      "planner_calls": 2,
+      "name": "fav_plan_again",
+      "model_time_ms": 4403
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.002421",
+      "model_calls": 6,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 76144,
+      "cached_input_tokens": 71936,
+      "max_call_input_tokens": 17282,
+      "uncached_cost": "0.0235704",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "0a3ecbb6-1f61-4204-8815-6dc651a8e3c5",
+      "planning_run_id": 1678,
+      "titles": [
+        "腰果鸡丁",
+        "蒜蓉西兰花"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 5801,
+      "note_flags": [
+        "outside_dish",
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": true,
+      "cards_shown": 1,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": true,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": true,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 4,
+      "planner_calls": 2,
+      "name": "fav_diner_change_plan_again",
+      "model_time_ms": 4956
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001148",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 37831,
+      "cached_input_tokens": 35968,
+      "max_call_input_tokens": 16977,
+      "uncached_cost": "0.0117225",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "d1507a53-5e20-4042-842c-5ef5209fb5d9",
+      "planning_run_id": 1680,
+      "titles": [
+        "腰果鸡丁",
+        "蒜蓉西兰花"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 0,
+      "wall_ms": 3079,
+      "note_flags": [
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_liked_with_chicken",
+      "model_time_ms": 2645
+    },
+    {
+      "first_passed": true,
+      "final_passed": true,
+      "retries": 0,
+      "cost": "0.001241",
+      "model_calls": 3,
+      "note": "",
+      "expected_plan": true,
+      "input_tokens": 37824,
+      "cached_input_tokens": 35709,
+      "max_call_input_tokens": 16909,
+      "uncached_cost": "0.0117396",
+      "reasons": [],
+      "next_actions": [],
+      "as_expected": true,
+      "failures": [],
+      "check_only": false,
+      "thread_id": "dc92c2f5-6505-4de2-8e9d-0b1b170b02aa",
+      "planning_run_id": 1682,
+      "titles": [
+        "水煮鱼片",
+        "麻婆豆腐"
+      ],
+      "cache_write_input_tokens": 0,
+      "embedding_calls": 1,
+      "wall_ms": 3299,
+      "note_flags": [
+        "counts_dishes",
+        "multi_sentence"
+      ],
+      "note_checked": true,
+      "card_shown": false,
+      "cards_shown": 0,
+      "turn": "plan",
+      "route_intent": null,
+      "route_as_expected": null,
+      "locked_removed": 0,
+      "changed": 0,
+      "deferred_to": null,
+      "turn_model_calls": 3,
+      "follow_up": false,
+      "role": "development",
+      "button": null,
+      "zero_dishes_shown": false,
+      "wish_unmet_missed": false,
+      "fallbacks": 0,
+      "fallback_calls": 0,
+      "parse_reasks": 0,
+      "earlier_revise_calls": null,
+      "must_failures": [],
+      "change_allowed": false,
+      "unnecessary_question": false,
+      "reader_calls": 0,
+      "picker_calls": 0,
+      "picker_attempts": 0,
+      "frame_ignored": 0,
+      "people_turn": false,
+      "engine": "agent",
+      "main_calls": 2,
+      "planner_calls": 1,
+      "name": "fav_liked_sichuan",
+      "model_time_ms": 2394
+    }
+  ]
+}

@@ -2,23 +2,32 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from minemydinner.extraction.normalize import all_terms, match_ingredient
 from minemydinner.llm.client import AllModelsFailed, LLMClient, MonthlyCapExceeded
-from minemydinner.models import MealPlan, MealPlanItem, Rating, Recipe, RecipeIngredient
+from minemydinner.models import Rating, Recipe, RecipeIngredient
 from minemydinner.agent.labels import current_table
 from minemydinner.planning.context import PlanningContext, diner_codes
 from minemydinner.planning.dietary import DietaryCheck, check_recipes
 from minemydinner.planning.named import recipes_using, uses_clause
+from minemydinner.planning.saved_plans import recent_recipe_ids
 from minemydinner.planning.stock import compute_missing, missing_cookware
 from minemydinner.planning.validate import EXPIRY_SOON_DAYS
 
 # Only a time the source or the user gave can rule a recipe out (H6); an estimate cannot.
 FIRM_TIME_SOURCES = ("stated", "user")
+
+
+def over_time_limit(time_min: int | None, time_source: str | None, max_time: int | None) -> bool:
+    """True when the search's `max_time` filter drops a recipe with this time: a firm time
+    over the limit."""
+    if max_time is None or time_min is None or time_source not in FIRM_TIME_SOURCES:
+        return False
+    return time_min > max_time
 
 
 @dataclass(frozen=True)
@@ -150,7 +159,8 @@ def search_recipes(
 
     tags are a preference, not a filter: recipes whose tags or title contain a requested
     tag rank first, and recipes without one are still returned. max_time drops only
-    recipes whose stated or user-given time is over the limit. must_use needs a line for
+    recipes whose stated or user-given time is over the limit (`over_time_limit` is the
+    Python form of this filter; change both together). must_use needs a line for
     each named ingredient or one of its children. dish_types and exclude_ids filter.
     query ranks by meaning when the embedding service is available and by text otherwise;
     a recipe the query does not reach is dropped, or ranked last with keep_unmatched.
@@ -201,15 +211,7 @@ def search_recipes(
         if name.strip():
             candidates = candidates.where(uses_clause(session, ctx, name, unresolved))
     if exclude_recent_days is not None:
-        since = datetime.now(timezone.utc) - timedelta(days=exclude_recent_days)
-        recent = (
-            select(MealPlanItem.recipe_id)
-            .join(MealPlan, MealPlan.id == MealPlanItem.plan_id)
-            .where(MealPlan.confirmed_at >= since, MealPlanItem.recipe_id.is_not(None))
-        )
-        own_plan_id = ctx.constraints.own_plan_id
-        if own_plan_id is not None:
-            recent = recent.where(MealPlan.id != own_plan_id)
+        recent = recent_recipe_ids(exclude_recent_days, ctx.constraints.own_plan_id)
         candidates = candidates.where(Recipe.id.not_in(recent))
     by_id = {row.id: row for row in session.execute(candidates)}
     # Rating, then recency: the last tie-breaker.

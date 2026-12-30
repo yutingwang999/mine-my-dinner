@@ -213,13 +213,14 @@ from minemydinner.planning.fingerprint import schema_version
 from minemydinner.planning.inventory import meal_preferences
 from minemydinner.planning.search import ExcludedRecipe, unknown_allergen_exclusions
 from minemydinner.planning.dish_memory import dish_memory, read_memory
+from minemydinner.planning.favourites import find_favourites, left_out_reasons
 from minemydinner.planning.shortlist import (
     ShortlistEntry,
     build_shortlist_result,
     fallback_ids,
 )
 from minemydinner.planning.stock import compute_missing
-from minemydinner.planning.tools import PlannerDeps
+from minemydinner.planning.tools import FAVOURITE_MARK, PlannerDeps
 from minemydinner.planning.validate import PlanSpec, ValidationResult, validate_plan
 
 # Retries after the first proposal fails validation (design 7.3: at most N times).
@@ -759,16 +760,29 @@ SHORTLIST_HEADER = (
 )
 
 
+# The opening's request-summary line per value of the request's `favourites` switch.
+FAVOURITES_WORDS = {
+    "liked": "dishes they like",
+    "often": "dishes they cook often",
+    "both": "dishes they like or cook often",
+}
+
+
 def _shortlist_candidate(
     entry: ShortlistEntry,
     mains: dict[int, list[str]] | None,
     memory: dict[int, dict] | None = None,
+    favourites: dict[int, int] | None = None,
 ) -> dict:
     fields = {name: value for name, value in asdict(entry).items() if name != "dish_type"}
     if memory is not None:
         dish = memory.get(entry.id, {"rating": None, "notes": []})
         fields["rating"] = dish["rating"]
         fields["notes"] = dish["notes"]
+    # A favourite the household lacks the cookware for is never marked: the planner could
+    # not choose it.
+    if favourites and entry.id in favourites and not entry.missing_cookware:
+        fields[FAVOURITE_MARK] = favourites[entry.id]
     if mains is None:
         return fields
     out: dict = {}
@@ -784,17 +798,22 @@ def shortlist_json(
     complete: Collection[str] = (),
     mains: dict[int, list[str]] | None = None,
     memory: dict[int, dict] | None = None,
+    favourites: dict[int, int] | None = None,
 ) -> str:
     """The shortlist as compact JSON, in a fixed order: dish types as the shortlist orders
     them, each as {"complete": bool, "candidates": [...]} with entries in rank order and
     fields in a fixed order (the dish type is the key). With `mains` (the picker's), each
     candidate also has "main", its main ingredient lines, right after "title"; the planner
     passes none and its text is unchanged. With `memory` (the agent engine's, by recipe id),
-    each candidate ends with "rating" and "notes"; without it the text is unchanged."""
+    each candidate ends with "rating" and "notes"; without it the text is unchanged. With
+    `favourites` (recipe id to saved plans in 90 days), each favourite candidate with no
+    missing cookware ends with "saved_plans_90d"."""
     data = {
         dish_type: {
             "complete": dish_type in complete,
-            "candidates": [_shortlist_candidate(entry, mains, memory) for entry in items],
+            "candidates": [
+                _shortlist_candidate(entry, mains, memory, favourites) for entry in items
+            ],
         }
         for dish_type, items in entries.items()
     }
@@ -806,12 +825,14 @@ def planner_opening(
     summary: str,
     complete: Collection[str] = (),
     memory: dict[int, dict] | None = None,
+    favourites: dict[int, int] | None = None,
 ) -> str:
     """The planner's first message, built once per run: the shortlist, then the request
     summary (design 5.7: most stable first). Without a shortlist, the summary alone."""
     if entries is None:
         return summary
-    return f"{SHORTLIST_HEADER}\n{shortlist_json(entries, complete, memory=memory)}\n\n{summary}"
+    text = shortlist_json(entries, complete, memory=memory, favourites=favourites)
+    return f"{SHORTLIST_HEADER}\n{text}\n\n{summary}"
 
 
 def _split_text(spec: dict) -> str:
@@ -945,6 +966,13 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         if picker_agent is None:
             picker_agent = build_picker(deps)
         return picker_agent
+
+    def _favourites_value(state: ChatState) -> str | None:
+        """The request's favourites switch on the agent engine; None on the workflow. Read
+        from the request dict: the workflow's ParsedRequest drops the key."""
+        if not deps.memory_in_planning:
+            return None
+        return (state.get("request") or {}).get("favourites") or None
 
     def memory_gate(intent: str, config: RunnableConfig) -> str:
         """T1.6 spec 6.3 (added 2026-12-03): a typed message whose memory extraction says it
@@ -1559,6 +1587,10 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         if _button_turn(state):
             # The request came from code, not from a parse (spec 5.5).
             request["button"] = state["button"]
+        favourites = _favourites_value(state)
+        if favourites:
+            # The workflow parse drops the switch, so evaluation reads it here.
+            request["favourites"] = favourites
         run_id = deps.recorder.start(
             thread_id=config["configurable"]["thread_id"],
             request=request,
@@ -1658,6 +1690,9 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         ]
         if parsed.get("query"):
             lines.append(f"The user feels like: {parsed['query']}")
+        favourites = _favourites_value(state)
+        if favourites:
+            lines.append(f"The user asks for: {FAVOURITES_WORDS[favourites]}")
         # The spec carries the named ingredients as the request settled them.
         if spec.get("must_use"):
             lines.append(f"Must use in at least one dish: {', '.join(spec['must_use'])}")
@@ -1721,27 +1756,60 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
 
     def build_opening(
         state: ChatState, session, ctx, spec: PlanSpec, vectors: dict
-    ) -> tuple[str, dict | None, list[int], bool]:
+    ) -> tuple[str, dict | None, list[int], bool, dict | None]:
         """The shortlist (when used), then the request summary. Returns the text, the search
-        notes with the shortlist's left-out dishes, the shortlist ids, and whether a memory
-        read failed (the opening then says so)."""
+        notes with the shortlist's left-out dishes, the shortlist ids, whether a memory read
+        failed (the opening then says so), and the favourites outcome (`favourites_outcome`;
+        None when the request's favourites switch is off or on the workflow)."""
         notes = state.get("search_notes")
         summary = request_summary(state, meal_preferences(session, ctx, current_table()))
+        value = _favourites_value(state)
+        # The SQL reads of favourites fail the step like any other SQL read (not Store memory).
+        favourites = (
+            find_favourites(session, value, ctx.constraints.own_plan_id) if value else None
+        )
         entries = None
         complete: frozenset[str] = frozenset()
+        # Without a shortlist nothing is put first or left out: None, not empty lists, so the
+        # result never claims that no favourite was found.
+        added: list[dict] | None = None
+        left_out: list[dict] | None = None
         if deps.use_shortlist:
             parsed = ParsedRequest.model_validate(state["request"])
-            found = build_shortlist_result(session, deps.client, ctx, spec, parsed, vectors)
+            found = build_shortlist_result(
+                session, deps.client, ctx, spec, parsed, vectors, favourites=favourites
+            )
             entries = found.entries
             complete = found.complete
             notes = _merge_notes(
                 notes, [], found.semantic_paused, found.left_out_unknown_allergens
             )
+            if favourites is not None:
+                added = [
+                    {"id": f.id, "title": f.title}
+                    for f in favourites
+                    if f.id in found.favourite_ids
+                ]
+                left_out = [
+                    asdict(item)
+                    for item in left_out_reasons(session, ctx, spec, parsed, found)
+                ]
         ids = [entry.id for items in (entries or {}).values() for entry in items]
         memory = None
         if deps.memory_in_planning and deps.store is not None and entries is not None:
             memory = dish_memory(session, deps.store, ids)
-        opening = planner_opening(entries, summary, complete, memory)
+        outcome = None
+        counts = None
+        if favourites is not None:
+            counts = {f.id: f.saved_plans_90d for f in favourites}
+            outcome = {
+                "value": value,
+                "added": added,
+                "left_out": left_out,
+                # Every favourite found, for the planner's search on every attempt.
+                "saved_plans_90d": [[f.id, f.saved_plans_90d] for f in favourites],
+            }
+        opening = planner_opening(entries, summary, complete, memory, counts)
         unavailable = False
         if deps.memory_in_planning and deps.store is not None:
             store = deps.store
@@ -1758,15 +1826,37 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
             )
             opening = f"{opening}\n\n{lines}"
             unavailable = preferences is None or notes_unavailable
-        return opening, notes, ids, unavailable
+        return opening, notes, ids, unavailable, outcome
+
+    def favourites_event(outcome: dict) -> dict:
+        """The run record's favourites event: titles and reason codes only, never a diner;
+        the over-cap dishes are included."""
+        prepare = deps.client.prepare_text
+        return {
+            "kind": "favourites",
+            "value": outcome["value"],
+            # None when no shortlist was built (nothing was put first or left out).
+            "added": [prepare(item["title"]) for item in outcome["added"] or []],
+            "left_out": [
+                {"title": prepare(item["title"]), "reason": item["reason"]}
+                for item in outcome["left_out"] or []
+            ],
+        }
 
     def record_memory_unavailable(run_id: int | None, where: str) -> None:
         """The run record's event for a memory read that failed (A3); none without a run."""
         if run_id is not None:
             deps.recorder.add_event(run_id, {"kind": "memory_unavailable", "where": where})
 
-    def planner_context(state: ChatState, spec: PlanSpec, vectors: dict) -> PlannerDeps:
-        """The tools' runtime context for one attempt of the planner or the picker."""
+    def planner_context(
+        state: ChatState, spec: PlanSpec, vectors: dict, favourites: dict | None = None
+    ) -> PlannerDeps:
+        """The tools' runtime context for one attempt of the planner or the picker.
+        `favourites` is the run's favourites outcome (the planner's only): its search then
+        marks every favourite found."""
+        counts = None
+        if favourites is not None:
+            counts = {recipe_id: count for recipe_id, count in favourites["saved_plans_90d"]}
         return PlannerDeps(
             deps.session_factory,
             deps.client,
@@ -1785,6 +1875,7 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
                 if deps.memory_in_planning
                 else None
             ),
+            favourites=counts,
         )
 
     def plan_attempt(state: ChatState) -> dict:
@@ -1796,15 +1887,19 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         notes = state.get("search_notes")
         opening = state.get("planner_opening")
         memory_unavailable = False
+        favourites = state.get("favourites_outcome")
+        new_outcome = None
         with deps.session_factory() as session:
             ctx = load_planning_context(session, constraints)
             if opening is None:
                 # Built once per run and stored, so every attempt sends the same bytes.
-                opening, notes, shortlist_ids, memory_unavailable = build_opening(
+                opening, notes, shortlist_ids, memory_unavailable, new_outcome = build_opening(
                     state, session, ctx, spec, vectors
                 )
                 update["planner_opening"] = opening
                 update["shortlist_ids"] = shortlist_ids
+                if new_outcome is not None:
+                    update["favourites_outcome"] = favourites = new_outcome
             messages = [HumanMessage(opening)]
             validation = state.get("validation")
             if validation is not None and not validation["passed"]:
@@ -1812,9 +1907,13 @@ def workflow_nodes(deps: GraphDeps) -> WorkflowNodes:
         if memory_unavailable:
             # Once per run: the opening is built once and stored.
             record_memory_unavailable(state.get("run_id"), "opening")
+        if new_outcome is not None:
+            # Once per run, with the opening; after the session closes, as the recorder opens
+            # its own.
+            deps.recorder.add_event(state["run_id"], favourites_event(new_outcome))
         out = get_planner().invoke(
             {"messages": messages, "run_id": state["run_id"]},
-            context=planner_context(state, spec, vectors),
+            context=planner_context(state, spec, vectors, favourites),
         )
         notes = _notes_from_searches(notes, out["messages"])
         proposal = out.get("structured_response")

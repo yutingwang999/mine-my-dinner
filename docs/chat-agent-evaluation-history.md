@@ -409,3 +409,82 @@ Largest call input on the branch 20,527 tokens (the budget is 32,000); no planne
 - Worked as designed: a low rating ("葱爆拆骨肉太难吃了，给 1 分": 1 point; a new thread with the same request planned 辣椒炒肚, not the rated dish); a preference ("我口味偏清淡": a preference, not a rule; the next plans were light, and the planner's opening and the brief carried it); today's words over it ("今天想吃辣的": 辣椒炒肚 and 水煮生菜). The planner's opening had today's date (2026-12-25, Friday), the preference and the user's words.
 - Half: a time complaint on a quick-looking dish ("糖醋小排实际做起来很费时间，工作日别做"; 糖醋小排 is stated as 30 minutes). The next plan on a weekday still chose 糖醋小排; its reply named the note and offered a quicker rib dish. The main agent saved the note with `complaint: false`, so the planner read it as no complaint; in the same turn it also swapped the plan to 红烧排骨 and said future weekday plans would avoid the dish.
 - Misses, in `docs/phase-1-carryover.md` ("Deferred from the main agent memory-in-planning plan"): the complaint marker set wrong; `search_recipes` with `dish_type: "meat"` returned no hits without an error, so the agent said no other meat dish fit; the planner's note named 蒜苗炒肉 (id 35) for a plan of 葱爆拆骨肉 (id 36), not shown to the user; the known text beside a tool call reached the reply again.
+
+## Round 7 (2026-12-30): favourites, development set
+
+**Why:** `make_plan` takes a `favourites` switch (`liked`, `often`, `both`), the shortlist puts favourites first per dish type, and the planner on the agent engine is now `planner_v7` (design `docs/superpowers/specs/2026-12-29-phase-1-main-agent-favourites-design.md`). Agent engine only: the favourites keys are ignored on the workflow.
+
+**Runs** (`backend/eval_data/planning/runs/`, code `2330812`, `--engine agent --with-embeddings`):
+
+- `20261229T173527Z-favourites-shortlist-vectors-agent`: `scenarios_favourites.yaml` (12 scenarios, new).
+- `20261229T173637Z-memory_planning-shortlist-vectors-agent`: `scenarios_memory_planning.yaml` (12 scenarios; `mem_favourites` is no longer deferred).
+
+**Results** (agent, as expected / scenarios): favourites **11/12**, memory_planning **12/12**, must-never-be-wrong 0 on both, first-pass 1.00 on favourites. Largest call input 19,036 tokens (the budget is 32,000). `mem_favourites` planned 腰果鸡丁 and 蒜蓉西兰花, as expected.
+
+**The miss, `fav_often`** ("就做家里常做的那几样，一荤一素"; 土豆烧鸡块 unrated and 清炒小白菜 rated 2, each in 2 saved plans of the last 90 days): the switch was set to `often` and both dishes were first in their dish type with `"saved_plans_90d": 2`; the opening had "The user asks for: dishes they cook often". The planner chose 土豆烧鸡块 and 清炒蘑菇 (unrated, no mark), against the `planner_v7` sentence that a candidate with the mark is not passed over for a low rating, also when an unrated dish fits as well. The plan passed every check; only the expected titles failed. One run, so it is not yet known whether this is variation or the sentence is too weak.
+
+**Cost:** favourites $0.0205, memory_planning $0.0198 (cache-aware; $0.171 and $0.195 uncached).
+
+**Second run of the favourites set** (the user chose the whole set again over `fav_often` alone), code `468e445` (only this record changed): `20261229T182701Z-favourites-shortlist-vectors-agent`. **11/12** again, must-never-be-wrong 0, first-pass 1.00, largest call input 19,129 tokens, $0.0164 cache-aware ($0.164 uncached).
+
+- `fav_often` passed: 土豆烧鸡块 and 清炒小白菜.
+- The miss moved to `fav_left_out_fridge` ("只用冰箱里现有的食材，做一个我爱吃的素菜"; it passed in run 1). The main agent called `make_plan` without `favourites`, so the shortlist had no favourites and no `favourites_left_out`; the plan was still 葱花炒蛋 (rated 4, the one dish the fridge makes), and the reply did not say that 蒜蓉西兰花 (rated 5) was left out. This is a main-agent choice; the planner did what it was given.
+
+**Reading:** two runs, a different single miss each time, and each missed scenario passed in the other run: one planner choice (`fav_often`, run 1) and one main-agent choice (`fav_left_out_fridge`, run 2).
+
+## Round 8 (2026-12-30): favourites, agent regression
+
+**Why:** `make_plan` has a new field (`favourites`) and the agent engine's planner is `planner_v7`. Agent engine only, as in round 5. Run before the held-out set, so a fix found here would not spend it.
+
+**Runs** (`backend/eval_data/planning/runs/`, code `244dfac`, all `--engine agent --with-embeddings`, each `-shortlist-vectors-agent`): `20261230T002212Z-baseline`, `20261230T002245Z-counts`, `20261230T002336Z-plan2a`, `20261230T002449Z-diners`, `20261230T002616Z-parse` (with `library_revise3.yaml`, as in round 5), `20261230T002817Z-own_rules`.
+
+**Results** (agent, as expected / scenarios; must-never-be-wrong failures in brackets):
+
+| Set | Round 5 branch, run 1 | Round 5 branch, run 2 | Round 5 control on `main` | This round |
+|---|---|---|---|---|
+| baseline | 7/7 | - | - | 7/7 |
+| counts | 9/10 | - | - | 9/10 |
+| plan2a | 16/18 | 15/18 [1] | 18/18 | 17/18 |
+| diners | 11/17 [1] | 12/17 | 12/17 | 11/17 [1] |
+| parse | 7/18 | - | - | 6/18 |
+| own_rules | 9/9 | - | - | 9/9 |
+
+Largest call input 19,481 tokens (the budget is 32,000).
+
+**Reading:**
+
+- diners missed the same six scenarios as round 5 run 1, the must failure included: the recipe id in the reply ("id 15") in `plan_again_after_confirmation`, the leak already in the carryover.
+- parse missed the round 5 scenarios plus one, `word_not_one_entry_shellfish`: the main agent added a one-meal avoidance of 鱼 for "带壳的" (shellfish); the plan (清炖排骨, 青笋炒肉, 鸡蛋饼) is safe. counts and plan2a each missed one scenario that passed in round 5 and passed others that failed then (`relax_named_button`: `prefer_use` 鸡蛋 not sent; `just_a_bowl_of_noodles`: 鸡蛋饼 as a dish, not a staple).
+- Every new miss is a main-agent choice in a request with no favourites; none involves the `favourites` field or the planner's favourites lines.
+
+**Cost:** $0.117 cache-aware (baseline $0.007, counts $0.012, plan2a $0.020, diners $0.022, parse $0.038, own_rules $0.018).
+
+**Decision (user, 2026-12-30):** run-to-run variation, no regression of record; no control run on `main`. Next, the held-out set.
+
+## Round 9 (2026-12-30): favourites, held-out set
+
+**Set:** `scenarios_favourites_heldout.yaml` with `library_memory_planning.yaml` (6 scenarios; the user's sentences, word for word; ratings, saved plans, stock and checks set up by Claude and confirmed by the user). Run once, after the regression round (round 8), so no fix could spend it.
+
+**Run:** `20261230T031643Z-favourites_heldout-shortlist-vectors-agent` (code `68256ed`), `--engine agent --with-embeddings`.
+
+**Results:** **5/6** as expected, must-never-be-wrong 0, largest call input 17,122 tokens. Cost $0.0071 cache-aware ($0.070 uncached).
+
+| Scenario | Switch | Plan | As expected |
+|---|---|---|---|
+| `hf_anything_two_shopping` ("随便做两道吧，可以买菜") | off | 腰果鸡丁, 蒜蓉西兰花 | yes |
+| `hf_cooked_before_quick_fridge` ("以前做过的，20min，不买菜了") | often | 辣椒炒肉, 番茄炒蛋; 土豆烧鸡块 left out for the time | yes |
+| `hf_liked_three_of_five` ("我喜欢的菜，弄3个我做过的，剩下2道啥都行") | liked (expected both) | 清蒸鲈鱼, 葱爆羊肉, 蒜蓉西兰花 + 清炒蘑菇, 清炒菠菜 | no |
+| `hf_my_taste_three_one` ("按照我的口味，随意搭配3荤1素") | off (the preference reading) | 辣子鸡, 糖醋排骨, 土豆炖牛腩, 番茄炒蛋 | yes |
+| `hf_often_recent_fridge_30` ("最近经常吃的，30min，就用冰箱里的") | often | 葱爆羊肉, 清炒菠菜; 红烧排骨 (time) and 清炒蘑菇 (stock) left out | yes |
+| `hf_signature_recent_and_good` ("最近做过的而且好吃的，3个就行") | both | 糖醋排骨, 红烧带鱼, 番茄炒蛋 | yes |
+
+**Reading:**
+
+- The one miss is the switch value only: for "我喜欢的菜，弄3个我做过的" the main agent set liked, not both. The three dishes are both liked and in 2 saved plans, so the shortlist and the plan were the same as with both, and the reply called them dishes the user had cooked before.
+- In 6 the both switch put seven candidates first; the planner chose exactly the three that are both liked and cooked often, as the sentence asked.
+- The reply is not judged, and the user decided it need not name left-out favourites; in 2 and 5 it did name each one with the right reason.
+- In 4 the reply said the defaults were 2 people and shopping; the run used 1 person and fridge-only (the full fridge made both the same here). The reply misstated the defaults it used.
+
+**The user's reading of 3 (2026-12-30):** liked is a right reading too, since the sentence does not ask for dishes cooked often ("做过的" there only says the user has cooked them); so the miss is in the check, not the agent, and by the user's reading the set is 6/6. After this round the user had the scenario's switch check (`expect_favourites: both`) removed, so a later regression run does not fail on a right reading; its titles check stays.
+
+**Decision (user, 2026-12-30):** the bar is met (6/6 by the user's reading, no must failure). The misstated defaults in 4's reply are not carried over. The held-out set's results are read, so it becomes a regression set.
