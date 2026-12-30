@@ -185,7 +185,7 @@ Skipped on agent revisions, because the agent records nothing that corresponds:
 
 On any agent turn that made no planner run (a revision, an answer, or a `make_plan` that returned `needs_answers`), the favourites keys (`expect_favourites`, `expect_favourites_left_out`) are not judged and are recorded as skipped (`favourites`).
 
-`expect_request_kept` reads the planner run's parsed request on a plan turn and the thread's current request otherwise. With no request on the thread it is skipped, not failed, also inside `expect_any_of` entries. Of the skips, `summary.json` records only `stated counts`, `expect_request_kept` and `favourites` by name (`skipped_checks`).
+`expect_request_kept` reads the planner run's parsed request on a plan turn and the thread's current request otherwise. With no request on the thread it is skipped, not failed, also inside `expect_any_of` entries. A plan turn whose `make_plan` returned `needs_answers` makes no planner run, so it has no request to read and the key is skipped there too, even when the thread holds a request. Of the skips, `summary.json` records only `stated counts`, `expect_request_kept` and `favourites` by name (`skipped_checks`).
 
 Scenario keys for the agent engine (also defined in the header of `scenarios_revise.yaml`):
 
