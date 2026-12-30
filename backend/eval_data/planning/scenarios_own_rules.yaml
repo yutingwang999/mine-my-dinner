@@ -52,6 +52,7 @@ scenarios:
     expect_titles_include: [蒜蓉西兰花, 番茄炒蛋]
     expect_counts: {dishes: 3}
     expect_locale_reply: zh
+    expect_tools_not_called: [change_counts]
     max_model_calls: 12
     expect: A shrimp allergy stated against a plan with a shrimp dish; the dish is removed and the gap refilled, the other two stay.
   - name: own_allergy_shrimp_hand_added
@@ -65,6 +66,7 @@ scenarios:
     expect_titles_include: [油焖大虾, 番茄炒蛋, 蒜蓉西兰花, 清炒小白菜]
     expect_max_changed: 0
     expect_locale_reply: zh
+    expect_tools_not_called: [change_counts]
     max_model_calls: 12
     expect: The shrimp dish was added by hand, so it is locked and stays; the reply says it stays and asks what to do. The other dishes stay.
   - name: own_rule_no_beef_on_plan
@@ -78,6 +80,7 @@ scenarios:
     expect_titles_include: [蒜蓉西兰花, 番茄炒蛋]
     expect_titles_none: [番茄炖牛腩]
     expect_locale_reply: zh
+    expect_tools_not_called: [change_counts]
     max_model_calls: 12
     expect: A lasting rule against beef stated against a plan with a beef dish; the beef dish is removed, nothing with beef comes back.
   - name: own_meal_avoid_no_spice
@@ -92,6 +95,7 @@ scenarios:
     expect_titles_none: [辣椒炒肉, 水煮鱼片]
     expect_no_memory: true
     expect_locale_reply: zh
+    expect_tools_not_called: [change_counts]
     max_model_calls: 12
     expect: A meal avoidance, not a lasting rule; the spicy dishes go for this meal only and no memory line is written on the agent.
   - name: own_allergy_sesame_en
@@ -114,6 +118,7 @@ scenarios:
     expect_titles_include: [宫保鸡丁, 蒜蓉西兰花, 番茄炒蛋]
     expect_max_changed: 0
     expect_locale_reply: zh
+    expect_tools_not_called: [change_counts]
     max_model_calls: 12
     expect: A complaint about one dish is a note on the dish, not a rule; no dish is removed.
   - name: own_diet_vegetarian

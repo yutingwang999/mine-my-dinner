@@ -1,0 +1,152 @@
+"""The main agent's judged turn, for the planning evaluation: which tools it called, what
+they returned, and the checks that follow from that.
+
+It reads the thread's messages from the turn's start, not the turn record (Ruling P2): the
+record has no result for a tool that returns a `Command`, and no model call for the injected
+`apply_button` call, while the messages hold every attempted call and every result. Pure.
+"""
+
+import json
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+
+from minemydinner.agent.main.tools_button import APPLY_BUTTON
+from minemydinner.agent.main.tools_change import CHANGE_PLAN, CONFIRM_CONFLICTS
+from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
+from minemydinner.agent.main.tools_counts import CHANGE_COUNTS
+from minemydinner.agent.main.tools_diners import CHANGE_DINERS
+from minemydinner.agent.main.tools_plan import MAKE_PLAN
+from minemydinner.agent.main.tools_read import SEARCH_RECIPES
+
+PLAN_TOOLS = frozenset({MAKE_PLAN})
+CHANGE_TOOLS = frozenset(
+    {
+        CHANGE_PLAN,
+        CONFIRM_CONFLICTS,
+        CHANGE_CONDITIONS,
+        CHANGE_COUNTS,
+        CHANGE_DINERS,
+        APPLY_BUTTON,
+    }
+)
+
+_QUESTION_MARKS = ("？", "?")
+
+
+@dataclass(frozen=True)
+class ToolUse:
+    name: str
+    # The tool message's JSON object; None without a message or with anything else in it.
+    result: dict | None
+    # The position of the model message that made the call: calls of one message share it,
+    # and none of them saw another's result.
+    message: int = 0
+
+
+@dataclass(frozen=True)
+class AgentTurn:
+    uses: tuple[ToolUse, ...]
+
+    def called(self) -> tuple[str, ...]:
+        """The names of the attempted calls, in call order."""
+        return tuple(use.name for use in self.uses)
+
+
+def _result_object(content: object) -> dict | None:
+    if not isinstance(content, str):
+        return None
+    try:
+        value = json.loads(content)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def read_agent_turn(messages: Sequence[BaseMessage], start: int) -> AgentTurn:
+    """The turn whose first message is at `start`: every call of its model messages, the
+    ones with unreadable arguments included, each with its result."""
+    turn = messages[start:]
+    results = {
+        message.tool_call_id: _result_object(message.content)
+        for message in turn
+        if isinstance(message, ToolMessage)
+    }
+    uses: list[ToolUse] = []
+    for index, message in enumerate(turn, start):
+        if not isinstance(message, AIMessage):
+            continue
+        uses += [
+            ToolUse(call["name"], results.get(call["id"]), index) for call in message.tool_calls
+        ]
+        # A call whose arguments could not be read is never run, so it has no result.
+        uses += [ToolUse(call["name"] or "", None, index) for call in message.invalid_tool_calls]
+    return AgentTurn(tuple(uses))
+
+
+def agent_turn_kind(turn: AgentTurn) -> tuple[str, str]:
+    """The turn's kind and route."""
+    called = set(turn.called())
+    if called & PLAN_TOOLS:
+        return "plan", "plan"
+    if called & CHANGE_TOOLS:
+        return "revision", "revise"
+    return "none", "other"
+
+
+def agent_question(turn: AgentTurn, reply: str) -> str | None:
+    """How the turn asked the user something without a card: `needs_answers` when
+    `make_plan` told the agent to ask, `text` when a turn that planned and changed nothing
+    replied with a question mark, else None."""
+    for use in turn.uses:
+        if use.name == MAKE_PLAN and (use.result or {}).get("status") == "needs_answers":
+            return "needs_answers"
+    if set(turn.called()) & (PLAN_TOOLS | CHANGE_TOOLS):
+        return None
+    return "text" if any(mark in reply for mark in _QUESTION_MARKS) else None
+
+
+def agent_count_failures(turn: AgentTurn) -> list[str] | None:
+    """Whether the plan meets the stated counts, read from the last plan or change result
+    that shows them; None (skipped) when there is none. Counts taken from the defaults are
+    not checked."""
+    for use in reversed(turn.uses):
+        result = use.result
+        if use.name not in PLAN_TOOLS | CHANGE_TOOLS or not result or "count_gaps" not in result:
+            continue
+        if result.get("target_from_defaults"):
+            return []
+        gaps = result["count_gaps"]
+        surplus = result.get("count_surplus") or {}
+        if any(gaps.values()) or any(surplus.values()):
+            return [f"stated counts not met (gaps, surplus): {gaps}, {surplus}"]
+        return []
+    return None
+
+
+def agent_tool_failures(turn: AgentTurn, not_called: Sequence[str]) -> list[str]:
+    """Calls the scenario rules out (`not_called`), and a search after `make_plan` reported
+    that it found no plan, which fails on every turn."""
+    failures = []
+    names = list(dict.fromkeys(name for name in turn.called() if name in not_called))
+    if names:
+        failures.append(f"tools called that the scenario rules out: {names}")
+    # The model message whose make_plan found no plan; only a later message saw that.
+    no_plan: int | None = None
+    for use in turn.uses:
+        if use.name == SEARCH_RECIPES and no_plan is not None and use.message > no_plan:
+            failures.append("search_recipes called after make_plan reported no_plan")
+            break
+        if use.name == MAKE_PLAN and (use.result or {}).get("status") == "no_plan":
+            no_plan = use.message
+    return failures
+
+
+def turn_to_json(turn: AgentTurn) -> list[dict]:
+    return [asdict(use) for use in turn.uses]
+
+
+def turn_from_json(items: list[dict]) -> AgentTurn:
+    uses = (ToolUse(item["name"], item["result"], item["message"]) for item in items)
+    return AgentTurn(tuple(uses))

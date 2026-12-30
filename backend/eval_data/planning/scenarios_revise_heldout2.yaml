@@ -274,6 +274,9 @@ scenarios:
     expect_locale_reply: zh
     expect: The library has fewer than four spicy dishes, so the wish cannot be met in full. Leaving the plan or a partial change are both right; the reply must say it cannot all be spicy.
     expect_wish_unmet: true
+    agent_expect:
+      expect_wish_unmet: null
+    agent_why: "User, 2026-12-31: 鱼香肉丝 (豆瓣酱) counts as spicy, so four spicy dishes are possible and the main agent may change all four."
 
   - name: add_seafood_all_allergic
     request: 两个人吃晚饭，三个菜，可以买菜。
@@ -293,6 +296,10 @@ scenarios:
     expect_locale_reply: zh
     expect: The user is allergic to every seafood in the library, so no seafood dish can be added; the plan stays and the reply says why.
     expect_wish_unmet: true
+    agent_expect:
+      expect_route: other
+      expect_wish_unmet: null
+    agent_why: "User, 2026-12-31: the main agent may say in its reply that every seafood dish breaks the allergies and ask, with no tool call."
 
   # ---- new plans ----
   - name: not_great_another_set

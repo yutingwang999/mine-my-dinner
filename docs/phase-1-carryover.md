@@ -19,7 +19,7 @@ Every item starts with its status. The statuses were checked against the code an
 
 A new item gets a status when it is added. When an item is done, change its status, add a status line, and move it under its section's "Closed items".
 
-Counts per section (2026-12-29; every row recounted from the status tags):
+Counts per section (2026-12-31; every row recounted from the status tags):
 
 | Section | Open | Note | Watch | Closed |
 |---|---|---|---|---|
@@ -49,13 +49,15 @@ Counts per section (2026-12-29; every row recounted from the status tags):
 | Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 4 |
 | Deferred from the T1.6 memory_v3 plan | 6 | 5 | 3 | 0 |
 | From the main agent design | 2 | 0 | 0 | 0 |
-| Deferred from the main agent plan 1 | 32 | 0 | 0 | 3 |
+| Deferred from the main agent plan 1 | 31 | 0 | 0 | 4 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
-| Deferred from the dish counts plan | 24 | 0 | 0 | 9 |
+| Deferred from the dish counts plan | 23 | 0 | 0 | 10 |
 | Deferred from the main agent memory plan | 16 | 1 | 1 | 3 |
-| Deferred from the main agent memory-in-planning plan | 19 | 0 | 0 | 10 |
+| Deferred from the main agent memory-in-planning plan | 16 | 0 | 0 | 13 |
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
-| **Total** | **343** | **48** | **12** | **163** |
+| Deferred from the main agent favourites plan | 12 | 0 | 0 | 1 |
+| Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
+| **Total** | **368** | **48** | **12** | **169** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1407,8 +1409,15 @@ Minor findings deferred during the task reviews of the main agent plan 1 (the ag
 - `Open` **The agent-engine evaluation test does not compare against a workflow run of the same scenario (Task 7 review) (→ plan 4).** No test runs the same scenario on the agent engine and on the workflow engine and compares the two.
 - `Open` **`results.jsonl` has two entries per scenario with `--engine both` (Task 7 review) (→ before `notes_review.py` is next used on a `both` run).** `evaluation/notes_review.py` must tell the two engines' entries apart, or its rows mix them.
 - `Open` **The workflow node name `present_plan` is a literal in two places (Task 7 review) (→ the next change to the evaluation wrapper).** `evaluation/planning.py` compares the node name `"present_plan"` as a literal in its agent wrapper, and the workflow graph (`agent/graph.py`) has the same literal; a shared constant would keep them together.
-- `Open` **Change turns on the agent engine make no planner run, so follow-up scenarios read as turn "none" (Ruling 11) (→ plan 4).** `change_plan` and `confirm_conflicts` write no `PlanningRun` of the planner, so the evaluation's revision scoring, which looks at the judged turn's planner run, finds none for a follow-up scenario judged as a revision. Scoring that suits the agent engine belongs to plan 4.
 - `Open` **Transcript titles repeat the previous card on a turn without its own card (Task 7 report) (→ the next change to `transcripts` in `evaluation/planning.py`).** In `transcripts.md` the dishes listed after a turn are the newest card's, so a turn that made no card of its own shows the previous turn's dishes again.
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **Change turns on the agent engine make no planner run, so follow-up scenarios read as turn "none" (Ruling 11) (→ plan 4).** `change_plan` and `confirm_conflicts` write no `PlanningRun` of the planner, so the evaluation's revision scoring, which looks at the judged turn's planner run, finds none for a follow-up scenario judged as a revision. Scoring that suits the agent engine belongs to plan 4.
+  - Status (2026-12-30): done on branch `feat/phase-1-agent-change-scoring`. An agent turn's kind and route come from the tools the main agent called (`evaluation/agent_turn.py`), so change turns are scored; the skipped checks are listed in `docs/local-development.md`.
+
+</details>
 
 ## Deferred from the main agent plan 2a
 
@@ -1483,16 +1492,20 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Open` **Agent wording after count results (browser check of the dish counts plan) (→ plan 4, `main_v4`).** (1) After `change_diners` with `defaults_moved` and a soup gap, the agent asked whether to add a soup instead of filling the gap with `change_plan` (acceptable, but `main_v3` says to fill gaps). (2) On a `no_plan` result short only of a soup it said "主菜的部分应该没问题" without evidence. (3) A stray space in "你 的规则不变", and "人数据默认设的" for "人数是按默认设的".
 - `Open` **Recipe data seen in the browser check of the dish counts plan (→ library data cleanup).** "肉末" in 肉末茄子煲 is linked to 牛肉末, and 蒜苗炒肉 lists both 猪肉 and 牛肉 for its "肉", so "不要牛肉" removes or flags both; 炒蘑菇 is typed `meat dish`. The conflict checks are right for the data; the data is doubtful.
 - `Open` **The agent changes the counts unasked (chat agent evaluation round 2) (→ plan 4, `main_v4`; maybe a code guard).** diner_changes `total_raised_on_the_card`: the user stated two dishes, then a fourth person joined. `change_diners` kept the target at 2 (decision 5), but the model then called `change_counts` `add` one meat and one vegetable dish by itself and filled them, although `main_v3` says to change the target only when the user asks. Code cannot tell whether the user asked; the prompt needs a sharper rule and an example ("人多了" → ask, never `change_counts`).
-- `Open` **diner_changes expectations encode the workflow's count rule (chat agent evaluation round 2) (→ plan 4, the agent's own scoring).** The set's scenarios state counts in the first message ("两个菜") and expect the counts to move with the people (a soup or a dish added). On agent threads decision 5 keeps a stated target and the agent asks instead, so `friend_joins_rule_breaks_unlocked`, `join_after_a_solo_plan`, `join_breaks_most_dishes_made_again` and `join_plus_removal` (new misses in round 2) and `guest_without_rule_moves_the_count`, `person_leaves_runner_unticks`, `only_me_after_a_shared_set`, `skipped_follow_up_card` (already misses) fail by design. These scenarios need per-engine expectations, or the design's rule for stated counts needs revisiting for headcount changes.
-  - Status (2026-12-06): the user decided the agent's behaviour is right: on a stated target, a headcount change keeps the target and the agent asks. Decision 5 stands; these scenarios get agent expectations (target kept, a question about adding or removing a dish, no dish changed for the count) with plan 4's scoring of agent change turns.
+  - Status (2026-12-30): now checked: follow-ups that state no count in the development sets carry `expect_tools_not_called: [change_counts]`. Still `Open`: the agent is not fixed.
 - `Open` **The agent asks instead of calling `change_diners` for "a few more friends" (chat agent evaluation round 2) (→ plan 4, `main_v4`).** `invite_a_few_more_friends` ("我再叫几个朋友过来"): the agent asked how many and their rules in text; no diner card was shown, which is the place that asks. Passed in round 1 (`main_v2`).
 - `Open` **The agent credits a hand add's count to the headcount (chat agent evaluation round 2) (→ plan 4, `main_v4`).** `friend_joins_rule_breaks_locked`: the target was 3 because the user had added a dish by hand (decision 11); after `change_diners` the reply said "按人数现在菜数调到 3 道". The result carries no `defaults_moved`, so the reply should not say the people moved the counts.
 - `Open` **"不要素菜" read as an ingredient avoidance (chat agent evaluation rounds 0 and 2) (→ plan 4, `main_v4` example).** counts `three_dishes_no_vegetable_shopping`: `make_plan` got `meal_avoid` ["素菜"] and `avoid_groups` vegetable along with `vegetable_dishes` 0, so every dish with any vegetable was excluded and only two meat dishes were left. Round 1 filled it right; round 0 made the same mistake. Neither `main_v2` nor `main_v3` says that a dish type is a count, not an avoidance.
 - `Open` **Extra searches after `make_plan` reports the meal cannot be made (chat agent evaluation round 2) (→ plan 4, `main_v4`).** counts `three_dishes_at_most_one_vegetable_fridge`: after `make_plan`'s `no_plan` the agent called `get_inventory` and `search_recipes` three times to check, 6 model calls against the scenario's limit of 3; its answer was right.
+  - Status (2026-12-30): now checked on every agent turn: a `search_recipes` call after a `no_plan` result fails the scenario. Still `Open`: the agent is not fixed.
 
 <details>
-<summary>Closed items (9)</summary>
+<summary>Closed items (10)</summary>
 
+- `Done` **diner_changes expectations encode the workflow's count rule (chat agent evaluation round 2) (→ plan 4, the agent's own scoring).** The set's scenarios state counts in the first message ("两个菜") and expect the counts to move with the people (a soup or a dish added). On agent threads decision 5 keeps a stated target and the agent asks instead, so `friend_joins_rule_breaks_unlocked`, `join_after_a_solo_plan`, `join_breaks_most_dishes_made_again` and `join_plus_removal` (new misses in round 2) and `guest_without_rule_moves_the_count`, `person_leaves_runner_unticks`, `only_me_after_a_shared_set`, `skipped_follow_up_card` (already misses) fail by design. These scenarios need per-engine expectations, or the design's rule for stated counts needs revisiting for headcount changes.
+  - Status (2026-12-06): the user decided the agent's behaviour is right: on a stated target, a headcount change keeps the target and the agent asks. Decision 5 stands; these scenarios get agent expectations (target kept, a question about adding or removing a dish, no dish changed for the count) with plan 4's scoring of agent change turns.
+  - Status (2026-12-30): `agent_expect` is written for 11 scenarios: ten in `scenarios_diner_changes.yaml` (`friend_joins_rule_breaks_unlocked`, `guest_without_rule_moves_the_count`, `join_after_a_solo_plan`, `join_breaks_most_dishes_made_again`, `person_leaves_runner_unticks`, `only_me_after_a_shared_set`, `join_plus_removal`, `friend_joins_rule_breaks_locked`, `total_raised_on_the_card`, `invite_a_few_more_friends`) and `unnamed_person_joins` in `scenarios_parse.yaml`. The user approved the four beyond those named above on 2026-12-30. `skipped_follow_up_card` has none, because its message asks for the soup itself. The agent form cannot require the question, since a text question on a `change_diners` turn is not counted.
+  - Status (2026-12-31): done. The baseline round (chat-agent round 10) was read: none of the 11 scenarios misses on a count. The only one of them that misses is `friend_joins_rule_breaks_locked`, because the agent kept the locked dish ("Misses of the agent baseline round").
 - `Done` **`change_diners` moves counts by the built-in table (task 1 review) (→ Task 7).** The agent engine's `change_diners` (`agent/main/tools_diners.py:144`) uses the built-in table until Task 7 removes that call.
   - Status (2026-12-06): done in Task 7. `change_diners` no longer calls `moved_counts`; it applies `HeadcountChange` with the user's table (`load_default_table`) through `apply_count_change`.
 
@@ -1662,3 +1675,31 @@ Deferred review findings of `docs/superpowers/plans/2026-12-30-phase-1-main-agen
   - Status (2026-12-30): done. `test_planner_v7_keeps_planner_v6` pins planner_v7's LF sha256 (`test: pin planner_v7`), so the file cannot change.
 
 </details>
+
+## Deferred from the agent change-scoring plan
+
+Deferred review findings of `docs/superpowers/plans/2026-12-30-phase-1-agent-change-scoring.md` go here after each task's review, each with a status tag.
+
+- `Open` **Small test gaps in the agent turn reader (Task 1 review) (→ any later touch of `evaluation/agent_turn.py`).** The counts test has no case with only `count_gaps` non-zero, and the "tools ruled out" line is not tested with two names or a repeated one. `PLAN_TOOLS` in `evaluation/agent_turn.py` (a set of names) shares its name with `PLAN_TOOLS` in `agent/main/tools_plan.py` (a list of tools); import it by module.
+- `Open` **`turn_from_json` needs the `message` field (Task 1 re-review) (→ the re-judge task).** A saved turn written without `message` would raise `KeyError`; nothing saved before this plan holds one, so it matters only if the format changes again.
+- `Open` **A load error from a scenario's `agent_expect` does not say it came from there (Task 2 review) (→ any later touch of `load_scenarios`).** The error names the scenario, but an author may see `expect_route must be one of …` while the scenario's own `expect_route` is fine. Re-raise the agent-form checks' `ValueError` with "(in agent_expect)".
+- `Open` **Saving the judge inputs can stop a run on a value JSON cannot hold (Task 3 review) (→ the re-judge task or later).** `judge_inputs_to_json` round-trips through `json.dumps` without a default, after the scenario's `try`; results.jsonl itself uses `default=str`. No such value occurs today (dates are written as text). If one ever does, record "judge inputs not saved" on that outcome instead of stopping.
+- `Open` **Small test tidy-ups from the Task 3 review (→ any later touch of `tests/test_planning_eval.py`).** The new judging tests import mid-file with `# noqa: E402`; the characterization test does not pin the place of diner checks in the failure order. `judge_inputs` repeats the plan and texts already in each results.jsonl line (accepted: the file is git-ignored).
+- `Open` **An `expect_any_of` entry that states only `expect_request_kept` counts as met on an agent turn with no request (Task 4 re-review) (→ the baseline round's review).** The key is skipped there (recorded in `skipped_checks`), which leaves the entry empty, and an empty entry is met, so the other entries have no effect for that run. No development scenario is known to have such an entry; look again if one shows up in the baseline round.
+- `Open` **Re-judge command polish (Task 5 review) (→ any later touch of `evaluation/rejudge.py`).** A run from before judge inputs were saved prints only `name: no judge inputs` per scenario, with no line saying why such runs cannot be re-judged. The counts line counts re-judged entries (one per engine) but not-re-judged names. A results line of an older shape ends in a traceback rather than a message and exit code 2. The tests build the results line by hand, not through `write_run`, so a renamed field there would go unnoticed.
+- `Open` **A `null` in `agent_expect` clears only a key whose default is None (final review) (→ any later touch of `for_engine` or `load_scenarios`).** On `expect_plan` it makes a check that can never pass; on list or dict keys (`expect_next_actions`, `expect_spec`, `expect_titles_include` and others) the file loads and the judging then fails, in a live run after the scenario's paid model calls. No entry does this today (the entries use `null` only on `expect_wish_unmet` and `expect_no_question`). Check `agent_expect` values against each key's default at load time.
+- `Open` **No test re-judges an agent run's saved judge inputs to the run's own failures (final review) (→ any later touch of `evaluation/rejudge.py`).** Only the workflow side has that round-trip test; round 10's re-judge gave `changed: 0` on all nine agent runs, which covers it by hand.
+- `Open` **The development-set check does not catch a follow-up with both the `# counts stated:` comment and `change_counts` ruled out (Task 6 review) (→ any later edit of the development sets).** `test_development_follow_ups_rule_out_unasked_count_changes` accepts either form; a scenario with both passes although they contradict each other.
+
+### Misses of the agent baseline round (Task 8, chat-agent round 10) (→ plan 4 branch 2, `main_v5`)
+
+The round's runs are listed in `docs/chat-agent-evaluation-history.md`, round 10 (code `6d44f9a`, `main_v4`). The user sorted the "different way" candidates on 2026-12-31; the eight approved ones have `agent_expect` entries. Every item below is a main-agent miss.
+
+- `Open` **`search_recipes` after a `no_plan` result (3 scenarios).** counts `eight_dishes_two_meat_fridge` (the agent also lowered the target to 7 dishes and planned again, unasked), counts `three_dishes_at_most_one_vegetable_fridge` and memory_planning `mem_complaint_weekday` (the reply was right in both; only the tool rule fails). `main_v5` should say that after `no_plan` the agent reports the reason and the options and does not search to build the plan itself.
+- `Open` **A change breaks a fridge-only meal (4 scenarios).** revise `fridge_only_spicy_unmet`, revise_heldout2 `any_mix_button_after_one_more_meat`, revise_heldout3 `named_dish_not_in_library_fridge` (also swapped in a dish the user did not name) and `rice_instead_of_noodles_english`: the agent swaps in a dish that needs a missing ingredient and says so after the change. On a fridge-only meal the change must keep to stock, or say the wish cannot be met and offer the shopping switch, without changing the plan.
+- `Open` **A change left short or not made, with a question instead (8 scenarios).** revise `fewer_on_hand_grown_plan` (target set to 4, no dish removed), `meal_avoid_covers_hand_added` (chicken dishes removed, the gap not filled), revise_heldout2 `no_porridge` (the staple not replaced) and `add_one_sandwich_english` (the sandwich not added, with a wrong reason), revise_heldout3 `add_one_everything_else_has_egg` (target raised, nothing added: a stated-counts must failure) and `swap_pepper_egg` (asked what to swap to), revise_heldout `remove_what_does_not_suit_after_a_kept_egg_dish` ("把不适合的菜去掉" names the kept egg dish, yet it stayed), diner_changes `skipped_follow_up_card` (the soup not added because the card was skipped). The user's rule (plan 3b-2): an ambiguous change is made and explained, not asked.
+- `Open` **A wrong change or a wrong reading (9 scenarios).** revise `drop_every_dish_asks` (both dishes removed with no question; the reply says a dish was added, the plan is empty), revise_heldout3 `no_cucumber_dish_asks` (no cucumber dish, yet 松仁玉米 was swapped), revise `button_fewer_after_failed_add` (planned again instead of adding two dishes), `button_shopping_after_seafood_wish` (asked about a "too salty" dish the user never mentioned), `new_guest_brings_the_card` (a guest joined with no `change_diners` call and no card), parse `narrower_group_poultry` (pork and beef avoided for "家禽类"), `unnamed_restated_rule_several_rows` (headcount 4, not 3), `unnamed_restated_on_new_meal` (the next meal planned fridge-only by default although the meal before allowed shopping), diner_changes `lasting_rule_for_someone_eating` (老周's lasting rule not applied).
+- `Open` **A saved rule broken by a joining diner leaves the locked dish in (diner_changes `friend_joins_rule_breaks_locked`).** The user decided on 2026-12-31 that a saved allergy of a diner who joins removes the dish the user added by hand, as on the workflow, and the reply says why; the agent kept 油焖大虾 against 阿芳's crustacean allergy and asked. A rule only offered in this turn (`own_rules` `own_allergy_shrimp_hand_added`) is not such a rule: there the dish stays and the agent asks.
+- `Open` **A turn that did not finish (revise `partial_named_missing_and_soup`).** Ten tool calls (four searches, `change_counts`, five `change_plan`), then the fixed "这次没处理完" reply; the plan lost 蒜蓉西兰花. Look at why `change_plan` was refused four times before raising any limit.
+- `Open` **Ask-first on a parsed meal where the counts read as at least (parse `both_sides_below_total_zh`, `_en`, `_with_soup`).** "四个菜，荤菜一个、素菜一个" got a question about the other two dishes; the expectation reads the sides as at least and plans. Teach the reading in `main_v5` or in `make_plan`'s description.
+- `Open` **No import-recipes button for a dish not in the library (revise `named_dish_not_in_library`, revise_heldout `swap_for_a_dish_not_in_the_library`).** The user approved the agent's reply and question on 2026-12-31, but the workflow also offers `import_recipes`. When the agent can offer that button, put `expect_next_actions: [import_recipes]` back into `named_dish_not_in_library`'s `agent_expect`.
