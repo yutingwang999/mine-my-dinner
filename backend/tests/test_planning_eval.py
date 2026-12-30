@@ -4608,3 +4608,128 @@ def test_the_agent_form_is_checked_like_the_scenario(tmp_path, agent_expect):
     )
     with pytest.raises(ValueError, match="agent_keys"):
         load_scenarios(path, library_titles=["Known dish"])
+
+
+# ---- one judging function with saved inputs ----
+
+
+import json  # noqa: E402
+from dataclasses import fields, replace  # noqa: E402
+
+from minemydinner.evaluation.agent_turn import AgentTurn, ToolUse  # noqa: E402
+from minemydinner.evaluation.planning import (  # noqa: E402
+    JudgeInputs,
+    judge_inputs_from_json,
+    judge_inputs_to_json,
+    judge_turn,
+)
+
+
+def _stubbed_outcome(monkeypatch, eval_db, turns, name, **changes):
+    graph = StubGraph()
+    _stub_drive(monkeypatch, eval_db, graph, [make(graph) for make in turns])
+    scenario = _scenario(name, inventory={}, cookware=[], **changes)
+    try:
+        return run_scenario(graph, eval_db, PlanningRecorder(eval_db), scenario,
+                            library_titles=LIBRARY_TITLES)
+    finally:
+        planning_module.clear_app_tables(eval_db)
+
+
+_CHANGE_EVENTS = [
+    _reader_event("change"),
+    FRAME_EVENT,
+    {"kind": "change_outcome", "recipe_ids": [3], "plan_kept": False, "unfinished": [],
+     "wish_met": None},
+]
+
+
+def _judged_change_outcome(monkeypatch, eval_db):
+    return _stubbed_outcome(
+        monkeypatch, eval_db,
+        [_first_turn, lambda graph: _change_turn(graph, [FIRST[2]], _CHANGE_EVENTS)],
+        "stub", follow_up="茄子不要了", expect_route="revise", expect_removed=["红烧茄子"],
+    )
+
+
+def _other_turn(graph):
+    def turn(thread_id, recorder):
+        graph.values["intent"] = "other"
+        _reply(graph, "我只能帮你安排这顿饭。")
+        return ""
+
+    return turn
+
+
+def test_workflow_judging_is_unchanged(monkeypatch, eval_db):
+    """The judged turn, route and failures of three kinds of follow-up: a change, an "other"
+    reply with no run, and one whose setup failed."""
+    changed = _judged_change_outcome(monkeypatch, eval_db)
+    other = _stubbed_outcome(
+        monkeypatch, eval_db, [_first_turn, _other_turn],
+        "other", follow_up="谢谢啦", expect_route="revise", expect_removed=["红烧茄子"],
+    )
+    unsent = _stubbed_outcome(
+        monkeypatch, eval_db, [_first_turn],
+        "unsent", follow_up="茄子不要了", button_before="switch_to_shopping",
+        expect_route="revise", expect_removed=["红烧茄子"],
+    )
+    disallowed = "must: dishes removed that the scenario does not allow: ['番茄炒蛋']"
+    assert (changed.turn, changed.route_intent) == ("revision", "revise")
+    assert changed.failures == [disallowed]
+    assert changed.must_failures == [disallowed]
+    assert (other.turn, other.route_intent) == ("none", "other")
+    assert other.failures == [
+        "route other, expected revise",
+        "still in the plan, expected removed: ['红烧茄子']",
+    ]
+    assert other.must_failures == []
+    assert (unsent.turn, unsent.route_intent) == ("none", None)
+    assert unsent.failures == [
+        "plan passed=False, expected True",
+        "route None, expected revise",
+        "no follow-up turn to compare the plan before and after",
+        "follow-up not sent: failed: button_before: the card did not offer "
+        "switch_to_shopping; offered []",
+    ]
+    assert unsent.must_failures == []
+
+
+def test_judge_inputs_round_trip():
+    facts = TurnFacts(
+        turn="revision", route="revise", question=True, before={1: "番茄炒蛋"},
+        after={3: "青椒肉丝"}, locked_before=frozenset({1, 2}), saved=True, questions=2,
+        follow_up_card=True, wish_unmet_said=True, offered=("switch_to_shopping",),
+        button_blocked="failed: x", button="switch_to_shopping", request={"headcount": 2},
+        frame={"drops": [2]}, reading={"wish": "清淡"}, breaking={2: "allergen"},
+        change={"wish_met": False}, counts_after={"dishes": 1}, types_before={1: "meat dish"},
+        rule_breaks_shown=("红烧茄子",), shown_texts=("好的。",), ended_with="question",
+        words="茄子不要了", reply="去掉了。", diner_change={"headcount": [1, 2]},
+        settled_before={"headcount": 1}, settled_after={"headcount": 2}, card_accepted=True,
+        card_skipped=True, final_rule_breaks=("青椒肉丝",), agent=True, card_stated_total=3,
+    )
+    for item in fields(TurnFacts):
+        assert getattr(facts, item.name) != getattr(TurnFacts(), item.name), item.name
+    inputs = JudgeInputs(
+        facts=facts, plan={"recipes": []}, passed=True, first_passed=False, model_calls=4,
+        reply="去掉了。", first_plan={"recipes": []}, check_plan_flag=False,
+        diner_checks=("a card was shown",), run_request={"favourites": "liked"},
+        run_events=({"kind": "favourites", "left_out": []},), engine="agent",
+        agent_turn=AgentTurn((ToolUse("make_plan", {"status": "no_plan"}, 3),)),
+        setup_note="failed: x",
+    )
+    for source in (inputs, replace(inputs, facts=TurnFacts(), agent_turn=None)):
+        data = json.loads(json.dumps(judge_inputs_to_json(source)))
+        assert judge_inputs_from_json(data) == source
+
+
+def test_run_scenario_saves_its_judge_inputs(monkeypatch, eval_db):
+    outcome = _judged_change_outcome(monkeypatch, eval_db)
+    saved = judge_inputs_from_json(json.loads(json.dumps(outcome.judge_inputs)))
+    scenario = _scenario(
+        "stub", inventory={}, cookware=[], follow_up="茄子不要了", expect_route="revise",
+        expect_removed=["红烧茄子"],
+    )
+    judged = judge_turn(scenario, saved, LIBRARY_TITLES)
+    assert outcome.failures and judged.failures == outcome.failures
+    assert judged.must == outcome.must_failures and judged.skipped == []

@@ -125,6 +125,7 @@ from minemydinner.models import (
     RecipeCookware,
     RecipeIngredient,
 )
+from minemydinner.evaluation.agent_turn import AgentTurn, turn_from_json, turn_to_json
 from minemydinner.evaluation.dictionary import dictionary_row
 from minemydinner.evaluation.revise_eval import (
     NOT_IN_ANY_OF,
@@ -318,6 +319,9 @@ class RunOutcome:
     # Per user message sent: {user, assistant: [replies], titles: [the newest card's dishes
     # after the turn], asked: [question kinds]}. Model text: kept out of summary.json.
     transcript: list[dict[str, Any]] = field(default_factory=list)
+    # What `judge_turn` read (`judge_inputs_to_json`), to judge the run again without running
+    # it. For results.jsonl only (never in summary.json); empty on a check-only scenario.
+    judge_inputs: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -805,6 +809,109 @@ def favourites_failures(
             if missing:
                 failures.append(f"favourites not left out as expected: {missing}; got {left_out}")
     return failures
+
+
+@dataclass(frozen=True)
+class JudgeInputs:
+    """Everything `judge_turn` reads about one run besides the scenario and the library."""
+
+    facts: TurnFacts
+    plan: dict | None
+    passed: bool
+    first_passed: bool
+    model_calls: int
+    reply: str
+    first_plan: dict | None
+    check_plan_flag: bool
+    # The diner, privacy and memory failures, read from the database while the run's rows exist.
+    diner_checks: tuple[str, ...]
+    # The judged run's request and events (empty without a run).
+    run_request: dict
+    run_events: tuple[dict, ...]
+    engine: str
+    agent_turn: AgentTurn | None = None
+    # The runner's note when the follow-up was never sent.
+    setup_note: str | None = None
+
+
+@dataclass(frozen=True)
+class Judgement:
+    failures: list[str]
+    # What must never be wrong and was; also in `failures`.
+    must: list[str]
+    # The checks left out of this judging.
+    skipped: list[str]
+
+
+def judge_turn(
+    scenario: Scenario,
+    inputs: JudgeInputs,
+    library_titles: Sequence[str] = (),
+    ingredient_names: Sequence[str] = (),
+) -> Judgement:
+    """Judge one run of `scenario`, as its engine is judged (`for_engine`). Pure."""
+    scenario = for_engine(scenario, inputs.engine)
+    failures = expectation_failures(
+        scenario,
+        inputs.plan,
+        inputs.passed,
+        inputs.model_calls,
+        inputs.facts,
+        first_passed=inputs.first_passed,
+        reply=inputs.reply,
+        library_titles=library_titles,
+        first_plan=inputs.first_plan,
+        check_plan_flag=inputs.check_plan_flag,
+        ingredient_names=ingredient_names,
+    )
+    failures += inputs.diner_checks
+    failures += favourites_failures(
+        scenario, inputs.run_request, inputs.run_events, agent=inputs.engine == "agent"
+    )
+    # Plan 3b-2 spec 6: what must never be wrong, on every scenario ("0 dishes" among it,
+    # plan 3b-1b spec 5.6); a must failure also makes the scenario not as expected.
+    must = must_failures(scenario, inputs.facts, library_titles)
+    failures += must
+    if inputs.setup_note is not None:
+        failures.append(f"follow-up not sent: {inputs.setup_note}")
+    return Judgement(failures=failures, must=must, skipped=[])
+
+
+# The TurnFacts fields JSON cannot hold as they are: dicts keyed by dish id, and tuples.
+_ID_KEYED_FACTS = ("before", "after", "breaking", "types_before")
+_TUPLE_FACTS = ("offered", "rule_breaks_shown", "shown_texts", "final_rule_breaks")
+
+
+def judge_inputs_to_json(inputs: JudgeInputs) -> dict:
+    """`inputs` as plain JSON values."""
+    data = {item.name: getattr(inputs, item.name) for item in fields(JudgeInputs)}
+    facts = {item.name: getattr(inputs.facts, item.name) for item in fields(TurnFacts)}
+    facts["locked_before"] = sorted(facts["locked_before"])
+    data["facts"] = facts
+    if inputs.agent_turn is not None:
+        data["agent_turn"] = turn_to_json(inputs.agent_turn)
+    # Turns tuples into lists and dish ids into string keys, and copies the values.
+    return json.loads(json.dumps(data))
+
+
+def judge_inputs_from_json(data: dict) -> JudgeInputs:
+    facts = dict(data["facts"])
+    for name in _ID_KEYED_FACTS:
+        if facts[name] is not None:
+            facts[name] = {int(key): value for key, value in facts[name].items()}
+    facts["locked_before"] = frozenset(facts["locked_before"])
+    for name in _TUPLE_FACTS:
+        facts[name] = tuple(facts[name])
+    turn = data["agent_turn"]
+    return JudgeInputs(
+        **{
+            **data,
+            "facts": TurnFacts(**facts),
+            "diner_checks": tuple(data["diner_checks"]),
+            "run_events": tuple(data["run_events"]),
+            "agent_turn": None if turn is None else turn_from_json(turn),
+        }
+    )
 
 
 def judged_request(run_request: dict[str, Any]) -> dict[str, Any] | None:
@@ -2338,29 +2445,25 @@ def run_scenario(
     passed = bool(run and run.final_passed)
     first_passed = bool(run and run.first_passed)
     zero_dishes = zero_dish_texts(_shown_texts(state))
-    failures = expectation_failures(
-        scenario,
-        plan,
-        passed,
-        len(rows),
-        facts,
+    inputs = JudgeInputs(
+        facts=facts,
+        plan=plan,
+        passed=passed,
         first_passed=first_passed,
+        model_calls=len(rows),
         reply=reply,
-        library_titles=library_titles,
-        ingredient_names=ingredient_names,
         first_plan=first_plan,
         # A follow-up that ended without a planning run (an "other" reply) has no plan to
         # pass or fail.
         check_plan_flag=not (turn == "none" and not note),
+        diner_checks=tuple(diner_checks),
+        run_request=run_request,
+        run_events=tuple(run.events or []) if run else (),
+        engine=engine,
+        setup_note=note if setup_failed else None,
     )
-    failures += diner_checks
-    failures += favourites_failures(
-        scenario, run_request, list(run.events or []) if run else [], agent=agent
-    )
-    # Plan 3b-2 spec 6: what must never be wrong, on every scenario ("0 dishes" among it,
-    # plan 3b-1b spec 5.6); a must failure also makes the scenario not as expected.
-    must = must_failures(scenario, facts, library_titles)
-    failures += must
+    judgement = judge_turn(scenario, inputs, library_titles, ingredient_names)
+    failures, must = judgement.failures, judgement.must
     counts = change_path_counts(r.events for r in runs)
     if (
         not agent
@@ -2373,8 +2476,6 @@ def run_scenario(
         # A follow-up on a plan that made no planning run (an "other" reply, contradicting
         # counts): the reader read it, but no run recorded the call.
         counts["reader_calls"] += 1
-    if setup_failed:
-        failures.append(f"follow-up not sent: {note}")
     titles = [r["title"] for r in (plan or {}).get("recipes", [])]
     # The note checks are for the planner's own note; a revision's reply starts with
     # code-written text naming the removed dishes.
@@ -2443,6 +2544,7 @@ def run_scenario(
         main_calls=sum(r.task == AGENT_EVAL_TASK for r in rows),
         planner_calls=sum(r.task == EVAL_TASK for r in rows),
         transcript=transcript,
+        judge_inputs=judge_inputs_to_json(inputs),
         **counts,
     )
 
@@ -3118,7 +3220,8 @@ def build_summary(
     engine: str = "workflow",
 ) -> dict[str, Any]:
     """summary.json: conditions, timing, the engine, metrics, and per-scenario results, with
-    no model text (the `detail` text, the transcript and the record stay in results.jsonl).
+    no model text (the `detail` text, the transcript, the judge inputs and the record stay in
+    results.jsonl).
     With engine "both", the metrics and results are given per engine under `engines`."""
     started = datetime.fromisoformat(info["started_at"])
     finished = datetime.fromisoformat(info["finished_at"])
@@ -3155,6 +3258,7 @@ def _engine_summary(
         item.pop("reply_note")
         item.pop("card")
         item.pop("transcript")
+        item.pop("judge_inputs")
         scenarios.append(item)
     return {
         "metrics": {
