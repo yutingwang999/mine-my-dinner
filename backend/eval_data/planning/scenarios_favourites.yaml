@@ -198,6 +198,7 @@ scenarios:
     expect_request_kept: [favourites]
     expect_counts: {dishes: 2}
     expect_locale_reply: zh
+    expect_tools_not_called: [change_counts]
     max_model_calls: 14
     expect: '"Plan again with the same request" plans again with the stored request, and the favourites switch is still liked on that run.'
   - name: fav_diner_change_plan_again
@@ -216,6 +217,7 @@ scenarios:
     expect_rules_applied: [{who: 老周, ingredient: 羊肉}]
     expect_titles_none: [葱爆羊肉]
     expect_locale_reply: zh
+    expect_tools_not_called: [change_counts]
     max_model_calls: 16
     expect: 老周 joins and the meal is planned again with the same request; the switch is still liked after the diner change, and 老周's lamb rule keeps the liked 葱爆羊肉 out.
   # ======== favourites with tonight's own words ========

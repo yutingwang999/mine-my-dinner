@@ -146,6 +146,7 @@ scenarios:
     expect_titles_include: [土豆烧鸡块]
     expect_max_changed: 1
     expect_locale_reply: zh
+    expect_tools_not_called: [change_counts]
     max_model_calls: 12
     expect: The meat dish is swapped and only two meat dishes are left, 土豆炖牛腩 (rated 1, the closer match) and 土豆烧鸡块 (rated 4); the new dish is 土豆烧鸡块, not the low-rated one, and the other two dishes stay.
   # ======== memory must not overstep ========

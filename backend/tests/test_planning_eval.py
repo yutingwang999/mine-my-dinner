@@ -5043,3 +5043,37 @@ def test_agent_expect_governs_the_whole_agent_outcome(monkeypatch, eval_db):
     assert right.as_expected, right.failures
     assert right.route_as_expected is True and right.expected_plan is True
     assert right.change_allowed
+
+
+DEVELOPMENT_SCENARIO_FILES = (
+    "scenarios_revise.yaml",
+    "scenarios_diner_changes.yaml",
+    "scenarios_parse.yaml",
+    "scenarios_own_rules.yaml",
+    "scenarios_favourites.yaml",
+    "scenarios_memory_planning.yaml",
+)
+
+
+def test_development_follow_ups_rule_out_unasked_count_changes():
+    """A follow-up either rules out change_counts or says, in a comment directly above
+    `follow_up:`, which of its words ask for a count change."""
+    folder = Path(__file__).parents[1] / "eval_data" / "planning"
+    missing = []
+    for name in DEVELOPMENT_SCENARIO_FILES:
+        path = folder / name
+        lines = path.read_text(encoding="utf-8").splitlines()
+        scenario_name, commented = None, set()
+        for above, line in zip([""] + lines, lines):
+            if line.startswith("  - name: "):
+                scenario_name = line.removeprefix("  - name: ").strip()
+            elif line.startswith("    follow_up: "):
+                if above.strip().startswith("# counts stated: "):
+                    commented.add(scenario_name)
+        for scenario in load_scenarios(path):
+            assert scenario.role == "development", name
+            if not scenario.follow_up or scenario.name in commented:
+                continue
+            if "change_counts" not in scenario.expect_tools_not_called:
+                missing.append(f"{name}: {scenario.name}")
+    assert not missing, missing

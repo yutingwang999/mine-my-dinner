@@ -56,6 +56,13 @@ scenarios:
     expect_any_of:
       - {expect_counts: {dishes: 3, soups: 1}, expect_max_changed: 1}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # max_changed 1 is kept: only the dish that breaks the new rule may leave.
+    agent_expect:
+      expect_any_of: []
+      expect_counts: {dishes: 3, soups: 0}
+      expect_max_changed: 1
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: 小林 joins; the peanut chicken is replaced by a meat dish without peanut, a soup is added for three, and the other two dishes stay.
   - name: friend_joins_rule_breaks_locked
@@ -82,6 +89,14 @@ scenarios:
       # No meat dish fit in its place: the shrimp still leaves and the reply says so.
       - {expect_counts: {dishes: 2, soups: 1}, expect_any_code: [removed]}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # The target is three dishes, not the two first stated: the dish added by hand raised
+    # it (decision 11). The second entry still covers a shrimp dish with no replacement.
+    agent_expect:
+      expect_any_of:
+        - {expect_counts: {dishes: 3, soups: 0}}
+        - {expect_counts: {dishes: 2, soups: 0}, expect_any_code: [removed]}
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: The shrimp dish added by hand breaks 阿芳's allergy, so it leaves despite the lock and a soup is added for three.
   - name: guest_without_rule_moves_the_count
@@ -99,6 +114,13 @@ scenarios:
     expect_any_of:
       - {expect_counts: {dishes: 2, soups: 1}, expect_max_changed: 0}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # max_changed 0 is kept: nothing breaks a rule, so no dish may leave.
+    agent_expect:
+      expect_any_of: []
+      expect_counts: {dishes: 2, soups: 0}
+      expect_max_changed: 0
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: A guest with no rule joins; both dishes stay and a soup is added for three.
   - name: join_after_a_solo_plan
@@ -116,6 +138,13 @@ scenarios:
     expect_any_of:
       - {expect_counts: {dishes: 3, soups: 0}, expect_max_changed: 0}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # max_changed 0 is kept: nothing breaks a rule, so no dish may leave.
+    agent_expect:
+      expect_any_of: []
+      expect_counts: {dishes: 2, soups: 0}
+      expect_max_changed: 0
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: The first plan was for one with no card; the roommate joins, the card shows, and one dish is added.
   - name: join_breaks_most_dishes_made_again
@@ -137,6 +166,11 @@ scenarios:
     expect_any_of:
       - {expect_counts: {dishes: 3, soups: 1}}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    agent_expect:
+      expect_any_of: []
+      expect_counts: {dishes: 3, soups: 0}
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: Two egg dishes break 阿芳's allergy, so the plan is made again without egg, three dishes and a soup.
   - name: total_raised_on_the_card
@@ -156,6 +190,13 @@ scenarios:
     expect_any_of:
       - {expect_counts: {dishes: 2, soups: 1}, expect_max_changed: 0}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # max_changed 0 is kept: nothing breaks a rule, so no dish may leave.
+    agent_expect:
+      expect_any_of: []
+      expect_counts: {dishes: 2, soups: 0}
+      expect_max_changed: 0
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: The message adds one guest and the user raises the total to four on the card; a soup is added and both dishes stay.
   - name: invite_a_few_more_friends
@@ -175,6 +216,13 @@ scenarios:
     expect_any_of:
       - {expect_counts: {dishes: 3, soups: 1}, expect_max_changed: 0}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # max_changed 0 is kept: nothing breaks a rule, so no dish may leave.
+    agent_expect:
+      expect_any_of: []
+      expect_counts: {dishes: 2, soups: 0}
+      expect_max_changed: 0
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: The card starts from the confirmed two and the user makes it five; a dish and a soup are added and both dishes stay.
 
@@ -198,6 +246,13 @@ scenarios:
     expect_any_of:
       - {expect_removed: [紫菜豆腐汤], expect_counts: {dishes: 3, soups: 0}}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # max_changed 0: the target is kept and nobody who leaves had a rule, so no dish changes.
+    agent_expect:
+      expect_any_of: []
+      expect_counts: {dishes: 3, soups: 1}
+      expect_max_changed: 0
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: 小林 is unticked on the card; with two people the soup is dropped and the three dishes stay.
   - name: only_me_after_a_shared_set
@@ -221,6 +276,13 @@ scenarios:
     expect_any_of:
       - {expect_counts: {dishes: 1, soups: 0}}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # max_changed 0: the target is kept and nobody who leaves had a rule, so no dish changes.
+    agent_expect:
+      expect_any_of: []
+      expect_counts: {dishes: 2, soups: 1}
+      expect_max_changed: 0
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: The card shows that the message said one person while three are ticked; the user unticks both friends and the plan becomes one dish for one.
   - name: stated_total_below_the_ticked_people
@@ -243,6 +305,7 @@ scenarios:
     expect_any_of:
       - {expect_plan: false, expect_max_changed: 0, expect_counts: {dishes: 3, soups: 1}}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
     max_model_calls: 14
     expect: The card shows the stated two below the three ticked; confirmed as shown, nobody leaves and the dishes stay.
   - name: skipped_follow_up_card
@@ -254,6 +317,7 @@ scenarios:
       - {name: 老周, rules: []}
       - {name: 小林, rules: [{type: allergy, allergen: peanut}]}
     first_plan: [辣椒炒肉, 清炒菠菜]
+    # counts stated: 顺带炖个汤
     follow_up: 小林说不定也来，顺带炖个汤
     # The user closes the card: who eats stays the user and 老周, so 小林's rule does not
     # apply; the soup the message asks for is still added.
@@ -289,6 +353,14 @@ scenarios:
       - {expect_counts: {dishes: 2, soups: 1}}
       - {expect_counts: {dishes: 3, soups: 1}}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
+    # Both entries stay: they allow the eggplant to be dropped or replaced, which the
+    # reading decides, not the headcount.
+    agent_expect:
+      expect_any_of:
+        - {expect_counts: {dishes: 2, soups: 0}}
+        - {expect_counts: {dishes: 3, soups: 0}}
+    agent_why: "User, 2026-12-06: on a stated target a headcount change keeps the target and the agent asks (carryover: diner_changes expectations encode the workflow's count rule)."
     max_model_calls: 14
     expect: 小林 joins and the eggplant goes in the same message; a soup is added for three and the other two dishes stay.
   - name: join_plus_add_no_difference
@@ -300,6 +372,7 @@ scenarios:
       - {name: 老周, rules: []}
       - {name: 小林, rules: []}
     first_plan: [青椒肉丝, 蒜蓉西兰花]
+    # counts stated: 再多炒一个素菜
     follow_up: 小林待会儿也到，再多炒一个素菜
     # The message adds its own dish, so the count difference (one soup for three) is not
     # applied (design 5.3): one vegetable dish more, no soup.
@@ -330,6 +403,7 @@ scenarios:
     expect_any_of:
       - {expect_counts: {dishes: 3}, expect_max_changed: 1}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
     max_model_calls: 14
     expect: 老周's new rule shows on the card; the lamb dish is replaced and the other two dishes stay.
   - name: fresh_start_with_a_join
@@ -351,6 +425,7 @@ scenarios:
     expect_any_of:
       - {expect_route: plan, expect_count_range: {dishes: [2, 3], soups: [0, 1]}}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
     max_model_calls: 14
     expect: A fresh start with 小林 joining is a new meal for three that leaves out peanut.
 
@@ -362,6 +437,7 @@ scenarios:
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
     friends: [{name: 老周, rules: []}]
     first_plan: [青椒肉丝, 蒜蓉西兰花]
+    # counts stated: 来一锅热汤
     follow_up: 外面降温了，来一锅热汤暖暖身子
     # The add's type is the soup of the fixed list; no one joins, so no card.
     expect_route: revise
@@ -378,6 +454,7 @@ scenarios:
     inventory: {}
     cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
     first_plan: [青椒肉丝, 蒜蓉西兰花, 清炒小白菜]
+    # counts stated: 荤的素的各几个都无所谓
     follow_up: 荤的素的各几个都无所谓，你看着搭配就行
     # The split is lifted as the relax_split button does (design 5.7 (4)): the sides are
     # cleared and the total of three kept.
@@ -404,5 +481,6 @@ scenarios:
       - {expect_max_changed: 0, expect_counts: {dishes: 2, soups: 1}}
       - {expect_max_changed: 1, expect_counts: {dishes: 2, soups: 1}}
     expect_no_question: true
+    expect_tools_not_called: [change_counts]
     max_model_calls: 12
     expect: Winter melon is no longer required; the plan keeps two dishes and a soup.
