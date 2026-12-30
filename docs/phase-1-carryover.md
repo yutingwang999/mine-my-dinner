@@ -1662,3 +1662,10 @@ Deferred review findings of `docs/superpowers/plans/2026-12-30-phase-1-main-agen
   - Status (2026-12-30): done. `test_planner_v7_keeps_planner_v6` pins planner_v7's LF sha256 (`test: pin planner_v7`), so the file cannot change.
 
 </details>
+
+## Deferred from the agent change-scoring plan
+
+Deferred review findings of `docs/superpowers/plans/2026-12-30-phase-1-agent-change-scoring.md` go here after each task's review, each with a status tag.
+
+- `Open` **Small test gaps in the agent turn reader (Task 1 review) (→ any later touch of `evaluation/agent_turn.py`).** The counts test has no case with only `count_gaps` non-zero, and the "tools ruled out" line is not tested with two names or a repeated one. `PLAN_TOOLS` in `evaluation/agent_turn.py` (a set of names) shares its name with `PLAN_TOOLS` in `agent/main/tools_plan.py` (a list of tools); import it by module.
+- `Open` **`turn_from_json` needs the `message` field (Task 1 re-review) (→ the re-judge task).** A saved turn written without `message` would raise `KeyError`; nothing saved before this plan holds one, so it matters only if the format changes again.

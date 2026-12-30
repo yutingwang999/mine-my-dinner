@@ -1,0 +1,165 @@
+"""Reading the main agent's judged turn for the planning evaluation."""
+
+import json
+
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+from minemydinner.evaluation.agent_turn import (
+    AgentTurn,
+    ToolUse,
+    agent_count_failures,
+    agent_question,
+    agent_tool_failures,
+    agent_turn_kind,
+    read_agent_turn,
+    turn_from_json,
+    turn_to_json,
+)
+
+
+def _ai(*calls: tuple[str, str], invalid: list[dict] | None = None) -> AIMessage:
+    return AIMessage(
+        "",
+        tool_calls=[
+            {"name": name, "args": {}, "id": call_id, "type": "tool_call"}
+            for name, call_id in calls
+        ],
+        invalid_tool_calls=invalid or [],
+    )
+
+
+def _result(call_id: str, payload: object) -> ToolMessage:
+    content = payload if isinstance(payload, str) else json.dumps(payload)
+    return ToolMessage(content, tool_call_id=call_id)
+
+
+def _turn(*uses: tuple[str, dict | None]) -> AgentTurn:
+    return AgentTurn(
+        tuple(ToolUse(name, result, message) for message, (name, result) in enumerate(uses))
+    )
+
+
+def test_calls_and_results_are_paired_by_id():
+    messages = [
+        HumanMessage("dinner"),
+        _ai(("search_recipes", "a"), ("make_plan", "b")),
+        _result("b", {"status": "ok"}),
+        _result("a", {"found": 2}),
+    ]
+    assert read_agent_turn(messages, 1).uses == (
+        ToolUse("search_recipes", {"found": 2}, 1),
+        ToolUse("make_plan", {"status": "ok"}, 1),
+    )
+
+
+def test_messages_before_start_are_ignored():
+    messages = [
+        HumanMessage("first"),
+        _ai(("change_plan", "a")),
+        _result("a", {"status": "ok"}),
+        AIMessage("done"),
+        HumanMessage("second"),
+        _ai(("search_recipes", "b")),
+        _result("b", {}),
+    ]
+    assert read_agent_turn(messages, 5).called() == ("search_recipes",)
+
+
+def test_a_call_without_a_result_still_counts():
+    turn = read_agent_turn([HumanMessage("x"), _ai(("change_diners", "a"))], 1)
+    assert turn.called() == ("change_diners",)
+    assert turn.uses[0].result is None
+
+
+def test_a_result_that_is_not_an_object_is_none():
+    messages = [
+        _ai(("change_plan", "a"), ("change_counts", "b")),
+        _result("a", "tool failed"),
+        _result("b", "[1, 2]"),
+    ]
+    turn = read_agent_turn(messages, 0)
+    assert turn.called() == ("change_plan", "change_counts")
+    assert [use.result for use in turn.uses] == [None, None]
+
+
+def test_invalid_tool_calls_count_as_called():
+    invalid = [{"name": "change_counts", "args": "{bad", "id": "x", "error": "..."}]
+    turn = read_agent_turn([_ai(invalid=invalid)], 0)
+    assert "change_counts" in turn.called()
+    assert turn.uses[0].result is None
+
+
+def test_kind_and_route():
+    assert agent_turn_kind(_turn(("change_plan", None), ("make_plan", None))) == (
+        "plan",
+        "plan",
+    )
+    assert agent_turn_kind(_turn(("apply_button", None))) == ("revision", "revise")
+    assert agent_turn_kind(_turn(("search_recipes", None))) == ("none", "other")
+    assert agent_turn_kind(_turn()) == ("none", "other")
+
+
+def test_questions():
+    needs = _turn(("make_plan", {"status": "needs_answers"}))
+    assert agent_question(needs, "好的。") == "needs_answers"
+    assert agent_question(_turn(), "来几位朋友？") == "text"
+    assert agent_question(_turn(("change_plan", None)), "来几位朋友？") is None
+    assert agent_question(_turn(("save_rating", None)), "Anything else?") == "text"
+    assert agent_question(_turn(), "好的。") is None
+
+
+def _counts(from_defaults: bool, gaps: dict, surplus: dict) -> dict:
+    return {
+        "target": {"dishes": 2},
+        "target_from_defaults": from_defaults,
+        "present": {"dishes": 3},
+        "count_gaps": gaps,
+        "count_surplus": surplus,
+    }
+
+
+def test_counts_stated_and_default():
+    over = _counts(False, {}, {"dishes": 1})
+    failures = agent_count_failures(_turn(("change_plan", over)))
+    assert len(failures) == 1
+    assert "stated counts not met" in failures[0]
+
+    by_default = _counts(True, {}, {"dishes": 1})
+    assert agent_count_failures(_turn(("change_plan", by_default))) == []
+
+    assert agent_count_failures(_turn(("search_recipes", {}), ("change_plan", None))) is None
+
+    met = _counts(False, {}, {})
+    assert agent_count_failures(_turn(("make_plan", over), ("change_counts", met))) == []
+    assert len(agent_count_failures(_turn(("make_plan", met), ("change_counts", over)))) == 1
+
+
+def test_tool_checks():
+    failures = agent_tool_failures(_turn(("change_counts", None)), ["change_counts"])
+    assert failures == ["tools called that the scenario rules out: ['change_counts']"]
+
+    no_plan = ("make_plan", {"status": "no_plan"})
+    search = ("search_recipes", {})
+    assert agent_tool_failures(_turn(no_plan, search), []) == [
+        "search_recipes called after make_plan reported no_plan"
+    ]
+    assert agent_tool_failures(_turn(search, no_plan), []) == []
+
+
+def test_a_search_in_the_same_message_as_make_plan_is_not_after_its_result():
+    messages = [
+        _ai(("make_plan", "a"), ("search_recipes", "b")),
+        _result("a", {"status": "no_plan"}),
+    ]
+    assert agent_tool_failures(read_agent_turn(messages, 0), []) == []
+
+    messages.append(_ai(("search_recipes", "c")))
+    assert agent_tool_failures(read_agent_turn(messages, 0), []) == [
+        "search_recipes called after make_plan reported no_plan"
+    ]
+
+
+def test_json_round_trip():
+    turn = _turn(("make_plan", {"status": "ok", "count_gaps": {}}), ("change_plan", None))
+    items = turn_to_json(turn)
+    assert turn_from_json(json.loads(json.dumps(items))) == turn
