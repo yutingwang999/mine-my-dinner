@@ -1,6 +1,6 @@
-"""The main agent's change tools: `change_plan` edits the current plan by dish ids, and
-`confirm_conflicts` asks the user to confirm the conflicts of the dishes a change adds.
-Only the user's answer to that question grants an override; the agent can never grant one."""
+"""The main agent's change tool: `change_plan` edits the current plan by dish ids, and with
+`confirm` it asks the user to confirm the conflicts of the dishes the change adds. Only the
+user's answer to that question grants an override; the agent can never grant one."""
 
 from typing import Any
 
@@ -27,7 +27,6 @@ from minemydinner.models import Recipe
 from minemydinner.planning.context import load_planning_context
 
 CHANGE_PLAN = "change_plan"
-CONFIRM_CONFLICTS = "confirm_conflicts"
 # The key of the resume value that confirms conflicts: {"confirm": [Conflict dumps]}, the
 # conflicts the user saw and confirmed.
 CONFIRM = "confirm"
@@ -159,8 +158,10 @@ def _confirmed(answer: Any) -> list[Conflict] | None:
         "Change the current plan by dish ids. " + _ARGS_TEXT + " Returns status changed "
         "(the dishes now, refused dishes with reasons, and problems: rules the plan no longer "
         "meets), unchanged (everything refused), no_plan, or needs_confirmation: a dish to "
-        "add breaks a diner's rule or has unknown allergens. Then nothing changed; ask with "
-        "confirm_conflicts and the same arguments if the user wants the dish."
+        "add breaks a diner's rule or has unknown allergens. Then nothing changed; if the "
+        "user wants the dish, call again with the same arguments and confirm true: the user "
+        "sees the conflicts and confirms or declines, and the result is as above, or "
+        "status declined (nothing changed). A call with confirm true runs alone."
     ),
 )
 def change_plan_tool(
@@ -170,37 +171,7 @@ def change_plan_tool(
     replace: list[ReplacePair] | None = None,
     quote: str = "",
     user_removes: list[int] | None = None,
-) -> Command:
-    if not has_dishes(runtime.state.get("current_plan")):
-        return no_plan_command(runtime)
-    change = AgentChange(
-        remove=remove or [],
-        add=add or [],
-        replace=replace or [],
-        quote=quote,
-        user_removes=user_removes or [],
-    )
-    outcome, shown, _ = _change(runtime, change, [])
-    return _result(runtime, outcome, shown)
-
-
-@tool(
-    CONFIRM_CONFLICTS,
-    description=(
-        "Make a change whose added dishes break a diner's rule or have unknown allergens, "
-        "after asking the user: the user sees the conflicts and confirms or declines. Call "
-        "it alone, only when the user wants the dish. " + _ARGS_TEXT + " Returns the "
-        'result of change_plan, or {"status": "declined"} when the user declined (nothing '
-        "changed)."
-    ),
-)
-def confirm_conflicts_tool(
-    runtime: ToolRuntime[MainDeps],
-    remove: list[int] | None = None,
-    add: list[int] | None = None,
-    replace: list[ReplacePair] | None = None,
-    quote: str = "",
-    user_removes: list[int] | None = None,
+    confirm: bool = False,
 ) -> Command:
     if not has_dishes(runtime.state.get("current_plan")):
         return no_plan_command(runtime)
@@ -212,7 +183,7 @@ def confirm_conflicts_tool(
         user_removes=user_removes or [],
     )
     outcome, shown, titles = _change(runtime, change, [])
-    if not outcome.needs_confirmation:
+    if not confirm or not outcome.needs_confirmation:
         return _result(runtime, outcome, shown)
     asked = outcome.needs_confirmation
     # Raised before any write: on resume the tool runs again from the start, so it writes
@@ -235,4 +206,4 @@ def confirm_conflicts_tool(
     return _result(runtime, *_change(runtime, change, confirmed)[:2])
 
 
-CHANGE_TOOLS: list[BaseTool] = [change_plan_tool, confirm_conflicts_tool]
+CHANGE_TOOLS: list[BaseTool] = [change_plan_tool]

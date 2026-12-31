@@ -99,6 +99,11 @@ def test_kind_and_route():
     assert agent_turn_kind(_turn()) == ("none", "other")
 
 
+def test_legacy_confirm_conflicts_still_a_change_turn():
+    # Saved runs that are judged again hold the old tool's name.
+    assert agent_turn_kind(_turn(("confirm_conflicts", None))) == ("revision", "revise")
+
+
 def test_questions():
     needs = _turn(("make_plan", {"status": "needs_answers"}))
     assert agent_question(needs, "好的。") == "needs_answers"

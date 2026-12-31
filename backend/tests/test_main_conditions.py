@@ -720,7 +720,7 @@ def test_confirmed_add_carries_the_target(env, session, beef, meat, veg):
     shrimp = make_recipe(session, "白灼虾", "meat dish", [L("海米")])
     asked = say(
         env, "add the shrimp anyway",
-        [calls(call("confirm_conflicts", {"add": [shrimp.id]})), AIMessage("Added.")],
+        [calls(call("change_plan", {"add": [shrimp.id], "confirm": True})), AIMessage("Added.")],
     )
     (question,) = asked["__interrupt__"]
     out = resume(env, {"confirm": question.value["conflicts"]})

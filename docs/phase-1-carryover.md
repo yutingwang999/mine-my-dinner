@@ -49,7 +49,7 @@ Counts per section (2026-12-31; every row recounted from the status tags):
 | Deferred from the T1.6 memory fixes | 12 | 0 | 0 | 4 |
 | Deferred from the T1.6 memory_v3 plan | 6 | 5 | 3 | 0 |
 | From the main agent design | 2 | 0 | 0 | 0 |
-| Deferred from the main agent plan 1 | 31 | 0 | 0 | 4 |
+| Deferred from the main agent plan 1 | 30 | 0 | 0 | 5 |
 | Deferred from the main agent plan 2a | 12 | 3 | 0 | 4 |
 | Deferred from the dish counts plan | 23 | 0 | 0 | 10 |
 | Deferred from the main agent memory plan | 16 | 1 | 1 | 3 |
@@ -57,8 +57,8 @@ Counts per section (2026-12-31; every row recounted from the status tags):
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
 | Deferred from the main agent favourites plan | 12 | 0 | 0 | 1 |
 | Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
-| Deferred from the main agent tools decoupling plan | 4 | 0 | 0 | 0 |
-| **Total** | **372** | **48** | **12** | **169** |
+| Deferred from the main agent tools decoupling plan | 3 | 0 | 0 | 1 |
+| **Total** | **370** | **48** | **12** | **171** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1365,7 +1365,6 @@ Minor findings deferred during the task reviews of the main agent plan 1 (the ag
 - `Open` **Removing and adding the same dish in one `change_plan` keeps the dish's old overrides (Task 4 review) (→ the next change to `apply_agent_change`).** In `agent/main/changes.py` a call with the same id in `remove` and `add` keeps the overrides the plan had for it, where the hand edit path drops them.
 - `Open` **The deleted-recipes note of `_check` is discarded (Task 4 review) (→ the next change to `apply_agent_change`).** `apply_agent_change` (`agent/main/changes.py`) ignores the note `_check` returns, so a plan card made by the agent never carries the note about a dish whose recipe was deleted (`notes=[]`).
 - `Open` **`merge_labels` edge cases (Task 4 review) (→ the next change to `agent/main/state.py`).** Two label tables that each grow in one step can give two keys the same label (no current path does this; a renumbering guard would prevent it), and `merge_labels(old, None)` returns `None`, which would wipe the labels (no writer passes `None`).
-- `Open` **No test for malformed `confirm_conflicts` resume payloads (Task 4 review) (→ the next change to `agent/main/tools_change.py`).** `_confirmed` treats any wrong value as a decline, and `{"confirm": []}` confirms nothing, so the change returns `needs_confirmation` again and the model may loop on `confirm_conflicts` until a limit ends the turn.
 - `Open` **`unknown_allergens` conflict keys ignore the ingredient lines (Task 4 review, pre-existing in `agent/edits.py`) (→ the next change to `Conflict.key`).** The key of an `unknown_allergens` `Conflict` does not include its lines, so the key does not tell two such conflicts of one dish apart.
 - `Open` **`rule_text` repeats the ingredient-name lookup of `edits._conflicts` (Task 2 review) (→ the next change to `agent/main/context.py`).** `rule_text` (`agent/main/context.py`) and `_conflicts` (`agent/edits.py`) each look up an ingredient's name in the locale's order; one shared helper would remove the repeat.
 - `Open` **`_plan_lines` reads `plan.get("locked")` where `locked_ids` reads `plan["locked"]` (Task 2 review) (→ the next change to `agent/main/context.py`).** `hand_added` in `agent/main/context.py` is tolerant of a missing key and `locked_ids` (`agent/edits.py`) is not; one way of reading the key would be clearer.
@@ -1376,7 +1375,7 @@ Minor findings deferred during the task reviews of the main agent plan 1 (the ag
 - `Open` **The agent's conversation is not trimmed to a token budget (final review) (→ before the agent engine becomes the default).** The design's "What the agent sees" says the conversation is cut to a token budget, but `ContextMiddleware` (`agent/main/turn.py`) only sends earlier turns' tool results as a placeholder and sends every message. Once a thread's history passes `MAIN_INPUT_TOKEN_BUDGET` (`agent/main/engine.py`), every turn that uses a tool ends with `LIMIT_REPLY`. This must be closed before the agent engine becomes the default.
 
 <details>
-<summary>Closed items (3)</summary>
+<summary>Closed items (4)</summary>
 
 - `Done` **The guarantee check subtracts open conflicts plan-wide (Task 4 review) (→ the next change to `check_guarantees`).** `check_guarantees` (`agent/main/turn.py`) removes the conflict keys that were open at the turn's start from the keys open at its end, plan-wide, so a `make_plan` in the same turn that keeps an old open conflict would pass the check.
   - Status (2026-12-06): the main agent plan 2a, Task 1. `check_guarantees` judges each dish: a conflict counts unless the same conflict of the same dish was open at the turn's start, or the dish was on the plan then and is locked in the new one (added by hand or covered by an override). A `make_plan` that keeps an old dish without its override now fails the check.
@@ -1384,6 +1383,8 @@ Minor findings deferred during the task reviews of the main agent plan 1 (the ag
   - Status (2026-12-06): the main agent plan 2a, Task 3: one shared `tool_message` in `agent/main/tool_message.py`.
 - `Done` **The agent says nothing about memory and writes none (final review) (→ plan 2's memory tools).** `main_v1` has no instruction about memory, nor has `main_v2`, and agent threads run no memory extraction (`api/chat.py` `post_message`), so the agent may tell the user it will remember something ("记住了") when nothing is saved.
   - Status (2026-12-07): the main agent memory plan (`docs/superpowers/specs/2026-12-06-phase-1-main-agent-memory-design.md`). The agent writes memory with six tools (`agent/main/tools_memory.py`: `save_rating`, `save_note`, `save_rule`, `offer_allergy`, `save_preference`, `ask_which_dish`), each call a visible, undoable line, and Task 7's `main_v4` teaches them in a "Memory" section whose reply rule forbids claiming a write no tool made.
+- `Done` **No test for malformed `confirm_conflicts` resume payloads (Task 4 review) (→ the next change to `agent/main/tools_change.py`).** `_confirmed` treats any wrong value as a decline, and `{"confirm": []}` confirms nothing, so the change returns `needs_confirmation` again and the model may loop on `confirm_conflicts` until a limit ends the turn.
+  - Status (2026-12-31): done in the main agent tools decoupling plan, Task 3 (tests for malformed resume values of change_plan with confirm).
 
 </details>
 
@@ -1711,5 +1712,12 @@ Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agen
 
 - `Open` **A turn a limit ends keeps the plan it changed, while the reply says it did not finish (Task 1 investigation; user, 2026-12-31) (→ the work on limit counters, moved out of plan 4).** In revise `partial_named_missing_and_soup` (round 10) the eighth model call changed the plan and no call was left for a reply: `FinishTurnMiddleware.after_agent` (`agent/main/turn.py`) kept the changed plan and attached its card, and the reply was the fixed "这次没处理完，请换个说法再试一次。" The user sees a different plan with no word on what changed. Either put the plan back to the turn's start when a limit ends the turn, or say in the fixed reply that the plan changed. Details in `docs/investigations/2026-12-31-main-v5-investigations.md`.
 - `Open` **One `quote` lets every stock or time refusal of the call through (Task 2 review) (→ after the paid rounds, if a run shows it).** `change_plan` checks `quote` only as the user's own words from this message (`_quote_ok`, as for a locked dish's removal, by the design's choice), not tied to a dish. So a quote given to remove a locked dish, or any short substring of the message, also lets through an unstocked or slow dish the agent picked itself in the same call; the guarantee then rests on the prompt. A later tightening: the quote must contain the dish's title (aliases make this brittle).
-- `Open` **No test of a dish both blocked by a rule and out of stock (Task 2 review) (→ Task 3, with the merged `confirm`).** Stock and time are checked before rule conflicts, so such a dish the user named needs `quote` first and then the confirmation; an extra round trip, accepted. Add one test that the quote holds through the confirmation.
 - `Open` **Version tests with stale names (Task 2 review) (→ Task 9 of the same plan).** `test_main_v4_names_the_count_fields` and `test_main_v4_keeps_main_v3` now assert on `main_v5` under their old names; `test_main_v5_exists_and_main_v4_unchanged` checks only that v5 exists and differs (the frozen-hash test pins v4). Rename them, and give `main_v5` a line-kept test against `main_v4` in the whole pass.
+
+<details>
+<summary>Closed items (1)</summary>
+
+- `Done` **No test of a dish both blocked by a rule and out of stock (Task 2 review) (→ Task 3, with the merged `confirm`).** Stock and time are checked before rule conflicts, so such a dish the user named needs `quote` first and then the confirmation; an extra round trip, accepted. Add one test that the quote holds through the confirmation.
+  - Status (2026-12-31): done in the main agent tools decoupling plan, Task 3 (`test_named_blocked_unstocked_dish_quote_holds_through_confirm`).
+
+</details>

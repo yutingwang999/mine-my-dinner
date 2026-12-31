@@ -1,5 +1,5 @@
-"""The main agent's change tools: `change_plan` edits the current plan by ids, and
-`confirm_conflicts` asks the user before a blocked dish enters the plan (guarantee 1)."""
+"""The main agent's change tool: `change_plan` edits the current plan by ids, and with
+`confirm` asks the user before a blocked dish enters the plan (guarantee 1)."""
 
 import json
 
@@ -12,6 +12,7 @@ from tests.planningfakes import L, make_recipe, rule, self_diner, stock
 from tests.recipefakes import by_zh, seeded  # noqa: F401
 from minemydinner.agent.diners import SettledDiners
 from minemydinner.agent.main import turn
+from minemydinner.agent.main.tools import ALL_TOOLS
 from minemydinner.agent.request import ACTION_MESSAGES
 from tests.test_main_conditions import beef, conditions_call, greens, plan_state  # noqa: F401
 from tests.test_main_engine import (  # noqa: F401
@@ -44,7 +45,7 @@ def change(**args) -> AIMessage:
 
 
 def confirm(**args) -> AIMessage:
-    return calls(call("confirm_conflicts", args))
+    return calls(call("change_plan", {**args, "confirm": True}))
 
 
 def result(out: dict, name: str) -> dict:
@@ -82,7 +83,7 @@ def test_replace_by_ids_makes_model_version(env, veg, meat):
     assert out["reply_plans"][final(out).id] == out["current_plan"]
 
 
-def test_blocked_add_needs_confirmation_and_changes_nothing(env, session, veg):
+def test_change_plan_confirm_false_returns_needs_confirmation(env, session, veg):
     me = self_diner(session)
     rule(session, me.id, "allergy", allergen="crustaceans")
     stock(session, "海米", level="plenty")
@@ -114,7 +115,7 @@ def _crab_setup(env, session, veg, dishes: int = 2):
     return me, crab, planned(env, veg, dishes)
 
 
-def test_confirm_conflicts_confirm_records_override(env, session, veg):
+def test_change_plan_confirm_true_interrupts_with_conflicts(env, session, veg):
     me, crab, first = _crab_setup(env, session, veg)
     out = say(env, "add the crab anyway", [confirm(add=[crab.id]), AIMessage("Added.")])
     (asked,) = out["__interrupt__"]
@@ -124,7 +125,7 @@ def test_confirm_conflicts_confirm_records_override(env, session, veg):
     assert asked.value["titles"] == {crab.id: "葱姜炒河蟹"}
     out = accept(env, out)
     assert "__interrupt__" not in out
-    assert result(out, "confirm_conflicts")["status"] == "changed"
+    assert result(out, "change_plan")["status"] == "changed"
     plan = out["current_plan"]
     assert ids(plan) == [veg.id, crab.id]
     overrides = plan["edit"]["overrides"]
@@ -136,14 +137,36 @@ def test_confirm_conflicts_confirm_records_override(env, session, veg):
     assert out["reply_plans"][final(out).id] == plan
 
 
-def test_confirm_conflicts_decline_keeps_plan(env, session, veg):
+def test_confirm_declined_changes_nothing(env, session, veg):
     _, crab, first = _crab_setup(env, session, veg)
     replies = [confirm(add=[crab.id]), AIMessage("Left it out.")]
     paused = say(env, "add the crab anyway", replies)
     (asked,) = paused["__interrupt__"]
     # A bare `Command(resume=None)` is no resume to LangGraph; None is sent by interrupt id.
     out = resume(env, {asked.id: None})
-    assert result(out, "confirm_conflicts") == {"status": "declined"}
+    assert result(out, "change_plan") == {"status": "declined"}
+    assert out["current_plan"] == first["current_plan"]
+    assert out["plan_versions"] == first["plan_versions"]
+    assert out["turn_card"] is None
+
+
+def test_confirm_resumed_with_a_non_dict_is_declined(env, session, veg):
+    _, crab, first = _crab_setup(env, session, veg)
+    say(env, "add the crab anyway", [confirm(add=[crab.id]), AIMessage("Left it out.")])
+    out = resume(env, "yes")
+    assert result(out, "change_plan") == {"status": "declined"}
+    assert out["current_plan"] == first["current_plan"]
+    assert out["plan_versions"] == first["plan_versions"]
+    assert out["turn_card"] is None
+
+
+def test_confirm_resumed_with_no_conflicts_asks_again(env, session, veg):
+    _, crab, first = _crab_setup(env, session, veg)
+    say(env, "add the crab anyway", [confirm(add=[crab.id]), AIMessage("Not yet.")])
+    out = resume(env, {"confirm": []})
+    payload = result(out, "change_plan")
+    assert payload["status"] == "needs_confirmation"
+    assert [c["recipe_id"] for c in payload["conflicts"]] == [crab.id]
     assert out["current_plan"] == first["current_plan"]
     assert out["plan_versions"] == first["plan_versions"]
     assert out["turn_card"] is None
@@ -171,7 +194,7 @@ def test_rule_and_unknown_allergen_both_listed(env, session, veg):
         ],
     )
     # The model sees labels only.
-    asked_model = result(out, "change_plan")
+    asked_model = json.loads(tool_results(out, "change_plan")[0].content)
     assert asked_model["status"] == "needs_confirmation"
     assert {c["diner"] for c in asked_model["conflicts"]} == {"Diner 2", "all diners"}
     assert "小王" not in json.dumps(asked_model, ensure_ascii=False)
@@ -226,13 +249,19 @@ def test_not_in_library_refused(env, veg):
 def test_no_plan(env):
     out = say(env, "add dish 1", [change(add=[1]), AIMessage("No plan yet.")])
     assert result(out, "change_plan") == {"status": "no_plan"}
+    out = say(env, "add it anyway", [confirm(add=[1]), AIMessage("No plan yet.")])
+    assert "__interrupt__" not in out
+    assert result(out, "change_plan") == {"status": "no_plan"}
+
+
+def test_confirm_conflicts_no_longer_a_tool():
+    assert "confirm_conflicts" not in {t.name for t in ALL_TOOLS}
 
 
 def test_no_plan_payloads(env, beef):
     # Each tool that needs a plan, called with none, returns today's payload.
     model_calls = {
         "change_plan": {"add": [1]},
-        "confirm_conflicts": {"add": [1]},
         "change_conditions": {"avoid_add": ["牛肉"]},
         "change_counts": {"changes": [{"op": "add", "category": "meat_dishes"}]},
         "change_diners": {"people": {"headcount": 2}},
@@ -249,12 +278,12 @@ def test_no_plan_payloads(env, beef):
     assert result(out, "apply_button") == {"status": "no_plan", "button": "fewer_dishes"}
 
 
-def test_resume_does_not_write_twice(env, session, veg):
+def test_confirm_resume_writes_once(env, session, veg):
     _, crab, first = _crab_setup(env, session, veg)
     paused = say(env, "add the crab anyway", [confirm(add=[crab.id]), AIMessage("Added.")])
     out = accept(env, paused)
     assert len(out["plan_versions"]) == len(first["plan_versions"]) + 1
-    assert len(tool_results(out, "confirm_conflicts")) == 1
+    assert len(tool_results(out, "change_plan")) == 1
 
 
 def test_confirm_grants_only_the_conflicts_the_user_saw(env, session, veg):
@@ -263,7 +292,7 @@ def test_confirm_grants_only_the_conflicts_the_user_saw(env, session, veg):
     # Another tab adds a rule the crab breaks before the user answers.
     rule(session, me.id, "dietary restriction", ingredient="海米")
     out = accept(env, paused)
-    payload = result(out, "confirm_conflicts")
+    payload = result(out, "change_plan")
     assert payload["status"] == "needs_confirmation"
     assert {c["kind"] for c in payload["conflicts"]} == {"allergen", "ingredient"}
     assert out["current_plan"] == first["current_plan"]
@@ -281,7 +310,7 @@ def test_confirm_one_of_two_blocked_dishes_adds_nothing(env, session, veg):
     assert {c["recipe_id"] for c in asked.value["conflicts"]} == {crab.id, shrimp.id}
     crab_only = [c for c in asked.value["conflicts"] if c["recipe_id"] == crab.id]
     out = resume(env, {"confirm": crab_only})
-    assert result(out, "confirm_conflicts")["status"] == "needs_confirmation"
+    assert result(out, "change_plan")["status"] == "needs_confirmation"
     assert out["current_plan"] == first["current_plan"]
     assert out["plan_versions"] == first["plan_versions"]
 
@@ -879,6 +908,22 @@ def test_quote_from_earlier_message_does_not_pass_stock(env, veg, wings):
     )
     assert result(out, "change_plan")["refused"] == [not_in_stock(wings)]
     assert ids(out["current_plan"]) == [veg.id]
+
+
+def test_named_blocked_unstocked_dish_quote_holds_through_confirm(env, session, veg):
+    rule(session, self_diner(session).id, "allergy", allergen="crustaceans")
+    crab = make_recipe(session, "葱姜炒河蟹", "meat dish", [L("海米", "main")])
+    first = plan_state(env, [veg])
+    assert first["current_plan"]["spec"]["mode"] == "fridge_only"
+    swap = confirm(replace=[{"out": veg.id, "in": crab.id}], quote="葱姜炒河蟹")
+    paused = say(env, "换成葱姜炒河蟹吧", [swap, AIMessage("Swapped.")], locale="zh")
+    (asked,) = paused["__interrupt__"]
+    assert {c["recipe_id"] for c in asked.value["conflicts"]} == {crab.id}
+    # The resumed run reads the same user text, so the quote still lets the dish through.
+    out = accept(env, paused)
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed" and payload["refused"] == []
+    assert ids(out["current_plan"]) == [crab.id]
 
 
 def test_shopping_mode_does_not_refuse_missing_stock(env, veg, wings):

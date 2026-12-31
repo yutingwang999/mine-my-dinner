@@ -33,7 +33,7 @@ from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
-from minemydinner.agent.main.tools_change import CHANGE_PLAN, CONFIRM_CONFLICTS
+from minemydinner.agent.main.tools_change import CHANGE_PLAN
 from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
 from minemydinner.agent.main.tools_counts import CHANGE_COUNTS
 from minemydinner.agent.main.tools_diners import CHANGE_DINERS
@@ -66,7 +66,8 @@ GUARANTEE_REPLY = {
 # Tools that raise interrupts: they run alone among non-memory calls. A memory call may run
 # beside one: a resume never runs a sibling twice, and if one is ever run again (a crash before
 # its result is saved), it writes nothing.
-SOLO_TOOLS = {MAKE_PLAN, CONFIRM_CONFLICTS, CHANGE_DINERS, APPLY_BUTTON}
+# `change_plan` raises one only with `confirm` (`is_solo_call`).
+SOLO_TOOLS = {MAKE_PLAN, CHANGE_DINERS, APPLY_BUTTON}
 # The memory tools that write a rule or allergy line: the line may fix the current plan
 # (`tools_memory._fix_plan`), and a plan made or changed after it must follow it. Of one model
 # message the first of them runs, and the message's other plan-writing and solo calls do not.
@@ -76,7 +77,6 @@ RULE_TOOLS = frozenset({SAVE_RULE, OFFER_ALLERGY})
 PLAN_WRITING_TOOLS = {
     MAKE_PLAN,
     CHANGE_PLAN,
-    CONFIRM_CONFLICTS,
     CHANGE_CONDITIONS,
     CHANGE_COUNTS,
     CHANGE_DINERS,
@@ -222,6 +222,14 @@ def turn_memory_targets(session: Session, thread_id: str, index: int) -> set[tup
     """The rule targets the memory line of a user message holds (offered, confirmed, applied
     or known), for the diner card's `memory_line` marks."""
     return memory_rule_targets(_turn_decisions(session, thread_id, index))
+
+
+def is_solo_call(call: dict) -> bool:
+    """Whether a tool call can raise an interrupt, so it runs alone (`SOLO_TOOLS`)."""
+    if call["name"] == CHANGE_PLAN:
+        # Any truthy `confirm` (even the string "false") counts: err toward running it alone.
+        return bool((call.get("args") or {}).get("confirm"))
+    return call["name"] in SOLO_TOOLS
 
 
 class TurnStartMiddleware(AgentMiddleware):
@@ -445,9 +453,9 @@ class SoloToolMiddleware(AgentMiddleware):
       plan-writing, solo and `save_plan` calls (other rule calls included; `WAITS_FOR_RULE`)
       are not run, so a plan is never made, changed or saved on a snapshot the rule has not
       fixed.
-    - Otherwise, a tool in `SOLO_TOOLS` runs alone among the non-memory calls: the message's
-      other non-memory calls are not run. Of the calls in `PLAN_WRITING_TOOLS` only the first
-      runs, so two tools never write the plan in the same step.
+    - Otherwise, a solo call (`is_solo_call`) runs alone among the non-memory calls: the
+      message's other non-memory calls are not run. Of the calls in `PLAN_WRITING_TOOLS`
+      only the first runs, so two tools never write the plan in the same step.
     - The other memory calls (ratings, notes, preferences, which touch no plan) are never
       refused: their writes are serialized and idempotent per call id (`tools_memory`)."""
 
@@ -475,14 +483,14 @@ class SoloToolMiddleware(AgentMiddleware):
                 return handler(request)
             if call["name"] in MEMORY_TOOL_NAMES:
                 return handler(request)
-            solo = next((c for c in message.tool_calls if c["name"] in SOLO_TOOLS), None)
+            solo = next((c for c in message.tool_calls if is_solo_call(c)), None)
             if solo is not None and solo["id"] != call["id"]:
                 return ToolMessage(
                     f"Not run: {solo['name']} must be called alone. Call this again after it.",
                     tool_call_id=call["id"],
                     name=call["name"],
                 )
-            # A solo tool wins: it runs, and every other call is refused above.
+            # A solo call wins: it runs, and every other call is refused above.
             writer = next(
                 (c for c in message.tool_calls if c["name"] in PLAN_WRITING_TOOLS), None
             )

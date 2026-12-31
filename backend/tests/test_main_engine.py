@@ -293,6 +293,23 @@ def test_solo_tool_refuses_siblings(env, veg):
     assert [r["id"] for r in out["current_plan"]["recipes"]] == [veg.id]
 
 
+def test_change_plan_confirm_runs_alone(env, veg, meat):
+    say(env, "one dish", [make_plan_call(), final_proposal([veg.id]), AIMessage("First.")])
+    # The other writer comes first: the confirming call still wins, as a solo call.
+    both = calls(
+        call("change_conditions", {"time_limit_min": 30}, "a"),
+        call("change_plan", {"replace": [{"out": veg.id, "in": meat.id}], "confirm": True}, "b"),
+    )
+    out = say(env, "swap in the stew, within 30 minutes", [both, AIMessage("Swapped.")])
+    (conditions,) = tool_results(out, "change_conditions")
+    assert conditions.content == (
+        "Not run: change_plan must be called alone. Call this again after it."
+    )
+    (changed,) = tool_results(out, "change_plan")
+    assert json.loads(changed.content)["status"] == "changed"
+    assert [r["id"] for r in out["current_plan"]["recipes"]] == [meat.id]
+
+
 def test_guarantee_restores_plan(env, veg, meat, monkeypatch):
     first = say(
         env, "one dish", [make_plan_call(), final_proposal([veg.id]), AIMessage("First.")]

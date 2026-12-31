@@ -13,18 +13,21 @@ from dataclasses import asdict, dataclass
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from minemydinner.agent.main.tools_button import APPLY_BUTTON
-from minemydinner.agent.main.tools_change import CHANGE_PLAN, CONFIRM_CONFLICTS
+from minemydinner.agent.main.tools_change import CHANGE_PLAN
 from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
 from minemydinner.agent.main.tools_counts import CHANGE_COUNTS
 from minemydinner.agent.main.tools_diners import CHANGE_DINERS
 from minemydinner.agent.main.tools_plan import MAKE_PLAN
 from minemydinner.agent.main.tools_read import SEARCH_RECIPES
 
+# A tool the agent no longer has (now `change_plan` with `confirm`): saved runs that are
+# judged again still name it.
+LEGACY_CONFIRM_CONFLICTS = "confirm_conflicts"
 PLAN_TOOLS = frozenset({MAKE_PLAN})
 CHANGE_TOOLS = frozenset(
     {
         CHANGE_PLAN,
-        CONFIRM_CONFLICTS,
+        LEGACY_CONFIRM_CONFLICTS,
         CHANGE_CONDITIONS,
         CHANGE_COUNTS,
         CHANGE_DINERS,

@@ -166,7 +166,7 @@ Turns on the agent engine (`--engine agent` or `both`) are judged with the same 
 | Tools called in the turn | Turn kind | Route |
 |---|---|---|
 | `make_plan` (with or without others) | `plan` | `plan` |
-| else `change_plan`, `confirm_conflicts`, `change_conditions`, `change_counts`, `change_diners` or `apply_button` | `revision` | `revise` |
+| else `change_plan` (also with `confirm`; `confirm_conflicts` in runs before `main_v5`), `change_conditions`, `change_counts`, `change_diners` or `apply_button` | `revision` | `revise` |
 | else | `none` | `other` |
 
 - "Called" means attempted, whatever the result (refused, failed, no-op, or arguments that could not be read). A button turn is recognized by the `apply_button` call that code injects. A plan turn is judged on the planner's run; a revision on the agent's own turn record (passed, and the checks below).
