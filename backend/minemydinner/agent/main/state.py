@@ -25,6 +25,14 @@ def merge_labels(old: dict | None, new: dict | None) -> dict | None:
     }
 
 
+def merge_actions(old: list[str] | None, new: list[str] | None) -> list[str]:
+    """The turn's offered actions, once each: calls of one model message each add theirs.
+    None starts a turn with none."""
+    if new is None:
+        return []
+    return list(dict.fromkeys([*(old or []), *new]))
+
+
 # The thread's persistent keys, each with the type `ChatState` gives it; the label table
 # merges its writes.
 _PersistentKeys = TypedDict(
@@ -50,6 +58,8 @@ class MainState(_PersistentKeys, AgentState):
     turn_run_id: int | None
     # The card the turn made; it is attached to the reply at the end of the turn.
     turn_card: dict | None
+    # The actions `offer_action` put under this turn's reply.
+    turn_actions: Annotated[list[str], merge_actions]
     # The message count when the turn began.
     turn_start: int
     # The thread's keys when the turn began (`TURN_SNAPSHOT_KEYS`), restored when the turn's

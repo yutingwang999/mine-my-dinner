@@ -31,6 +31,7 @@ from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, lo
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
 from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
+from minemydinner.agent.main.tool_message import has_dishes
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
 from minemydinner.agent.main.tools_change import CHANGE_PLAN
@@ -232,6 +233,15 @@ def is_solo_call(call: dict) -> bool:
     return call["name"] in SOLO_TOOLS
 
 
+def _with_actions(card: dict | None, actions: list[str]) -> dict | None:
+    """A copy of `card` that also offers `actions`; None when it has no dishes (such a card
+    offers no button for them)."""
+    if not has_dishes(card):
+        return None
+    offered = dict.fromkeys([*(card.get("next_actions") or []), *actions])
+    return {**card, "next_actions": list(offered)}
+
+
 class TurnStartMiddleware(AgentMiddleware):
     """Starts the turn's planning record and resets the turn's fields."""
 
@@ -268,6 +278,7 @@ class TurnStartMiddleware(AgentMiddleware):
         update: dict[str, Any] = {
             "turn_start": len(messages),
             "turn_card": None,
+            "turn_actions": None,
             "turn_run_id": run_id,
             "turn_before": {key: state.get(key) for key in TURN_SNAPSHOT_KEYS},
         }
@@ -518,8 +529,8 @@ def _library_limit(message: Any) -> bool:
 
 class FinishTurnMiddleware(AgentMiddleware):
     """The end of the turn. A turn a limit ended gets the fixed limit reply; a plan that fails
-    the guarantee check is put back and the reply says so; the turn's card is attached to
-    the final reply; the turn's record is finished."""
+    the guarantee check is put back and the reply says so; the turn's card (with the actions
+    the turn offered) is attached to the final reply; the turn's record is finished."""
 
     def __init__(self, deps: GraphDeps) -> None:
         super().__init__()
@@ -562,6 +573,11 @@ class FinishTurnMiddleware(AgentMiddleware):
             card = None
             recorder.add_event(run_id, {"kind": "guarantee", "problems": problems})
             reply = reply.model_copy(update={"content": _text(locale, GUARANTEE_REPLY)})
+        elif state.get("turn_actions") and not limited:
+            # On the turn's card, else on a copy of the current plan (no new plan version).
+            # A limit reply says the turn did not finish: no card of it offers anything.
+            shown = card if card is not None else state.get("current_plan")
+            card = _with_actions(shown, state["turn_actions"]) or card
         if card is not None:
             update["reply_plans"] = {**(state.get("reply_plans") or {}), reply.id: card}
         passed = not limited and not problems

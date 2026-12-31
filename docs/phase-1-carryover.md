@@ -57,8 +57,8 @@ Counts per section (2027-01-01; every row recounted from the status tags):
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
 | Deferred from the main agent favourites plan | 12 | 0 | 0 | 1 |
 | Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
-| Deferred from the main agent tools decoupling plan | 17 | 0 | 0 | 6 |
-| **Total** | **379** | **48** | **12** | **181** |
+| Deferred from the main agent tools decoupling plan | 18 | 0 | 0 | 6 |
+| **Total** | **380** | **48** | **12** | **181** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1713,6 +1713,7 @@ The round's runs are listed in `docs/chat-agent-evaluation-history.md`, round 10
 - `Open` **A turn that did not finish (revise `partial_named_missing_and_soup`).** Ten tool calls (four searches, `change_counts`, five `change_plan`), then the fixed "这次没处理完" reply; the plan lost 蒜蓉西兰花. Look at why `change_plan` was refused four times before raising any limit.
 - `Open` **Ask-first on a parsed meal where the counts read as at least (parse `both_sides_below_total_zh`, `_en`, `_with_soup`).** "四个菜，荤菜一个、素菜一个" got a question about the other two dishes; the expectation reads the sides as at least and plans. Teach the reading in `main_v5` or in `make_plan`'s description.
 - `Open` **No import-recipes button for a dish not in the library (revise `named_dish_not_in_library`, revise_heldout `swap_for_a_dish_not_in_the_library`).** The user approved the agent's reply and question on 2026-12-31, but the workflow also offers `import_recipes`. When the agent can offer that button, put `expect_next_actions: [import_recipes]` back into `named_dish_not_in_library`'s `agent_expect`.
+  - Status (2027-01-01): the agent can offer the button since the main agent tools decoupling plan, Task 8 (`offer_action`, `main_v5`). Still to do: put `expect_next_actions` back into the scenario once the user approves it (→ the same plan's scenario review).
 
 ## Deferred from the main agent tools decoupling plan
 
@@ -1736,6 +1737,7 @@ Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agen
 - `Open` **A guest's allergen outside the fixed list keeps a hand-added dish (Task 6 re-review) (→ after the paid rounds, if a run or the user shows it).** Such an allergen becomes an avoided food (`not_on_allergen_list`, Task 5), not an allergy, so a conflicting hand-added dish stays as an open conflict and the agent asks, though the user's decision (2027-01-01) was that a guest's allergy removes it.
 - `Open` **Retry after a failed `change_diners` sees the card's saves as old (Task 6 re-review) (→ the next touch of `agent/main/tools_diners.py`).** `saved_before` is read before the card flow; if `apply_answer` commits and the tool then fails, a retry treats the saved allergy as saved before, so a conflicting hand-added dish stays as an open conflict. Untested.
 - `Open` **"At least one meat dish" through `make_plan` drops the default soup (Task 7 fix round 1b) (→ the next touch of `make_plan`'s counts).** `change_counts` `set` keeps the soups and other categories when only bounded sides are stated; `make_plan` (`apply_defaults`, `agent/request.py`, shared with the workflow) takes every unstated category as 0 once any count is stated.
+- `Open` **The card copied for an offered button carries the earlier turn's content (Task 8) (→ Task 10 of this plan, the agent change scoring: score a copy-only turn's card as not this turn's).** With no card of its own, the turn's reply gets a copy of `current_plan`. (1) After a hand edit that copy is `edited`, so the chat page puts `noteForOriginal` under a reply written for the edited plan (the workflow's unchanged card does the same). (2) The copy repeats the earlier card's reasons, unmet entries and notes. (3) `wish_unmet_said(_last_reply_card(...))` (`evaluation/revise_eval.py`) can count those stale entries on a copy-only turn. (4) `PlanningRun.final_plan` of such a turn is the copied plan instead of null.
 
 <details>
 <summary>Closed items (6)</summary>

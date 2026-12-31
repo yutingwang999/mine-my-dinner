@@ -1720,6 +1720,30 @@
         }
       },
       {
+        "name": "offer_action",
+        "description": "Show a button under your reply. action: import_recipes, the button that opens the recipe import page, for a dish the user named that the library does not have; dish: that dish's name as the user said it. The plan is not changed. no_plan when the current plan has no dishes: nothing is shown.",
+        "args": {
+          "description": "Show a button under your reply. action: import_recipes, the button that opens the recipe import page, for a dish the user named that the library does not have; dish: that dish's name as the user said it. The plan is not changed. no_plan when the current plan has no dishes: nothing is shown.",
+          "properties": {
+            "action": {
+              "const": "import_recipes",
+              "title": "Action",
+              "type": "string"
+            },
+            "dish": {
+              "title": "Dish",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "dish"
+          ],
+          "title": "offer_action",
+          "type": "object"
+        }
+      },
+      {
         "name": "save_rating",
         "description": "Save the user's rating of a dish they ate, from clear praise or blame. The id comes from the context block or a search. Returns the line written, or {\"error\": \"not_in_library\"}.",
         "args": {
@@ -3427,7 +3451,7 @@
     }
   },
   "versions": {
-    "main": "3a72b14df536",
+    "main": "cc770c68b88c",
     "planner": "879ee251b6eb",
     "picker": "8af3a84018f5",
     "parse": "d6b748c00cfe",
