@@ -12,15 +12,12 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.change_rules import fold
-from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.follow_up import FollowUpReading, ReadConditions
-from minemydinner.agent.graph import live_plan
 from minemydinner.agent.main import schemas
 from minemydinner.agent.main.candidates import CategoryCandidates
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.context import rule_text
-from minemydinner.agent.main.counts import RelaxSplit, apply_count_change, current_target
-from minemydinner.agent.main.plan_counts import present_counts
+from minemydinner.agent.main.counts import current_target
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import has_dishes, no_plan_command, tool_message
 from minemydinner.agent.plan_card import meal_rules
@@ -149,9 +146,10 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
     args_schema=ConditionArgs,
     description=(
         "Change the conditions of the current plan: mode, time limit, ingredients to use, "
-        "and this meal's avoidances. Give only what the user changes. Counts change with "
-        "change_counts. Code applies it: dishes that now break a rule or this meal's "
-        "avoidance are removed, unless the user added or kept them (then they stay as "
+        "and this meal's avoidances. Give only what the user changes. Counts, and any mix "
+        "of meat and vegetable dishes (relax_split), change with change_counts. Code applies "
+        "it: dishes that now break a rule or this meal's avoidance are removed, unless the "
+        "user added or kept them (then they stay as "
         "kept_conflicts). Returns status changed with removed and kept_conflicts (each with "
         "the rule it breaks), target (the counts the meal asks for), present (the plan's "
         "counts), count_gaps (category: how many dishes the plan now lacks; fill them with "
@@ -178,14 +176,6 @@ def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Com
             args.avoid_add,
             args.avoid_remove,
         )
-        target = current_target(state)
-        if args.any_mix:
-            # "荤素都行": the target's split is freed, as the relax_split button does.
-            live, _ = live_plan(session, plan)
-            present = present_counts(live["recipes"])
-            target = apply_count_change(
-                target, RelaxSplit(), present, load_default_table(session)
-            )
         reading = FollowUpReading(
             kind="change",
             conditions=ReadConditions.model_validate(
@@ -199,7 +189,7 @@ def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Com
             session,
             dict(state),
             reading=reading,
-            target=target,
+            target=current_target(state),
             locale=state.get("locale") or "en",
             client=runtime.context.client,
         )

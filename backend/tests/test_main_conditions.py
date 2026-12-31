@@ -447,6 +447,13 @@ def test_change_conditions_unchanged(env, beef, veg):
     assert out["turn_card"] is None
 
 
+def test_condition_args_have_no_any_mix():
+    properties = change_conditions_tool.tool_call_schema.model_json_schema()["properties"]
+    # Relaxing the split is `change_counts` `relax_split` only.
+    assert "any_mix" not in properties
+    assert "relax_split" in change_conditions_tool.description
+
+
 def test_change_conditions_has_no_counts_argument():
     properties = change_conditions_tool.tool_call_schema.model_json_schema()["properties"]
     assert "counts" not in properties

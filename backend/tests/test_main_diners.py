@@ -17,7 +17,6 @@ from minemydinner.agent.request import (
     apply_defaults,
     request_problem,
 )
-from minemydinner.memory.turns import MemoryTurns
 from minemydinner.models import Diner
 from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.validate import PlanSpec
@@ -632,12 +631,7 @@ def test_second_headcount_move_keeps_a_stated_target(env, beef, meat, veg):
     assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
 
 
-@pytest.mark.parametrize("with_turns", [False, True])
-def test_diner_card_marks_offered_allergy(env, alex, veg, with_turns):
-    if with_turns:
-        # As the production runtime: the deps carry a `MemoryTurns`, which has no job for an
-        # agent thread, so the card falls back to the turn's tool-written row.
-        env.deps.memory_turns = MemoryTurns()
+def test_diner_card_proposes_no_own_allergy(env, alex, veg):
     # The rule call and the plan call go in separate messages (memory before the plan).
     request = {
         "headcount": 2,
@@ -657,7 +651,78 @@ def test_diner_card_marks_offered_allergy(env, alex, veg, with_turns):
     (card,) = out["__interrupt__"]
     assert card.value["kind"] == "diners"
     me = next(row for row in card.value["rows"] if row["is_self"])
-    (peanut,) = [p for p in me["proposed"] if p["allergen"] == "peanut"]
-    assert peanut["memory_line"] is True
+    # `self_rules` takes only diet words: the user's own allergy stays with the memory line
+    # that offered it, even when the model passes it to the plan tool.
+    assert me["proposed"] == []
     friend_rows = [row for row in card.value["rows"] if not row["is_self"]]
     assert all(not p["memory_line"] for row in friend_rows for p in row["proposed"])
+
+
+def test_change_diners_result_names_moved_allergens(env, veg):
+    plan_state(env, [veg])
+    guests = [{"allergens": ["peanut", "芒果"]}]
+    out = say(
+        env,
+        "a friend is coming, allergic to peanuts and mango",
+        [diners_call(headcount=2, others_mentioned=True, guests=guests), AIMessage("Ok.")],
+    )
+    (card,) = out["__interrupt__"]
+    (guest,) = card.value["guests"]
+    # The name outside the allergen list reaches the card as a food to avoid.
+    (peanut, mango) = guest["proposed"]
+    assert (peanut["rule_type"], peanut["allergen"]) == ("allergy", "peanut")
+    assert mango["rule_type"] == "dietary restriction" and mango["allergen"] is None
+    assert "芒果" in (mango["ingredient_name"], mango["text"])
+    me = self_diner(env.session)
+    chosen = {
+        "selected": [me.id],
+        "guests": [{"name": None, "rules": [peanut, mango]}],
+        "headcount": 2,
+    }
+    out = resume(env, {card.id: chosen})
+    assert tool_result(out)["not_on_allergen_list"] == ["芒果"]
+
+
+def test_change_diners_result_has_no_empty_allergen_note(env, default_plan):
+    out = headcount_to(env, 3)
+    assert "not_on_allergen_list" not in tool_result(out)
+
+
+def test_make_plan_result_names_moved_allergens(env, veg, meat):
+    request = {
+        "headcount": 2,
+        "others_mentioned": True,
+        "guests": [{"allergens": ["芒果"]}],
+    }
+    out = say(
+        env,
+        "dinner with a friend who is allergic to mango",
+        [
+            make_plan_call({"brief": "Dinner for two.", "request": request}),
+            final_proposal([meat.id, veg.id]),
+            AIMessage("Here."),
+        ],
+    )
+    (card,) = out["__interrupt__"]
+    (guest,) = card.value["guests"]
+    (mango,) = guest["proposed"]
+    assert "芒果" in (mango["ingredient_name"], mango["text"])
+    me = self_diner(env.session)
+    chosen = {"selected": [me.id], "guests": [{"name": None, "rules": [mango]}], "headcount": 2}
+    out = resume(env, {card.id: chosen})
+    (result,) = tool_results(out, "make_plan")
+    assert json.loads(result.content)["not_on_allergen_list"] == ["芒果"]
+
+
+def test_change_diners_takes_own_diet_words_alone(env, veg):
+    plan_state(env, [veg])
+    # Only diet words are left in `self_rules`: the workflow's diner flow still reads them.
+    out = say(
+        env,
+        "我吃素",
+        [diners_call(self_rules={"diet_words": ["吃素"]}), AIMessage("Ok.")],
+    )
+    (card,) = out["__interrupt__"]
+    (me,) = [row for row in card.value["rows"] if row["is_self"]]
+    assert me["diet_words"] == ["吃素"]
+    assert me["proposed"] == []

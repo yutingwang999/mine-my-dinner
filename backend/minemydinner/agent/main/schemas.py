@@ -1,16 +1,20 @@
 """The main agent's own tool argument schemas (A1): copies of the workflow parser's
 `ParsedRequest` with its nested models (agent/request.py) and of the follow-up reader's
 `ReadConditions` (agent/follow_up.py). The main agent owns them so a later change to one side
-never moves the other's schema or version. Today they send the same JSON schema byte for byte
-(tests/test_main_schemas.py), except that `make_plan`'s `PlanRequest` adds `favourites`.
-Validator bodies are not copied: both sides call the same
-module-level function of the home module."""
+never moves the other's schema or version. They differ where the main agent keeps one entry per
+job (tests/test_main_schemas.py):
+
+- `self_rules` takes only diet words; the user's own allergies and avoided foods go to the
+  memory tools.
+- `ReadConditions` has no `any_mix`; the split is relaxed with `change_counts`.
+- An allergen outside the fixed list is kept as an avoided food, where the workflow drops it.
+- `make_plan`'s `PlanRequest` adds `favourites`."""
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
-from minemydinner.agent.request import known_allergen_names
 from minemydinner.constants import ALLERGENS, CATEGORIES
 
 # Copies of `planning.composition.Bound` and `agent.request.CountField`.
@@ -34,6 +38,15 @@ class AvoidItem(BaseModel):
     )
 
 
+_DIET_WORDS = "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid."
+
+
+class SelfDietWords(BaseModel):
+    """The diet words the user states about themselves for this meal."""
+
+    diet_words: list[str] = Field(default_factory=list, max_length=5, description=_DIET_WORDS)
+
+
 class StatedRules(BaseModel):
     """Rules the user stated in the chat for one person. Nothing here applies before the
     diner card is confirmed."""
@@ -53,13 +66,34 @@ class StatedRules(BaseModel):
     diet_words: list[str] = Field(
         default_factory=list,
         max_length=5,
-        description="Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+        description=_DIET_WORDS,
     )
+    # The stated allergens outside the fixed list, now in `avoid`: the tool result names them.
+    # Code's own, never in the model's schema or in the dumped request.
+    moved_allergens: SkipJsonSchema[list[str]] = Field(default_factory=list, exclude=True)
 
-    @field_validator("allergens", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _known_allergens(cls, value):
-        return known_allergen_names(value)
+    def _avoid_unknown_allergens(cls, data):
+        """An allergen outside the fixed list is kept as an avoided food. A value that is
+        not a string stays in `allergens`, for the field's own validation."""
+        if not isinstance(data, dict):
+            return data
+        allergens, avoid = data.get("allergens"), data.get("avoid", [])
+        if not isinstance(allergens, list) or not isinstance(avoid, list):
+            return data
+        known, moved = [], []
+        for item in allergens:
+            if not isinstance(item, str) or item in ALLERGENS:
+                known.append(item)
+            elif item.strip():
+                moved.append(item.strip())
+        return {
+            **data,
+            "allergens": known,
+            "avoid": [*avoid, *({"name": name, "kind": "restriction"} for name in moved)],
+            "moved_allergens": moved,
+        }
 
 
 class StatedGuest(StatedRules):
@@ -192,7 +226,7 @@ class ParsedRequest(BaseModel):
         description=(
             "Ingredients or ingredient groups the user does not want at this meal only "
             "(\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to "
-            "query) and never a lasting rule of a person (\"我不吃肉\" goes to self_rules)."
+            "query) and never a lasting rule of a person (\"我不吃肉\" is saved with save_rule)."
         ),
     )
     # Plan 3b-3b spec 5.2: the parse states which `meal_avoid` words mean a whole kind of food.
@@ -233,13 +267,19 @@ class ParsedRequest(BaseModel):
             "friend, who appears as a \"Diner N\" label. Taste preferences go to query."
         ),
     )
-    self_rules: StatedRules | None = Field(
+    self_rules: SelfDietWords | None = Field(
         default=None,
         description=(
-            "Allergies, avoided ingredients, or diet words the user states for themselves; "
-            "null when none. Taste preferences go to query, never to avoid."
+            "Diet words the user states for themselves; null when none. Their own allergies "
+            "and avoided foods are never here: they go to offer_allergy and save_rule."
         ),
     )
+
+
+def moved_allergen_names(request: ParsedRequest) -> list[str]:
+    """The stated allergens outside the fixed list, once each, in the order stated."""
+    people: list[StatedRules] = [*request.guests, *request.friend_rules]
+    return list(dict.fromkeys(name for person in people for name in person.moved_allergens))
 
 
 class PlanRequest(ParsedRequest):
@@ -282,12 +322,6 @@ class ReadConditions(BaseModel):
     prefer_use: list[str] = Field(
         default_factory=list,
         description="Ingredients the message prefers. Empty when it states none.",
-    )
-    any_mix: bool = Field(
-        default=False,
-        description=(
-            "True only when the message says meat and vegetable dishes may come in any mix."
-        ),
     )
     no_longer_must_use: list[str] = Field(
         default_factory=list,

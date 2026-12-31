@@ -525,6 +525,8 @@ The main agent is the model of the agent chat engine (`docs/planner-chat-flow.md
 
 The `request` of `make_plan` has one field the parse's `ParsedRequest` lacks, `favourites`: `liked`, `often`, `both` or null (`PlanRequest`, `agent/main/schemas.py`; main tools version `ec83995ab344`). The agent sets it only when the user asks for their own favourite dishes, and names no dish: code finds them (`find_favourites`, `planning/favourites.py`). `liked` is a dish rated 4 or 5; `often` is a dish in 2 or more plans saved in the last 90 days, whatever its rating (the current meal's own saved plan is not counted); `both` is either.
 
+**Where the agent's request differs from the parse** (`make_plan`'s `request` and `change_diners`' `people`, `agent/main/schemas.py`). `self_rules` holds only `diet_words`; the user's own allergies and avoided foods go to the memory tools. An allergen outside the fixed list is kept as an avoided food (`restriction`), where the parse drops it, and the tool result names it in `not_on_allergen_list` (only when there is one). `change_conditions` has no `any_mix`, which the workflow's follow-up reader has: the split is relaxed with `change_counts`.
+
 **What the planner gets on the agent engine** (`planner_v7`; the workflow keeps `planner_v5` and its opening unchanged). The opening (`build_opening` in `agent/graph.py`, lines from `agent/planner_memory.py`) ends with four lines after the request summary:
 
 - `Today: <date> (<weekday>)`;

@@ -80,7 +80,8 @@ def _plan_status(card: dict) -> str:
         "user must answer first (ask in your reply), or the plan: status planned, closest "
         "(some rules not met) or no_plan, the dishes, the planner's note, unmet rules, "
         "reasons (shortfalls that stopped planning), missing ingredients and the defaults "
-        "used."
+        "used. not_on_allergen_list (only when there are any): stated allergies that are not "
+        "on the fixed allergen list; they are avoided as foods instead."
     ),
 )
 def make_plan_tool(
@@ -93,7 +94,14 @@ def make_plan_tool(
         request.headcount,
         brief=brief,
         words=newest_user_words(runtime.state["messages"]),
+        payload_extra=moved_allergen_fields(request),
     )
+
+
+def moved_allergen_fields(request: schemas.ParsedRequest) -> dict[str, Any]:
+    """What the result says of stated allergens outside the fixed list, only when any."""
+    names = schemas.moved_allergen_names(request)
+    return {"not_on_allergen_list": names} if names else {}
 
 
 def plan_meal(

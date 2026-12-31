@@ -31,7 +31,7 @@ from minemydinner.agent.main.plan_counts import present_counts, states_counts
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import has_dishes, no_plan_command, tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
-from minemydinner.agent.main.tools_plan import conversation
+from minemydinner.agent.main.tools_plan import conversation, moved_allergen_fields
 from minemydinner.agent.request import (
     ParsedRequest,
     apply_defaults,
@@ -109,11 +109,12 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
     CHANGE_DINERS,
     description=(
         "Change who eats on the current plan: people join or leave, the headcount changes, "
-        "or someone's allergies or avoided foods are stated. Call it alone, never beside "
-        "another tool. people: only the people facts the user stated (headcount, "
-        "others_mentioned, guests, friend_rules, self_rules); counts only when the user "
-        "states them. The user confirms the people on a card first. Returns skipped (the "
-        "user skipped the card; nothing changed); changed with removed and kept_conflicts "
+        "or another person's allergies or avoided foods are stated. Call it alone, never "
+        "beside another tool. people: only the people facts the user stated (headcount, "
+        "others_mentioned, guests, friend_rules; self_rules holds only the user's own diet "
+        "words); counts only when the user states them. The user confirms the people on a card "
+        "first. Returns skipped (the user skipped the card; nothing changed); changed with "
+        "removed and kept_conflicts "
         "(dishes that break the new people's rules, each with the rule), target, present, "
         "count_gaps (category: how many dishes the plan now lacks; fill them with "
         "change_plan), count_surplus, candidates (with gaps: fitting dishes per missing "
@@ -121,7 +122,9 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
         "defaults_moved (only when the default counts for the new headcount moved the "
         "target: tell the user) and remake_advised (most of the plan had to change: "
         "consider make_plan for a new meal, or ask the user); unchanged; unclear with the "
-        "problem; or no_plan."
+        "problem; or no_plan. not_on_allergen_list (only when there are any): stated "
+        "allergies that are not on the fixed allergen list; they are avoided as foods "
+        "instead."
     ),
 )
 def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
@@ -148,7 +151,7 @@ def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainD
     output = deps.diner_flow.invoke(flow_input)
     asked = {"questions": output.get("questions"), "diner_labels": output.get("diner_labels")}
     if output.get("diners_skipped"):
-        message = tool_message(runtime, {"status": "skipped"})
+        message = tool_message(runtime, {"status": "skipped", **moved_allergen_fields(people)})
         return Command(update={**asked, "messages": [message]})
 
     settled = output["settled_diners"]
@@ -174,7 +177,11 @@ def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainD
             locale=locale,
             client=deps.client,
         )
-    payload = {**condition_payload(change), "headcount": {"before": old, "after": new}}
+    payload = {
+        **condition_payload(change),
+        "headcount": {"before": old, "after": new},
+        **moved_allergen_fields(people),
+    }
     update: dict[str, Any] = {**asked, "settled_diners": settled}
     if change.card is None:
         # The confirmed people stand even when the plan does not change, so the constraints

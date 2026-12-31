@@ -198,7 +198,7 @@ def test_button_skips_diner_card_for_stated_rules(env, veg):
     plan_state(env, [veg])
     values = env.graph.get_state(env.config).values
     reply_id, card = next(iter(values["reply_plans"].items()))
-    stated = {**card["request"], "self_rules": {"allergens": ["peanut"]}}
+    stated = {**card["request"], "self_rules": {"diet_words": ["vegetarian"]}}
     reply_plans = {reply_id: {**card, "request": stated}}
     env.graph.update_state(env.config, {"reply_plans": reply_plans, "request": stated})
     out = say(
@@ -211,8 +211,8 @@ def test_button_skips_diner_card_for_stated_rules(env, veg):
     assert button_result(out)["status"] == "planned"
     assert out["request"]["mode"] == "shopping"
     # The same request typed as a new meal does show the diner card.
-    args = {"brief": "Dinner, I am allergic to peanuts.", "request": stated}
-    out = say(env, "dinner, I am allergic to peanuts", [make_plan_call(args)])
+    args = {"brief": "Dinner, I am vegetarian.", "request": stated}
+    out = say(env, "dinner, I am vegetarian", [make_plan_call(args)])
     (asked,) = out["__interrupt__"]
     assert asked.value["kind"] == "diners"
 
