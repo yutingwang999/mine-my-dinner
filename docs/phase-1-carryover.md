@@ -1637,6 +1637,7 @@ Decisions and minor findings deferred during the task reviews of the main agent 
 - `Done` **`search_recipes` with an unknown `dish_type` returns no hits and no error (browser check, 2026-12-25) (→ the tools review plan, `refactor/phase-1-main-agent-tools`).** The main agent passed `dish_type: "meat"` (the types are "meat dish", "vegetable dish", ...), got `{"hits": []}` and told the user no other meat dish fit, while the planner's shortlist for that meal had four other meat dishes. Validate the type (an enum in the schema, or an error naming the valid values).
   - Status (2026-12-29): partly done in the main agent tools review plan, Task 9 (`fix: main search reads or rejects an unknown dish type`): a value that is not a dish type now returns `unknown_dish_type` with the valid types, and known words are read (K1-a). Still open: the enum in the tool schema (K1-b), which changes the main tools version (→ plan 4).
   - Status (2027-01-01): done in the main agent tools decoupling plan, Task 7 (K1-b: `dish_type` is an enum in the schema; the word reading and `unknown_dish_type` are gone, a value outside the enum fails the argument check).
+  - Status (2027-01-01): the search enum also offers `other` (user), so an `other` recipe can be searched by type; the planner's six types stay.
 
 </details>
 

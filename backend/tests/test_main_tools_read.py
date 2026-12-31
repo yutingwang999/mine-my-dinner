@@ -11,8 +11,9 @@ from minemydinner.agent.main.tools_read import READ_TOOLS
 from minemydinner.agent.middleware import CallLayerMiddleware
 from minemydinner.memory.store import add_note
 from minemydinner.models import Rating
+from minemydinner.constants import DISH_TYPES
 from minemydinner.agent.records import PlanningRecorder, load_run
-from minemydinner.dish_types import PLANNER_DISH_TYPES
+from minemydinner.dish_types import PLANNER_DISH_TYPES, STORED_DISH_TYPES
 from tests.agentfakes import ScriptedChatModel, make_llm_client
 from tests.planningfakes import (
     FakeEmbedClient,
@@ -141,7 +142,8 @@ def test_main_search_hit_has_seeded_note(session, seeded, invoke):  # noqa: F811
 def test_search_dish_type_is_an_enum():
     schema = TOOLS["search_recipes"].tool_call_schema.model_json_schema()
     (enum, null) = schema["properties"]["dish_type"]["anyOf"]
-    assert tuple(enum["enum"]) == PLANNER_DISH_TYPES
+    assert tuple(enum["enum"]) == STORED_DISH_TYPES == (*PLANNER_DISH_TYPES, "other")
+    assert set(STORED_DISH_TYPES) == set(DISH_TYPES)
     assert null == {"type": "null"}
 
 
@@ -153,7 +155,14 @@ def test_search_filters_by_dish_type(session, seeded, invoke):  # noqa: F811
     assert len(invoke("search_recipes", {"dish_type": None})["hits"]) == 2
 
 
-@pytest.mark.parametrize("value", ["meat", "汤", "other", "Soup", ""])
+def test_search_finds_an_other_dish(session, seeded, invoke):  # noqa: F811
+    sauce = make_recipe(session, "蘸料汁", lines=[L("小白菜")], dish_type="other")
+    make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
+    result = invoke("search_recipes", {"dish_type": "other"})
+    assert [hit["id"] for hit in result["hits"]] == [sauce.id]
+
+
+@pytest.mark.parametrize("value", ["meat", "汤", "Other", "Soup", ""])
 def test_search_rejects_a_value_outside_the_enum(value, session, seeded, invoke):  # noqa: F811
     with pytest.raises(ValidationError):
         invoke("search_recipes", {"dish_type": value})

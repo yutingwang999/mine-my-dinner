@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from minemydinner.agent.main.context import label_table, rule_text, self_diner_id
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.plan_card import meal_constraints
-from minemydinner.dish_types import PlannerDishType
+from minemydinner.dish_types import StoredDishType
 from minemydinner.planning.context import (
     MEAL_CODE,
     MEAL_KEY,
@@ -81,7 +81,7 @@ def diner_conflicts(session: Session, state: dict, conflicts: list[dict]) -> lis
 def search_recipes_tool(
     runtime: ToolRuntime[MainDeps],
     query: str | None = None,
-    dish_type: PlannerDishType | None = None,
+    dish_type: StoredDishType | None = None,
     max_time: int | None = None,
     must_use: list[str] | None = None,
 ) -> dict:
