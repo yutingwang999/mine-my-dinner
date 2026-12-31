@@ -3,13 +3,15 @@ card confirms the people (its interrupt pauses the turn); code then applies the 
 the plan (`condition_change`): unlocked dishes that break their rules leave, and the meal
 target moves with the headcount only while it came from the defaults (dish counts design,
 decision 5); counts the user states with the people build it as `make_plan` would. Gaps and surplus show against the
-target. The agent fills them, or makes the meal again when most of the plan had to change."""
+target. The agent fills them, or makes the meal again when most of the plan had to change.
+Counts that contradict each other change nothing."""
 
 from typing import Any
 
 from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command
+from sqlalchemy import select
 
 from minemydinner.agent.change_rules import COUNT_GROUP, carry_unstated
 from minemydinner.agent.change_text import open_conflict_ids
@@ -37,6 +39,7 @@ from minemydinner.agent.request import (
     apply_defaults,
     request_problem,
 )
+from minemydinner.models import DietaryRule
 
 CHANGE_DINERS = "change_diners"
 
@@ -101,6 +104,8 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
     present = present_counts(recipes)
     kept = {"dishes": change.target.dishes, "soups": change.target.soups}
     must = must_change(breaking, present, kept, {r["id"]: r["dish_type"] for r in recipes})
+    # A locked dish removed for an allergy of this change counts in `must` as any breaker
+    # does, but it is still locked here: it does not make a remake possible by itself.
     locked = locked_ids(plan) - open_conflict_ids(plan)
     return remakes(len(ids), must) and any(i not in locked for i in ids)
 
@@ -115,16 +120,22 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
         "words); counts only when the user states them. The user confirms the people on a card "
         "first. Returns skipped (the user skipped the card; nothing changed); changed with "
         "removed and kept_conflicts "
-        "(dishes that break the new people's rules, each with the rule), target, present, "
+        "(dishes that break the new people's rules, each with the rule; a saved allergy of "
+        "someone joining or an allergy confirmed on this card removes even a dish added by "
+        "hand), target, present, "
         "count_gaps (category: how many dishes the plan now lacks; fill them with "
         "change_plan), count_surplus, candidates (with gaps: fitting dishes per missing "
         "category) and surplus_dishes, must_unmet, warnings, headcount (before and after), "
         "defaults_moved (only when the default counts for the new headcount moved the "
         "target: tell the user) and remake_advised (most of the plan had to change: "
         "consider make_plan for a new meal, or ask the user); unchanged; unclear with the "
-        "problem; or no_plan. not_on_allergen_list (only when there are any): stated "
-        "allergies that are not on the fixed allergen list; they are avoided as foods "
-        "instead."
+        "problem (the stated counts contradict each other; the plan, counts and diners are "
+        "unchanged, though what the user ticked to save on the card stays saved; ask the "
+        "user); or "
+        "no_plan. not_on_allergen_list (only when there are any): stated allergies that are "
+        "not on the fixed allergen list; they are avoided as foods instead. "
+        "meal_avoid_not_used (only when there is any): foods of people.meal_avoid, which this "
+        "tool does not use; what this meal leaves out goes to change_conditions."
     ),
 )
 def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:
@@ -146,12 +157,20 @@ def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainD
         # A people turn on a plan with dishes: the card takes its follow-up shape.
         "reading": {"kind": "people"},
     }
+    # This meal's avoidances belong to `change_conditions`: the result says they were not used.
+    unused = {"meal_avoid_not_used": list(people.meal_avoid)} if people.meal_avoid else {}
+    # Read before the card saves anything (on resume this runs again, ahead of the save), so
+    # an allergy the card saves is told from one saved before.
+    with deps.session_factory() as session:
+        saved_before = set(
+            session.scalars(select(DietaryRule.id).where(DietaryRule.rule_type == "allergy"))
+        )
     # The card's interrupt pauses the turn here; on resume the tool runs again from the
     # start and the flow resumes from its own checkpoint.
     output = deps.diner_flow.invoke(flow_input)
     asked = {"questions": output.get("questions"), "diner_labels": output.get("diner_labels")}
     if output.get("diners_skipped"):
-        message = tool_message(runtime, {"status": "skipped", **moved_allergen_fields(people)})
+        message = tool_message(runtime, {"status": "skipped", **unused})
         return Command(update={**asked, "messages": [message]})
 
     settled = output["settled_diners"]
@@ -176,15 +195,21 @@ def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainD
             people_set=people_set,
             locale=locale,
             client=deps.client,
+            saved_allergies_before=saved_before,
         )
+    if change.problem is not None:
+        # Nothing is saved: the constraints, settled diners and plan stay as they were.
+        message = tool_message(runtime, {**condition_payload(change), **unused})
+        return Command(update={**asked, "messages": [message]})
     payload = {
         **condition_payload(change),
         "headcount": {"before": old, "after": new},
         **moved_allergen_fields(people),
+        **unused,
     }
     update: dict[str, Any] = {**asked, "settled_diners": settled}
     if change.card is None:
-        # The confirmed people stand even when the plan does not change, so the constraints
+        # The confirmed people stand when the plan does not change, so the constraints
         # and the plan's request never split from `settled_diners`.
         update.update(constraints=change.constraints, plan_request={**base, "headcount": new})
     else:

@@ -19,7 +19,7 @@ Every item starts with its status. The statuses were checked against the code an
 
 A new item gets a status when it is added. When an item is done, change its status, add a status line, and move it under its section's "Closed items".
 
-Counts per section (2026-12-31; every row recounted from the status tags):
+Counts per section (2027-01-01; every row recounted from the status tags):
 
 | Section | Open | Note | Watch | Closed |
 |---|---|---|---|---|
@@ -57,8 +57,8 @@ Counts per section (2026-12-31; every row recounted from the status tags):
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
 | Deferred from the main agent favourites plan | 12 | 0 | 0 | 1 |
 | Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
-| Deferred from the main agent tools decoupling plan | 11 | 0 | 0 | 1 |
-| **Total** | **376** | **48** | **12** | **173** |
+| Deferred from the main agent tools decoupling plan | 16 | 0 | 0 | 3 |
+| **Total** | **381** | **48** | **12** | **175** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1720,14 +1720,24 @@ Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agen
 - `Open` **Refill candidates: small result gaps (Task 4 review) (→ Task 9's whole pass, or the next touch of `agent/main/candidates.py`).** (1) `surplus_dishes` lists the unlocked dishes of both sides for `{"dishes": 1, "vegetable_dishes": 1}`; read it net of the side as `_wanted` does, so only vegetable dishes are listed. (2) A free `dishes` entry and a side entry can list the same dish; de-duplicate or say so in `main_v5`. (3) An empty list whose every dish is already on the plan or was removed comes back with an empty `left_out`, so the agent has no reason to give.
 - `Open` **Candidates are computed for a card `_fix_plan` throws away (Task 4 review) (→ the next touch of `agent/main/conditions.py`).** `condition_change` computes candidates on every card, also when the rule tool's `_fix_plan` discards it (no dish removed or kept): extra searches with no use.
 - `Open` **Refill candidates: test and style leftovers (Task 4 re-review) (→ the next touch of `tests/test_main_candidates.py`).** No test pins the `prefer_use` ranking (removing it would leave the new tests green); one docstring line of `refill_candidates` (`candidates.py`, the `prefer_use` / `exclude_ids` line) runs longer than its neighbours.
-- `Open` **`change_diners` results: two small gaps (Task 5 review) (→ Task 6 of the same plan).** (1) A `skipped` result still carries `not_on_allergen_list`, though nothing was saved or applied; drop it there. (2) A `meal_avoid` written inside `people` is dropped without a word (from before this plan): read `people` with a model that has no such field, or say in the result that it was not used.
 - `Open` **Dead agent-side `memory_line` marking (Task 5 review) (→ Task 9's whole pass).** After the one-entry-per-job change, the agent no longer sends the field the marking in `agent/main/turn.py` reads for the diner card's `memory_line`; remove the dead path or say why it stays.
 - `Open` **Moved allergens: edge cases of the stated-rules reading (Task 5 review) (→ the next touch of `agent/main/schemas.py`).** (1) `moved_allergens` is an excluded field, but the before-validator returns early when `allergens` is missing or not a list, so a value sent for `moved_allergens` itself is kept; pop it on that path too. (2) An allergen in another casing ("Peanut") is moved as unknown; a moved name already in `avoid` is listed twice; a move that takes `avoid` past 10 items, or a name past 40 characters, fails the whole call instead of being trimmed.
+- `Open` **A diner change keeps a hand-added dish that the workflow would replace (Task 6) (→ after the paid rounds, if a run shows it).** A dietary restriction or unknown allergens keep a locked dish as an open conflict; the workflow's people turn replaces it (`build_frame`).
+- `Open` **The diner card's saves outlast an `unclear` diner change (Task 6) (→ the next touch of `agent/main/tools_diners.py`).** `change_diners` saves no thread state on contradictory counts, but the card flow has already written the rules marked to save and the guests saved as friends (`apply_answer`), and the next card starts from the set before this one, without such a guest ticked. An allergy so saved for someone already eating is no longer new on the next call, which then keeps a conflicting hand-added dish as an open conflict.
+- `Open` **`condition_change` still builds constraints for a contradictory diner change (Task 6) (→ Task 9's whole pass).** No caller reads them since `change_diners` saves nothing on `unclear`; only `test_contradiction_keeps_the_confirmed_people` does. Remove the `people_set` branch of `outcome` and that test.
 - `Open` **Stale docstring of `known_allergen_names` (Task 5 review) (→ the next touch of `agent/request.py`).** It says the function is shared by the main agent's copy of `StatedRules`, which now moves unknown allergens to `avoid` itself.
 
-<details>
-<summary>Closed items (1)</summary>
+- `Open` **Task 6 wording leftovers (Task 6 re-review) (→ Task 9's whole pass).** (1) `docs/planner-what-each-model-sees.md` says an `unclear` diner change "saves nothing", while the card's ticked saves stay (`planner-chat-flow.md` words it right). (2) The design doc still says the covered dishes follow "the workflow's rule exactly" next to the stated exceptions (restrictions and unknown allergens kept); say "the workflow's rule for which locked dishes, with these exceptions".
+- `Open` **A guest's allergen outside the fixed list keeps a hand-added dish (Task 6 re-review) (→ after the paid rounds, if a run or the user shows it).** Such an allergen becomes an avoided food (`not_on_allergen_list`, Task 5), not an allergy, so a conflicting hand-added dish stays as an open conflict and the agent asks, though the user's decision (2027-01-01) was that a guest's allergy removes it.
+- `Open` **Retry after a failed `change_diners` sees the card's saves as old (Task 6 re-review) (→ the next touch of `agent/main/tools_diners.py`).** `saved_before` is read before the card flow; if `apply_answer` commits and the tool then fails, a retry treats the saved allergy as saved before, so a conflicting hand-added dish stays as an open conflict. Untested.
 
+<details>
+<summary>Closed items (3)</summary>
+
+- `Done` **A joining person's allergy that is not saved keeps a hand-added dish (Task 6) (→ the user's review of Task 6).** Only a profile allergy of a joining diner removes a locked dish (the design's words). A guest's allergy, or a friend's confirmed on the card for this meal alone, keeps it as an open conflict, and so does a dish with unknown allergens; the workflow's people turn replaces a locked dish in all these cases, and for a saved restriction too (`build_frame`).
+  - Status (2027-01-01): done in the main agent tools decoupling plan, Task 6 (user, 2027-01-01: a joining guest's allergy and any allergy confirmed on the card in the call, saved or for this meal, remove a hand-added dish too; the remaining differences from the workflow are a separate open item).
+- `Done` **`change_diners` results: two small gaps (Task 5 review) (→ Task 6 of the same plan).** (1) A `skipped` result still carries `not_on_allergen_list`, though nothing was saved or applied; drop it there. (2) A `meal_avoid` written inside `people` is dropped without a word (from before this plan): read `people` with a model that has no such field, or say in the result that it was not used.
+  - Status (2027-01-01): done in the main agent tools decoupling plan, Task 6 (`skipped` and `unclear` carry no `not_on_allergen_list`; the result names the unused words in `meal_avoid_not_used`).
 - `Done` **No test of a dish both blocked by a rule and out of stock (Task 2 review) (→ Task 3, with the merged `confirm`).** Stock and time are checked before rule conflicts, so such a dish the user named needs `quote` first and then the confirmation; an extra round trip, accepted. Add one test that the quote holds through the confirmation.
   - Status (2026-12-31): done in the main agent tools decoupling plan, Task 3 (`test_named_blocked_unstocked_dish_quote_holds_through_confirm`).
 
