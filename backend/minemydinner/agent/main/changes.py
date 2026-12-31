@@ -6,6 +6,9 @@ confirmation (design guarantee 1), recorded as the same `H2Override` a hand-adde
 The change stays within the meal target (dish counts design, decisions 6, 10, 11 and 12): an
 added dish past the target, or a swap across a meat/vegetable split the user stated, is
 refused; a removal the user asked for counts as one dish fewer (`HandRemove`).
+A dish the agent brings in keeps the meal's stated conditions (decoupling design, Scope 1):
+missing stock on a fridge-only meal, stated or default, or a firm time over the limit refuses
+it, unless the user's own words name it. Every refused entry names the dish and its facts.
 A change that applies is a new model version of the plan (not `edited`), with the request the
 plan was built from, `plan_kept` (a button on it revises this plan) and its next actions."""
 
@@ -47,6 +50,8 @@ from minemydinner.planning.composition import (
     count_categories,
 )
 from minemydinner.planning.context import PlanningContext
+from minemydinner.planning.search import over_time_limit
+from minemydinner.planning.stock import compute_missing
 from minemydinner.planning.validate import PlanSpec, validate_plan
 
 
@@ -63,7 +68,8 @@ class AgentChange(BaseModel):
     remove: list[int] = Field(default_factory=list)
     add: list[int] = Field(default_factory=list)
     replace: list[ReplacePair] = Field(default_factory=list)
-    # The user's own words from this turn that ask to remove a locked dish.
+    # The user's own words from this turn that ask to remove a locked dish, or that name a
+    # dish to bring in although it misses stock or runs over the time limit.
     quote: str = ""
     # Ids the user asked to drop ("去掉 X"): each counts as one dish fewer (decision 10). An id
     # here is removed even when `remove` leaves it out.
@@ -75,7 +81,8 @@ class ChangeOutcome:
     # The new card; None when nothing changed or the change needs confirmation first.
     plan: dict | None
     needs_confirmation: list[Conflict] = field(default_factory=list)
-    # {"id", "reason"} per dish left as it is.
+    # {"id", "title", "reason", **facts} per dish left as it is; title is None for an id that
+    # is not in the library.
     refused: list[dict] = field(default_factory=list)
     # The validation findings the card shows (H2 and H5 aside).
     problems: list[str] = field(default_factory=list)
@@ -103,12 +110,14 @@ def _raised(category: str | None) -> set[str]:
 
 def _past_target(
     old: MealTarget, new: MealTarget, before: dict, after: dict, raised: set[str]
-) -> bool:
-    """A category the dish raises ends above what the target allows, by more than the plan
-    was above the target before the change (an existing surplus may stay)."""
-    return any(
-        after[c] - _limit(new, c) > max(0, before[c] - _limit(old, c)) for c in raised
-    )
+) -> str | None:
+    """The category the dish raises that ends above what the target allows, by more than the
+    plan was above the target before the change (an existing surplus may stay); None when the
+    dish fits. A side is named before the `dishes` total."""
+    past = [
+        c for c in raised if after[c] - _limit(new, c) > max(0, before[c] - _limit(old, c))
+    ]
+    return min(past, key=lambda c: (c == "dishes", c), default=None)
 
 
 def _breaks_split(
@@ -126,6 +135,11 @@ def _quote_ok(quote: str, words: str) -> bool:
     return bool(quote.strip()) and quote in words
 
 
+def stated_mode(values: dict) -> str:
+    """The stock mode the current plan keeps to. An unset mode is fridge-only, the default."""
+    return values["current_plan"]["spec"].get("mode") or "fridge_only"
+
+
 def apply_agent_change(
     session: Session,
     ctx: PlanningContext,
@@ -136,7 +150,10 @@ def apply_agent_change(
     locale: str,
 ) -> ChangeOutcome:
     """Apply `change` to `values["current_plan"]`. Refused dishes are left as they are; a
-    conflict of an added dish not in `confirmed` stops the whole change (nothing applies).
+    dish brought in that misses stock on a fridge-only meal or runs over the time limit is
+    refused unless `change.quote` holds the user's words (the card then breaks that
+    condition, and `problems` says so). A conflict of an added dish not in `confirmed` stops
+    the whole change (nothing applies).
     Otherwise the card is a new model version, indexed as the next entry of `plan_versions`;
     the caller appends it and writes the state.
 
@@ -151,11 +168,22 @@ def apply_agent_change(
     old_target = current_target(values)
     types = {r["id"]: r["dish_type"] for r in plan["recipes"]}
     new_ids = [*change.add, *(p.in_ for p in change.replace)]
-    found = dict(
-        session.execute(select(Recipe.id, Recipe.dish_type).where(Recipe.id.in_(new_ids))).all()
-    )
-    known = set(found)
-    types = {**found, **types}
+    mentioned = [*new_ids, *change.remove, *change.user_removes, *(p.out for p in change.replace)]
+    rows = {
+        row.id: row
+        for row in session.execute(
+            select(
+                Recipe.id, Recipe.title, Recipe.dish_type, Recipe.time_min, Recipe.time_source
+            ).where(Recipe.id.in_(mentioned))
+        )
+    }
+    known = set(rows)
+    types = {**{i: row.dish_type for i, row in rows.items()}, **types}
+    names = {
+        **{i: row.title for i, row in rows.items()},
+        **{r["id"]: r["title"] for r in plan["recipes"]},
+    }
+    limit = plan["spec"].get("time_limit_min")
     removals = [*change.remove, *(i for i in change.user_removes if i not in change.remove)]
     refused: list[dict] = []
     log: list[dict] = []
@@ -164,21 +192,40 @@ def apply_agent_change(
     # replacement of this change brings in).
     on_plan = set(ids)
 
+    def refuse(recipe_id: int, reason: str, **facts) -> None:
+        entry = {"id": recipe_id, "title": names.get(recipe_id), "reason": reason}
+        refused.append({**entry, **facts})
+
     def removable(recipe_id: int) -> bool:
         if recipe_id not in ids or recipe_id not in on_plan:
-            refused.append({"id": recipe_id, "reason": "not_in_plan"})
+            refuse(recipe_id, "not_in_plan")
             return False
         if recipe_id in locked and not _quote_ok(change.quote, words):
-            refused.append({"id": recipe_id, "reason": "locked_without_quote"})
+            refuse(recipe_id, "locked_without_quote")
             return False
         return True
 
     def addable(recipe_id: int) -> bool:
         if recipe_id not in known:
-            refused.append({"id": recipe_id, "reason": "not_in_library"})
+            refuse(recipe_id, "not_in_library")
             return False
         if recipe_id in ids:
-            refused.append({"id": recipe_id, "reason": "already_in_plan"})
+            refuse(recipe_id, "already_in_plan")
+            return False
+        return True
+
+    def fits(recipe_id: int) -> bool:
+        """The dish keeps the meal's stock mode and time limit, or the user named it."""
+        if _quote_ok(change.quote, words):
+            return True
+        if stated_mode(values) == "fridge_only":
+            missing = compute_missing(session, ctx, [recipe_id])[recipe_id]
+            if missing:
+                refuse(recipe_id, "not_in_stock", missing=[m.name for m in missing])
+                return False
+        row = rows[recipe_id]
+        if over_time_limit(row.time_min, row.time_source, limit):
+            refuse(recipe_id, "over_time_limit", time_min=row.time_min, limit_min=limit)
             return False
         return True
 
@@ -192,7 +239,7 @@ def apply_agent_change(
     pairs: list[ReplacePair] = []
     for pair in change.replace:
         # A pair applies whole or not at all.
-        if removable(pair.out) and addable(pair.in_):
+        if removable(pair.out) and addable(pair.in_) and fits(pair.in_):
             ids[ids.index(pair.out)] = pair.in_
             pairs.append(pair)
     target = old_target
@@ -224,13 +271,17 @@ def apply_agent_change(
             after[name] -= 1
         for name in _raised(in_cat):
             after[name] += 1
-        reason = None
+        refusal = None
         if _breaks_split(target, out_cat, in_cat, after):
-            reason = "breaks_split"
-        elif _past_target(old_target, target, before, after, _raised(in_cat) - _raised(out_cat)):
-            reason = "past_target"
-        if reason is not None:
-            refused.append({"id": pair.in_, "reason": reason})
+            refusal = ("breaks_split", in_cat)
+        else:
+            raised = _raised(in_cat) - _raised(out_cat)
+            past = _past_target(old_target, target, before, after, raised)
+            if past is not None:
+                refusal = ("past_target", past)
+        if refusal is not None:
+            reason, name = refusal
+            refuse(pair.in_, reason, category=name)
             ids[ids.index(pair.in_)] = pair.out
             continue
         running = after
@@ -240,13 +291,14 @@ def apply_agent_change(
             {"action": "add", "recipe_id": pair.in_, "at": now_iso()},
         ]
     for recipe_id in change.add:
-        if not addable(recipe_id):
+        if not (addable(recipe_id) and fits(recipe_id)):
             continue
         after = dict(running)
         for name in _raised(category(recipe_id)):
             after[name] += 1
-        if _past_target(old_target, target, before, after, _raised(category(recipe_id))):
-            refused.append({"id": recipe_id, "reason": "past_target"})
+        past = _past_target(old_target, target, before, after, _raised(category(recipe_id)))
+        if past is not None:
+            refuse(recipe_id, "past_target", category=past)
             continue
         running = after
         ids.append(recipe_id)

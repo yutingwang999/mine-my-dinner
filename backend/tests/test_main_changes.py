@@ -3,6 +3,7 @@
 
 import json
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from minemydinner.models import Diner
@@ -84,6 +85,7 @@ def test_replace_by_ids_makes_model_version(env, veg, meat):
 def test_blocked_add_needs_confirmation_and_changes_nothing(env, session, veg):
     me = self_diner(session)
     rule(session, me.id, "allergy", allergen="crustaceans")
+    stock(session, "海米", level="plenty")
     crab = make_recipe(session, "葱姜炒河蟹", "meat dish", [L("海米")])
     first = planned(env, veg)
     out = say(env, "add the crab", [change(add=[crab.id]), AIMessage("It needs your OK.")])
@@ -107,6 +109,7 @@ def test_blocked_add_needs_confirmation_and_changes_nothing(env, session, veg):
 def _crab_setup(env, session, veg, dishes: int = 2):
     me = self_diner(session)
     rule(session, me.id, "allergy", allergen="crustaceans")
+    stock(session, "海米", level="plenty")
     crab = make_recipe(session, "葱姜炒河蟹", "meat dish", [L("海米")])
     return me, crab, planned(env, veg, dishes)
 
@@ -161,7 +164,11 @@ def test_rule_and_unknown_allergen_both_listed(env, session, veg):
     out = say(
         env,
         "add the mystery stew",
-        [change(add=[odd.id]), confirm(add=[odd.id]), AIMessage("Added.")],
+        [
+            change(add=[odd.id], quote="mystery stew"),
+            confirm(add=[odd.id], quote="mystery stew"),
+            AIMessage("Added."),
+        ],
     )
     # The model sees labels only.
     asked_model = result(out, "change_plan")
@@ -195,7 +202,9 @@ def test_locked_dish_needs_quote(env, session, veg, meat):
     message = "please drop the cabbage"
     out = say(env, message, [change(remove=[veg.id]), AIMessage("It is locked.")])
     payload = result(out, "change_plan")
-    assert payload["refused"] == [{"id": veg.id, "reason": "locked_without_quote"}]
+    assert payload["refused"] == [
+        {"id": veg.id, "title": "清炒白菜", "reason": "locked_without_quote"}
+    ]
     assert ids(out["current_plan"]) == [veg.id, meat.id]
     out = say(
         env,
@@ -210,7 +219,7 @@ def test_not_in_library_refused(env, veg):
     first = planned(env, veg)
     out = say(env, "add dish 99999", [change(add=[99999]), AIMessage("No such dish.")])
     payload = result(out, "change_plan")
-    assert payload["refused"] == [{"id": 99999, "reason": "not_in_library"}]
+    assert payload["refused"] == [{"id": 99999, "title": None, "reason": "not_in_library"}]
     assert out["current_plan"] == first["current_plan"]
 
 
@@ -444,6 +453,7 @@ def test_labels_are_the_same_in_context_and_tools(env, session, veg):
     session.add_all([first_friend, second_friend])
     session.flush()
     rule(session, second_friend.id, "dietary restriction", ingredient="猪肉")
+    stock(session, "猪肉", level="plenty")
     stew = make_recipe(session, "红烧肉", "meat dish", [L("猪肉")])
     first = planned(env, veg)
     constraints = {
@@ -473,9 +483,10 @@ def test_labels_are_the_same_in_context_and_tools(env, session, veg):
 
 def test_change_plan_card_has_request_and_actions(env, session, veg):
     planned(env, veg)
-    # Not in stock: in fridge-only mode the stew leaves a stock warning.
+    # Not in stock: the user names it, and in fridge-only mode it leaves a stock warning.
     stew = make_recipe(session, "红烧牛肉", "meat dish", [L("牛肉", "main")])
-    out = say(env, "add the beef stew", [change(add=[stew.id]), AIMessage("Added.")])
+    add = change(add=[stew.id], quote="beef stew")
+    out = say(env, "add the beef stew", [add, AIMessage("Added.")])
     assert result(out, "change_plan")["status"] == "changed"
     card = out["current_plan"]
     assert card["spec"]["mode"] == "fridge_only"
@@ -487,7 +498,6 @@ def test_change_plan_card_has_request_and_actions(env, session, veg):
 
 def test_change_card_actions_leave_out_conflicts(env, session, veg, meat):
     # A confirmed conflict: the crab is in stock, so only its rule could offer a button.
-    stock(session, "海米", level="plenty")
     # A target of three dishes: room for the crab and then the stew.
     crab, out = _crab_confirmed(env, session, veg, dishes=3)
     card = out["current_plan"]
@@ -516,7 +526,9 @@ def test_add_past_the_target_is_refused(env, beef, meat, veg, greens):
     out = say(env, "add the garlic cabbage", [change(add=[greens.id]), AIMessage("Ask first.")])
     payload = result(out, "change_plan")
     assert payload["status"] == "unchanged"
-    assert payload["refused"] == [{"id": greens.id, "reason": "past_target"}]
+    assert payload["refused"] == [
+        {"id": greens.id, "title": "蒜蓉白菜", "reason": "past_target", "category": "dishes"}
+    ]
     assert payload["target"] == {"dishes": 3}
     assert payload["count_surplus"] == {}
     assert out["current_plan"] == first["current_plan"]
@@ -551,7 +563,9 @@ def test_swap_across_a_stated_split_is_refused(env, beef, meat, veg, greens):
     )
     payload = result(out, "change_plan")
     assert payload["status"] == "unchanged"
-    assert payload["refused"] == [{"id": greens.id, "reason": "breaks_split"}]
+    assert payload["refused"] == [
+        {"id": greens.id, "title": "蒜蓉白菜", "reason": "breaks_split", "category": "vegetable_dishes"}
+    ]
     assert out["current_plan"] == first["current_plan"]
 
 
@@ -665,8 +679,13 @@ def test_removing_a_replacements_new_dish_is_refused(env, beef, meat, veg, green
     # The new dish of a replacement was never on the plan: its removal is refused, and the
     # replacement itself breaks the stated split. The beef's removal stands.
     assert payload["refused"] == [
-        {"id": greens.id, "reason": "not_in_plan"},
-        {"id": greens.id, "reason": "breaks_split"},
+        {"id": greens.id, "title": "蒜蓉白菜", "reason": "not_in_plan"},
+        {
+            "id": greens.id,
+            "title": "蒜蓉白菜",
+            "reason": "breaks_split",
+            "category": "vegetable_dishes",
+        },
     ]
     assert ids(out["current_plan"]) == [meat.id, veg.id]
     assert payload["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
@@ -677,7 +696,7 @@ def test_user_removal_of_a_replaced_dish_is_shown_refused(env, beef, meat, veg, 
     args = {"replace": [{"out": veg.id, "in": greens.id}], "user_removes": [veg.id]}
     out = say(env, "去掉白菜", [change(**args), AIMessage("Ok.")])
     payload = result(out, "change_plan")
-    assert payload["refused"] == [{"id": veg.id, "reason": "not_in_plan"}]
+    assert payload["refused"] == [{"id": veg.id, "title": "清炒白菜", "reason": "not_in_plan"}]
     assert ids(out["current_plan"]) == [beef.id, meat.id, greens.id]
     assert target_of(out)["dishes"] == 3
 
@@ -708,7 +727,9 @@ def test_replacement_into_a_category_not_asked_for_is_refused(env, session, beef
     )
     payload = result(out, "change_plan")
     assert payload["status"] == "unchanged"
-    assert payload["refused"] == [{"id": soup.id, "reason": "past_target"}]
+    assert payload["refused"] == [
+        {"id": soup.id, "title": "白菜汤", "reason": "past_target", "category": "soups"}
+    ]
     assert out["current_plan"] == first["current_plan"]
 
 
@@ -718,7 +739,9 @@ def test_add_after_a_user_removal_is_refused(env, beef, meat, veg, greens):
     out = say(env, "去掉牛肉", [change(**args), AIMessage("Dropped.")])
     payload = result(out, "change_plan")
     # The user's removal lowered the target: an add in the same call is past it.
-    assert payload["refused"] == [{"id": greens.id, "reason": "past_target"}]
+    assert payload["refused"] == [
+        {"id": greens.id, "title": "蒜蓉白菜", "reason": "past_target", "category": "dishes"}
+    ]
     assert ids(out["current_plan"]) == [meat.id, veg.id]
     assert target_of(out)["dishes"] == 2
 
@@ -749,3 +772,136 @@ def test_a_refused_hand_removal_keeps_the_target(env, beef, meat, veg, monkeypat
     assert ids(out["current_plan"]) == [meat.id, veg.id]
     assert target_of(out)["dishes"] == 3
     assert payload["count_gaps"] == {"dishes": 1}
+
+
+# Dishes the agent chose itself keep the meal's fridge-only mode (stated or default) and a
+# stated time limit; a dish the user named goes through with the user's words (decoupling
+# design, Scope 1).
+
+
+@pytest.fixture
+def wings(session, seeded):  # noqa: F811
+    """A meat dish whose main ingredient is not in stock."""
+    return make_recipe(session, "可乐鸡翅", "meat dish", [L("鸡翅", "main")])
+
+
+def not_in_stock(dish) -> dict:
+    return {"id": dish.id, "title": "可乐鸡翅", "reason": "not_in_stock", "missing": ["鸡翅"]}
+
+
+def slow_dish(session):
+    return make_recipe(
+        session, "红烧白菜", "vegetable dish", [L("小白菜")], time_min=60, time_source="stated"
+    )
+
+
+def test_replace_refused_not_in_stock_on_default_fridge(env, veg, wings):
+    first = plan_state(env, [veg])
+    assert first["current_plan"]["spec"]["mode"] == "fridge_only"
+    assert "mode" in first["current_plan"]["defaults_used"]
+    out = say(
+        env,
+        "something with meat instead",
+        [change(replace=[{"out": veg.id, "in": wings.id}]), AIMessage("Not in stock.")],
+    )
+    payload = result(out, "change_plan")
+    assert payload["status"] == "unchanged"
+    assert payload["refused"] == [not_in_stock(wings)]
+    assert out["current_plan"] == first["current_plan"]
+    assert out["plan_versions"] == first["plan_versions"]
+
+
+def test_add_refused_over_time_limit(env, session, veg):
+    slow = slow_dish(session)
+    plan_state(env, [veg], time_limit_min=30)
+    counts = calls(call("change_counts", {"changes": [{"op": "set", "dishes": 2}]}))
+    first = say(env, "make it two dishes", [counts, AIMessage("Which one?")])
+    out = say(env, "one more", [change(add=[slow.id]), AIMessage("Too slow.")])
+    payload = result(out, "change_plan")
+    assert payload["status"] == "unchanged"
+    assert payload["refused"] == [
+        {
+            "id": slow.id,
+            "title": "红烧白菜",
+            "reason": "over_time_limit",
+            "time_min": 60,
+            "limit_min": 30,
+        }
+    ]
+    assert out["current_plan"] == first["current_plan"]
+
+
+def test_named_dish_with_quote_passes_and_warns(env, veg, wings):
+    plan_state(env, [veg])
+    out = say(
+        env,
+        "换成可乐鸡翅吧",
+        [
+            change(replace=[{"out": veg.id, "in": wings.id}], quote="可乐鸡翅"),
+            AIMessage("Swapped."),
+        ],
+        locale="zh",
+    )
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed" and payload["refused"] == []
+    assert ids(out["current_plan"]) == [wings.id]
+    assert payload["problems"] == ["可乐鸡翅：缺少 1 种食材（鸡翅）"]
+
+
+def test_named_dish_over_the_time_limit_passes_and_warns(env, session, veg):
+    slow = slow_dish(session)
+    plan_state(env, [veg], time_limit_min=30)
+    out = say(
+        env,
+        "换成红烧白菜吧",
+        [
+            change(replace=[{"out": veg.id, "in": slow.id}], quote="红烧白菜"),
+            AIMessage("Swapped."),
+        ],
+        locale="zh",
+    )
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed" and payload["refused"] == []
+    assert ids(out["current_plan"]) == [slow.id]
+    assert payload["problems"] == ["红烧白菜：需要 60 分钟，超过 30 分钟的限制"]
+
+
+def test_quote_from_earlier_message_does_not_pass_stock(env, veg, wings):
+    plan_state(env, [veg])
+    say(env, "I like 可乐鸡翅", [AIMessage("Noted.")])
+    out = say(
+        env,
+        "change the dish",
+        [
+            change(replace=[{"out": veg.id, "in": wings.id}], quote="可乐鸡翅"),
+            AIMessage("Not in stock."),
+        ],
+    )
+    assert result(out, "change_plan")["refused"] == [not_in_stock(wings)]
+    assert ids(out["current_plan"]) == [veg.id]
+
+
+def test_shopping_mode_does_not_refuse_missing_stock(env, veg, wings):
+    first = plan_state(env, [veg], mode="shopping")
+    assert first["current_plan"]["spec"]["mode"] == "shopping"
+    out = say(
+        env,
+        "meat instead",
+        [change(replace=[{"out": veg.id, "in": wings.id}]), AIMessage("Swapped.")],
+    )
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed" and payload["refused"] == []
+    assert ids(out["current_plan"]) == [wings.id]
+
+
+def test_every_refusal_names_the_dish(env, beef, meat, veg, greens):
+    plan_state(env, [beef, meat])
+    # The cabbage is in the library but not on the plan; 99999 is in neither.
+    args = {"remove": [veg.id, 99999], "add": [meat.id, greens.id]}
+    out = say(env, "change it", [change(**args), AIMessage("Ok.")])
+    assert result(out, "change_plan")["refused"] == [
+        {"id": veg.id, "title": "清炒白菜", "reason": "not_in_plan"},
+        {"id": 99999, "title": None, "reason": "not_in_plan"},
+        {"id": meat.id, "title": "土豆炖肉", "reason": "already_in_plan"},
+        {"id": greens.id, "title": "蒜蓉白菜", "reason": "past_target", "category": "dishes"},
+    ]

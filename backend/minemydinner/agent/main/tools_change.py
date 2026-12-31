@@ -37,10 +37,14 @@ _ARGS_TEXT = (
     'user_removes: ids the user asked to drop ("去掉 X", "X 不要了"); each is removed and '
     "the meal asks for one dish fewer. add: ids of library dishes to add. replace: "
     '[{"out": id in the plan, "in": library id}], each new dish in the old one\'s place. '
-    "quote: the user's own words from this message that ask to drop a locked dish; a "
-    "locked dish is removed only with them. You cannot add past the target or change a "
-    "stated meat/vegetable split (refused past_target or breaks_split): ask the user, then "
-    "use change_counts."
+    "quote: the user's own words from this message, copied exactly; a locked dish is "
+    "removed only with them. On a fridge-only meal (stated or default) a dish you choose "
+    "that misses stock is refused not_in_stock, and under a stated time limit one that runs "
+    "over it is refused over_time_limit; quote also lets a dish the user named in this "
+    "message through, which then breaks that condition (it is listed in problems: tell the "
+    "user). You cannot add past the target or change a stated meat/vegetable split (refused "
+    "past_target or breaks_split): ask the user, then use change_counts. Each refused entry "
+    "names the dish (title) and the facts of its reason."
 )
 
 
@@ -153,7 +157,7 @@ def _confirmed(answer: Any) -> list[Conflict] | None:
     CHANGE_PLAN,
     description=(
         "Change the current plan by dish ids. " + _ARGS_TEXT + " Returns status changed "
-        "(the dishes now, refused ids with reasons, and problems: rules the plan no longer "
+        "(the dishes now, refused dishes with reasons, and problems: rules the plan no longer "
         "meets), unchanged (everything refused), no_plan, or needs_confirmation: a dish to "
         "add breaks a diner's rule or has unknown allergens. Then nothing changed; ask with "
         "confirm_conflicts and the same arguments if the user wants the dish."

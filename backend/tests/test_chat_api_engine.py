@@ -18,7 +18,7 @@ from minemydinner.memory.turns import InlineExecutor, MemoryTurns
 from minemydinner.models import AppPreference
 from minemydinner.settings import get_settings
 from tests.agentfakes import ScriptedChatModel, final_proposal, make_llm_client, tool_call
-from tests.planningfakes import L, make_recipe, rollback_session_factory, rule, self_diner
+from tests.planningfakes import L, make_recipe, rollback_session_factory, rule, self_diner, stock
 from tests.recipefakes import seeded  # noqa: F401
 from tests.recorded import runs_in_test
 from tests.test_chat_api import names, new_thread, of, post_message, post_resume, sse
@@ -183,6 +183,7 @@ def _ask_to_add_crab(client, session, model, tid: str, veg) -> tuple[Any, dict]:
     allergic to (a swap stays within the one-dish target): the turn waits on the
     `confirm_conflicts` question."""
     rule(session, self_diner(session).id, "allergy", allergen="crustaceans")
+    stock(session, "海米", level="plenty")
     crab = make_recipe(session, "葱姜炒河蟹", "meat dish", [L("海米")])
     plan_turn(client, model, tid, [veg])
     model.replies = [

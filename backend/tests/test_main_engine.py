@@ -519,13 +519,22 @@ def test_used_main_prompts_are_frozen():
         assert prompt_sha256(PROMPT_DIR / f"{version}.md") == digest, version
 
 
+def test_main_v5_exists_and_main_v4_unchanged():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    # main_v4 itself is pinned by test_used_main_prompts_are_frozen; main_v5 is a new file.
+    v4, v5 = PROMPT_DIR / "main_v4.md", PROMPT_DIR / "main_v5.md"
+    assert v5.is_file()
+    assert prompt_sha256(v5) != prompt_sha256(v4)
+
+
 def test_main_prompt_names_every_tool():
     from minemydinner.agent.main.tools import ALL_TOOLS
     from minemydinner.agent.main.tools_button import APPLY_BUTTON
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    assert MAIN_PROMPT_VERSION == "main_v4"
+    assert MAIN_PROMPT_VERSION == "main_v5"
     prompt = load_prompt("main")
     missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and f"`{t.name}`" not in prompt]
     assert missing == []
@@ -564,7 +573,7 @@ def test_main_v4_names_the_count_fields():
     from minemydinner.agent.request import load_prompt
 
     # The count fields the tools return and take (dish counts plan) are named as they are.
-    assert MAIN_PROMPT_VERSION == "main_v4"
+    assert MAIN_PROMPT_VERSION == "main_v5"
     prompt = load_prompt("main")
     fields = [
         "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",

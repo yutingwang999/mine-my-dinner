@@ -678,7 +678,14 @@ def test_missing_side_is_not_filled_from_the_other_side(env, beef, meat, veg, gr
         [calls(call("change_plan", {"add": [greens.id]})), AIMessage("Ok.")],
     )
     refused = json.loads(tool_results(filled, "change_plan")[-1].content)["refused"]
-    assert refused == [{"id": greens.id, "reason": "past_target"}]
+    assert refused == [
+        {
+            "id": greens.id,
+            "title": "蒜蓉白菜",
+            "reason": "past_target",
+            "category": "vegetable_dishes",
+        }
+    ]
     assert ids(filled["current_plan"]) == [meat.id, veg.id]
     assert filled["meal_target"] == SHORT_TARGET
     later = say(env, "within two hours", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
@@ -709,6 +716,7 @@ def test_restore_keeps_the_target(env, session, beef, meat, veg):
 def test_confirmed_add_carries_the_target(env, session, beef, meat, veg):
     short_thread(env, beef, meat, veg)
     rule(session, self_diner(session).id, "allergy", allergen="crustaceans")
+    stock(session, "海米", level="plenty")
     shrimp = make_recipe(session, "白灼虾", "meat dish", [L("海米")])
     asked = say(
         env, "add the shrimp anyway",

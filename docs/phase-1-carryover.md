@@ -57,8 +57,8 @@ Counts per section (2026-12-31; every row recounted from the status tags):
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
 | Deferred from the main agent favourites plan | 12 | 0 | 0 | 1 |
 | Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
-| Deferred from the main agent tools decoupling plan | 1 | 0 | 0 | 0 |
-| **Total** | **369** | **48** | **12** | **169** |
+| Deferred from the main agent tools decoupling plan | 4 | 0 | 0 | 0 |
+| **Total** | **372** | **48** | **12** | **169** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1710,3 +1710,6 @@ The round's runs are listed in `docs/chat-agent-evaluation-history.md`, round 10
 Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agent-tools-decoupling.md` go here after each task's review, each with a status tag.
 
 - `Open` **A turn a limit ends keeps the plan it changed, while the reply says it did not finish (Task 1 investigation; user, 2026-12-31) (→ the work on limit counters, moved out of plan 4).** In revise `partial_named_missing_and_soup` (round 10) the eighth model call changed the plan and no call was left for a reply: `FinishTurnMiddleware.after_agent` (`agent/main/turn.py`) kept the changed plan and attached its card, and the reply was the fixed "这次没处理完，请换个说法再试一次。" The user sees a different plan with no word on what changed. Either put the plan back to the turn's start when a limit ends the turn, or say in the fixed reply that the plan changed. Details in `docs/investigations/2026-12-31-main-v5-investigations.md`.
+- `Open` **One `quote` lets every stock or time refusal of the call through (Task 2 review) (→ after the paid rounds, if a run shows it).** `change_plan` checks `quote` only as the user's own words from this message (`_quote_ok`, as for a locked dish's removal, by the design's choice), not tied to a dish. So a quote given to remove a locked dish, or any short substring of the message, also lets through an unstocked or slow dish the agent picked itself in the same call; the guarantee then rests on the prompt. A later tightening: the quote must contain the dish's title (aliases make this brittle).
+- `Open` **No test of a dish both blocked by a rule and out of stock (Task 2 review) (→ Task 3, with the merged `confirm`).** Stock and time are checked before rule conflicts, so such a dish the user named needs `quote` first and then the confirmation; an extra round trip, accepted. Add one test that the quote holds through the confirmation.
+- `Open` **Version tests with stale names (Task 2 review) (→ Task 9 of the same plan).** `test_main_v4_names_the_count_fields` and `test_main_v4_keeps_main_v3` now assert on `main_v5` under their old names; `test_main_v5_exists_and_main_v4_unchanged` checks only that v5 exists and differs (the frozen-hash test pins v4). Rename them, and give `main_v5` a line-kept test against `main_v4` in the whole pass.

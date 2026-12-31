@@ -246,6 +246,7 @@ def test_resume_writes_no_second_line(env, session, veg):
 def test_resume_after_confirm_conflicts(env, session, veg):
     me = self_diner(session)
     rule(session, me.id, "allergy", allergen="crustaceans")
+    stock(session, "海米", level="plenty")
     crab = make_recipe(session, "葱姜炒河蟹", "meat dish", [L("海米")])
     planned(env, veg)
     both = calls(
