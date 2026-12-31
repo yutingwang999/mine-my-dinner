@@ -57,7 +57,8 @@ Counts per section (2026-12-31; every row recounted from the status tags):
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
 | Deferred from the main agent favourites plan | 12 | 0 | 0 | 1 |
 | Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
-| **Total** | **368** | **48** | **12** | **169** |
+| Deferred from the main agent tools decoupling plan | 1 | 0 | 0 | 0 |
+| **Total** | **369** | **48** | **12** | **169** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1703,3 +1704,9 @@ The round's runs are listed in `docs/chat-agent-evaluation-history.md`, round 10
 - `Open` **A turn that did not finish (revise `partial_named_missing_and_soup`).** Ten tool calls (four searches, `change_counts`, five `change_plan`), then the fixed "这次没处理完" reply; the plan lost 蒜蓉西兰花. Look at why `change_plan` was refused four times before raising any limit.
 - `Open` **Ask-first on a parsed meal where the counts read as at least (parse `both_sides_below_total_zh`, `_en`, `_with_soup`).** "四个菜，荤菜一个、素菜一个" got a question about the other two dishes; the expectation reads the sides as at least and plans. Teach the reading in `main_v5` or in `make_plan`'s description.
 - `Open` **No import-recipes button for a dish not in the library (revise `named_dish_not_in_library`, revise_heldout `swap_for_a_dish_not_in_the_library`).** The user approved the agent's reply and question on 2026-12-31, but the workflow also offers `import_recipes`. When the agent can offer that button, put `expect_next_actions: [import_recipes]` back into `named_dish_not_in_library`'s `agent_expect`.
+
+## Deferred from the main agent tools decoupling plan
+
+Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agent-tools-decoupling.md` go here after each task's review, each with a status tag.
+
+- `Open` **A turn a limit ends keeps the plan it changed, while the reply says it did not finish (Task 1 investigation; user, 2026-12-31) (→ the work on limit counters, moved out of plan 4).** In revise `partial_named_missing_and_soup` (round 10) the eighth model call changed the plan and no call was left for a reply: `FinishTurnMiddleware.after_agent` (`agent/main/turn.py`) kept the changed plan and attached its card, and the reply was the fixed "这次没处理完，请换个说法再试一次。" The user sees a different plan with no word on what changed. Either put the plan back to the turn's start when a limit ends the turn, or say in the fixed reply that the plan changed. Details in `docs/investigations/2026-12-31-main-v5-investigations.md`.
