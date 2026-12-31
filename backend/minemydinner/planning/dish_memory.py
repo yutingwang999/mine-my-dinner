@@ -19,6 +19,7 @@ __all__ = [
     "NOTE_TEXT_MAX",
     "DishMemory",
     "dish_memory",
+    "dish_ratings",
     "hit_notes",
     "memory_fields",
     "read_memory",
@@ -48,6 +49,16 @@ class DishMemory(dict[int, dict]):
         self.unavailable = unavailable
 
 
+def dish_ratings(session: Session, recipe_ids: Sequence[int]) -> dict[int, int]:
+    """The user's score of each rated dish among `recipe_ids`, in one query."""
+    if not recipe_ids:
+        return {}
+    rows = session.execute(
+        select(Rating.recipe_id, Rating.score).where(Rating.recipe_id.in_(recipe_ids))
+    )
+    return {recipe_id: score for recipe_id, score in rows}
+
+
 def dish_memory(
     session: Session, store: BaseStore, recipe_ids: Sequence[int]
 ) -> DishMemory:
@@ -56,12 +67,7 @@ def dish_memory(
     all the ratings and one Store call all the notes. When the Store call fails, every dish
     has `"notes": []` and the result is marked `unavailable`."""
     ids = list(dict.fromkeys(recipe_ids))
-    scores: dict[int, int | None] = {}
-    if ids:
-        rows = session.execute(
-            select(Rating.recipe_id, Rating.score).where(Rating.recipe_id.in_(ids))
-        )
-        scores = {recipe_id: score for recipe_id, score in rows}
+    scores = dish_ratings(session, ids)
     notes_by_id = read_memory(lambda: planning_notes_many(store, ids))
     out = DishMemory(unavailable=notes_by_id is None)
     for recipe_id in ids:

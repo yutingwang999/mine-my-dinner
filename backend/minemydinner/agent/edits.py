@@ -557,6 +557,10 @@ def _restored_card(
     for key in ("request", "plan_kept", "meal_target"):
         if key in model:
             card[key] = model[key]
+    if _is_agent(values) and not card["recipes"]:
+        # Every dish of the version left the library. An agent card with no dishes offers no
+        # buttons; a workflow card keeps them, its button revises from the empty plan.
+        card["next_actions"] = []
     return card
 
 

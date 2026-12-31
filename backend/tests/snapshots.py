@@ -21,7 +21,7 @@ WRITE_VARIABLE = "MMD_WRITE_SNAPSHOTS"
 
 # The versions the app records today (its import order). A change to any of them is a failure.
 VERSIONS: dict[str, str] = {
-    "main": "d441218fc1ff",
+    "main": "d6fc003a216d",
     "planner": "879ee251b6eb",
     "picker": "8af3a84018f5",
     "parse": "d6b748c00cfe",

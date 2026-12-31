@@ -378,7 +378,7 @@ def apply_agent_change(
         # The card's request plans the new target, as a count change's card does.
         request = planned_request(dict(request or {}), target)
     card = reply_card(card, request, plan_kept=True)
-    card["next_actions"] = button_actions(card["spec"], result.violations)
+    card["next_actions"] = button_actions(card, result.violations)
     # The agent's own change never changes the target; a removal the user asked for may.
     card["meal_target"] = target.model_dump(mode="json")
     dish_titles = {r["id"]: r["title"] for r in card["recipes"]}

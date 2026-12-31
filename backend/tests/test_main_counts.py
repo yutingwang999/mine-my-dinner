@@ -2,6 +2,7 @@
 the gaps and surplus of a plan against it. Pure: no model and no database."""
 
 import pytest
+from pydantic import ValidationError
 
 from minemydinner.agent.default_table import BUILTIN_TABLE
 from minemydinner.agent.main.counts import (
@@ -383,3 +384,109 @@ def test_count_view_reports_gap_and_surplus():
     assert view["target_from_defaults"] is True
     assert view["count_gaps"] == {"dishes": 1}
     assert view["count_surplus"] == {}
+
+
+@pytest.mark.parametrize("bound", ["at_least", "at_most"])
+def test_set_bounded_side_keeps_the_total(bound):
+    out = apply(target(3), SetCounts(meat_dishes=1, meat_bound=bound))
+    assert out == target(3, meat=1, meat_bound=bound)
+
+
+def test_set_at_least_meat_bound():
+    out = apply(target(3), SetCounts(meat_dishes=1, meat_bound="at_least"))
+    assert (out.dishes, out.meat_dishes, out.meat_bound) == (3, 1, "at_least")
+    assert out.vegetable_dishes is None
+
+
+def test_set_at_least_above_the_total_raises_it():
+    out = apply(target(3, 1, 2), SetCounts(meat_dishes=2, meat_bound="at_least"))
+    assert out == target(4, 2, 2, meat_bound="at_least")
+
+
+def test_set_bound_beside_a_total():
+    out = apply(target(3), SetCounts(dishes=2, meat_dishes=1, meat_bound="at_least"))
+    assert out == target(2, meat=1, meat_bound="at_least")
+    # Two "at most" sides may sum above the total.
+    both = apply(
+        target(3),
+        SetCounts(
+            dishes=3,
+            meat_dishes=2,
+            meat_bound="at_most",
+            vegetable_dishes=2,
+            vegetable_bound="at_most",
+        ),
+    )
+    assert both == target(3, 2, 2, meat_bound="at_most", veg_bound="at_most")
+
+
+def test_set_bound_reads_an_at_most_side_as_no_minimum():
+    before = target(3, veg=3, veg_bound="at_most")
+    out = apply(before, SetCounts(meat_dishes=1, meat_bound="at_least"))
+    assert out == target(3, 1, 3, meat_bound="at_least", veg_bound="at_most")
+
+
+@pytest.mark.parametrize(
+    ("before", "op", "after"),
+    [
+        (
+            target(4),
+            SetCounts(
+                meat_dishes=1,
+                meat_bound="at_most",
+                vegetable_dishes=1,
+                vegetable_bound="at_most",
+            ),
+            target(2, 1, 1, meat_bound="at_most", veg_bound="at_most"),
+        ),
+        (
+            target(4, meat=1),
+            SetCounts(vegetable_dishes=1, vegetable_bound="at_most"),
+            target(2, 1, 1, veg_bound="at_most"),
+        ),
+    ],
+)
+def test_set_upper_bounds_on_both_sides_cap_the_total(before, op, after):
+    # make_plan's rule (`dish_total`): the total is at most what the two sides allow.
+    assert apply(before, op) == after
+
+
+@pytest.mark.parametrize("field", ["meat_bound", "vegetable_bound"])
+def test_set_refuses_a_bound_without_its_count(field):
+    with pytest.raises(ValidationError, match=f"{field} needs"):
+        SetCounts(**{field: "at_least"})
+
+
+@pytest.mark.parametrize(
+    ("before", "op", "after"),
+    [
+        # "至少一道荤菜" on the default meal keeps its soup.
+        (
+            target(2, soups=1, from_defaults=True),
+            SetCounts(meat_dishes=1, meat_bound="at_least"),
+            target(2, meat=1, soups=1, meat_bound="at_least"),
+        ),
+        (
+            target(3, staples=1, from_defaults=True),
+            SetCounts(vegetable_dishes=1, vegetable_bound="at_most"),
+            target(3, veg=1, staples=1, veg_bound="at_most"),
+        ),
+    ],
+)
+def test_set_of_bounded_sides_only_keeps_the_unstated_counts(before, op, after):
+    assert apply(before, op) == after
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        SetCounts(meat_dishes=1),
+        SetCounts(meat_dishes=1, meat_bound="exact"),
+        SetCounts(meat_dishes=1, vegetable_dishes=1, vegetable_bound="at_most"),
+        SetCounts(meat_dishes=1, meat_bound="at_least", staples=1),
+        SetCounts(dishes=2, meat_dishes=1, meat_bound="at_least"),
+    ],
+)
+def test_set_with_another_stated_count_drops_the_unstated_ones(op):
+    # Decision 4: an exact side, a total or another category states the meal.
+    assert apply(target(2, soups=1, from_defaults=True), op).soups == 0

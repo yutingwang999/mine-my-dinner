@@ -184,12 +184,15 @@ def _diner_change_allergy_breakers(
     }
 
 
-def button_actions(spec: dict, violations: list[Finding]) -> list[str]:
+def button_actions(card: dict, violations: list[Finding]) -> list[str]:
     """The next actions of a card the agent changed, from its validation: only what a button
-    can act on. A locked dish's open conflict (H2) would offer shopping or fewer dishes, which
-    cannot resolve it, and no button adds a dish to the library (H5)."""
+    can act on. A card with no dishes offers none: the agent asks or refills, and a button
+    has nothing to revise. A locked dish's open conflict (H2) would offer shopping or fewer
+    dishes, which cannot resolve it, and no button adds a dish to the library (H5)."""
+    if not card.get("recipes"):
+        return []
     codes = [v.code for v in violations if v.code not in _NO_BUTTON_CODES]
-    return next_actions(spec, [], list(dict.fromkeys(codes)))
+    return next_actions(card["spec"], [], list(dict.fromkeys(codes)))
 
 
 def _same_people(before: dict, after: dict) -> bool:
@@ -403,7 +406,7 @@ def condition_change(
     )
     card["notes"] = deleted_note(values["current_plan"], deleted)
     card = reply_card(card, new_request, plan_kept=True)
-    card["next_actions"] = button_actions(card["spec"], result.violations)
+    card["next_actions"] = button_actions(card, result.violations)
     card["meal_target"] = target.model_dump(mode="json")
     view = count_view(target, card["spec"], [types[i] for i in left])
     return outcome(

@@ -22,6 +22,14 @@
             "dish_type": {
               "anyOf": [
                 {
+                  "enum": [
+                    "meat dish",
+                    "vegetable dish",
+                    "soup",
+                    "staple food",
+                    "dessert",
+                    "snack"
+                  ],
                   "type": "string"
                 },
                 {
@@ -65,9 +73,9 @@
       },
       {
         "name": "get_recipe",
-        "description": "Read one recipe: lines, cookware, tags, and a short steps summary. Returns {\"error\": \"not_found\"} for an unknown id.",
+        "description": "Read one recipe: lines, cookware, tags, and a short steps summary, with rating (the user's score 1-5, or null) and notes (the dish's newest notes, as in search_recipes). Returns {\"error\": \"not_found\"} for an unknown id.",
         "args": {
-          "description": "Read one recipe: lines, cookware, tags, and a short steps summary. Returns {\"error\": \"not_found\"} for an unknown id.",
+          "description": "Read one recipe: lines, cookware, tags, and a short steps summary, with rating (the user's score 1-5, or null) and notes (the dish's newest notes, as in search_recipes). Returns {\"error\": \"not_found\"} for an unknown id.",
           "properties": {
             "recipe_id": {
               "title": "Recipe Id",
@@ -93,7 +101,7 @@
       },
       {
         "name": "make_plan",
-        "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used. not_on_allergen_list (only when there are any): stated allergies that are not on the fixed allergen list; they are avoided as foods instead.",
+        "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used. not_on_allergen_list (only when there are any): stated allergies that are not on the fixed allergen list; they are avoided as foods instead. With favourites set: favourites_left_out lists the user's favourites that this meal's conditions leave out, each with its title and reason (a rule's also names the diners and rules); the reply need not name them. favourites_none true: no favourite was found for this meal's dish types (the user may have favourites of other dish types only).",
         "args": {
           "$defs": {
             "AvoidItem": {
@@ -620,7 +628,7 @@
               "type": "object"
             }
           },
-          "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used. not_on_allergen_list (only when there are any): stated allergies that are not on the fixed allergen list; they are avoided as foods instead.",
+          "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used. not_on_allergen_list (only when there are any): stated allergies that are not on the fixed allergen list; they are avoided as foods instead. With favourites set: favourites_left_out lists the user's favourites that this meal's conditions leave out, each with its title and reason (a rule's also names the diners and rules); the reply need not name them. favourites_none true: no favourite was found for this meal's dish types (the user may have favourites of other dish types only).",
           "properties": {
             "brief": {
               "title": "Brief",
@@ -870,7 +878,7 @@
       },
       {
         "name": "change_counts",
-        "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives exact numbers (\"一共做 4 道\"); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish. A result with count_gaps carries candidates: fitting dishes per missing category.",
+        "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives stated numbers (\"一共做 4 道\"; \"至少一道荤菜\" is meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish. A result with count_gaps carries candidates: fitting dishes per missing category.",
         "args": {
           "$defs": {
             "AddArg": {
@@ -959,7 +967,7 @@
               "type": "object"
             },
             "SetArg": {
-              "description": "Exact counts the user states. A total frees the meat/vegetable split unless sides are\ngiven with it.",
+              "description": "Counts the user states. A total frees the meat/vegetable split unless sides are given\nwith it. A side with a bound and no total leaves the total as it is.",
               "properties": {
                 "op": {
                   "const": "set",
@@ -991,7 +999,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Exact number of meat dishes; leave out to keep it.",
+                  "description": "Number of meat dishes, exact unless meat_bound says otherwise; leave out to keep it.",
                   "title": "Meat Dishes"
                 },
                 "vegetable_dishes": {
@@ -1005,8 +1013,44 @@
                     }
                   ],
                   "default": null,
-                  "description": "Exact number of vegetable dishes; leave out to keep it.",
+                  "description": "Number of vegetable dishes, exact unless vegetable_bound says otherwise; leave out to keep it.",
                   "title": "Vegetable Dishes"
+                },
+                "meat_bound": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "exact",
+                        "at_least",
+                        "at_most"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How meat_dishes binds: at_least or at_most when the user says so; leave out for an exact number.",
+                  "title": "Meat Bound"
+                },
+                "vegetable_bound": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "exact",
+                        "at_least",
+                        "at_most"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How vegetable_dishes binds: at_least or at_most when the user says so; leave out for an exact number.",
+                  "title": "Vegetable Bound"
                 },
                 "soups": {
                   "anyOf": [
@@ -1096,7 +1140,7 @@
               "type": "object"
             }
           },
-          "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives exact numbers (\"一共做 4 道\"); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish. A result with count_gaps carries candidates: fitting dishes per missing category.",
+          "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives stated numbers (\"一共做 4 道\"; \"至少一道荤菜\" is meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish. A result with count_gaps carries candidates: fitting dishes per missing category.",
           "properties": {
             "changes": {
               "description": "The changes in the order the user asked for them.",
@@ -3382,7 +3426,7 @@
     }
   },
   "versions": {
-    "main": "d441218fc1ff",
+    "main": "d6fc003a216d",
     "planner": "879ee251b6eb",
     "picker": "8af3a84018f5",
     "parse": "d6b748c00cfe",

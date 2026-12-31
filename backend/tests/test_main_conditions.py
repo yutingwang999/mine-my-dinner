@@ -850,3 +850,18 @@ def test_change_plan_own_remove_result_has_candidates(env, beef, veg, meat):
     payload = json.loads(tool_results(out, "change_plan")[-1].content)
     assert payload["status"] == "changed"
     assert [c["id"] for c in payload["candidates"]["dishes"]["dishes"]] == [meat.id]
+
+
+def test_empty_agent_card_has_no_buttons(env, session, beef):
+    values = plan_state(env, [beef])
+    out = change_on(session, values, reading=reading(meal_avoid=["牛肉"]), locale="en")
+    assert out.card["recipes"] == []
+    assert out.card["next_actions"] == []
+
+
+def test_change_plan_removing_every_dish_offers_no_buttons(env, beef):
+    plan_state(env, [beef])
+    remove = calls(call("change_plan", {"user_removes": [beef.id]}))
+    out = say(env, "去掉青椒炒牛肉", [remove, AIMessage("Ok.")])
+    assert out["current_plan"]["recipes"] == []
+    assert out["current_plan"]["next_actions"] == []

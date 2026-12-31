@@ -90,8 +90,9 @@ Why now: `main_v4` (18.5k characters) spends much of its length on how the tools
    - `search_recipes`' `dish_type` becomes an enum in the schema (carryover K1-b).
    - `get_recipe` returns the user's rating and notes for the dish (B6).
    - The context block shows the rating after each current-plan dish and each "Recent saved dishes" line that has one ("rated 5"); nothing else is added there.
-   - An agent card with no dishes offers no buttons.
+   - An agent card with no dishes offers no buttons. This covers cards emptied by changes: `make_plan`'s `no_plan` card keeps its buttons (user, 2027-01-01).
    - `change_counts` `set` can state an at-least bound on the meat and vegetable sides, as `make_plan` and `change_diners` can. `agent/main/counts.py` is also used by hand edits (`agent/edits.py`) on agent threads; a test pins that hand edits give the same results.
+   - A set whose stated sides are all bounded keeps the unstated categories (user, 2027-01-01).
    - `make_plan`'s description says what `favourites_left_out` and `favourites_none` mean (`favourites_none` also covers favourites only of dish types this meal does not need; the reply need not name a left-out favourite, user 2026-12-30).
 7. **`offer_action` (new tool).** The agent calls it to show a button under this turn's reply; the first and only action is `import_recipes`, with the dish name. The agent decides when (for example a dish the user named that a search does not find). The frontend already has the import button (it links to `/import`); agent threads learn to show it. An unknown action is an error result.
 
