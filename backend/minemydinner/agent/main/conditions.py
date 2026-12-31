@@ -8,7 +8,8 @@ the new request, the problem check, the spec with its fix-ups, the meal-avoid ca
 constraints, then the plan's dishes validated against them. Unlocked dishes that now break a
 diner rule, this meal's avoidance or have unknown allergens leave the plan; locked dishes (added
 by hand or kept against a rule) stay as open conflicts. Stock, cookware and time problems are
-warnings only. The agent fills any gap and removes any surplus. Nothing here writes state."""
+warnings only. The agent fills any gap and removes any surplus, from the candidates and
+surplus dishes listed. Nothing here writes state."""
 
 from typing import Literal
 
@@ -31,6 +32,11 @@ from minemydinner.agent.edits import Conflict, find_conflicts, locked_ids, revis
 from minemydinner.agent.follow_up import FollowUpReading, request_after, stated_avoid_categories
 from minemydinner.agent.frame import RULE_BREAKS, breaking_from
 from minemydinner.agent.graph import live_plan, reply_card
+from minemydinner.agent.main.candidates import (
+    CategoryCandidates,
+    refill_candidates,
+    surplus_dishes,
+)
 from minemydinner.agent.main.context import EVERY_DINER_CODE, conflict_code, rule_text
 from minemydinner.agent.main.counts import (
     MealTarget,
@@ -40,6 +46,7 @@ from minemydinner.agent.main.counts import (
 )
 from minemydinner.agent.plan_card import meal_constraints, with_meal_avoid
 from minemydinner.agent.request import ParsedRequest, request_problem
+from minemydinner.llm.client import LLMClient
 from minemydinner.planning.composition import count_categories
 from minemydinner.planning.context import MEAL_KEY, load_planning_context
 from minemydinner.planning.validate import Finding, PlanSpec, validate_plan
@@ -82,6 +89,9 @@ class ConditionChange(BaseModel):
     # gaps and surplus of the dishes left against the target. Code removes no surplus dish:
     # the agent does (`change_plan`) or asks which. Empty when no card was made.
     view: dict = Field(default_factory=dict)
+    # The refill candidates of the view's gaps and the dishes of its surplus (candidates.py).
+    candidates: dict[str, CategoryCandidates] = Field(default_factory=dict)
+    surplus_dishes: list[dict] = Field(default_factory=list)
     must_unmet: list[str] = Field(default_factory=list)
     # The `request_problem` code of a contradictory request.
     problem: str | None = None
@@ -154,6 +164,7 @@ def condition_change(
     people_set: dict | None = None,
     locale: str,
     mark_kept: bool = False,
+    client: LLMClient | None = None,
 ) -> ConditionChange:
     """Change the conditions of `values["current_plan"]`. A `reading` is applied to
     `values["plan_request"]` (`request_after`; its `meal_avoid` is the whole new list, so the
@@ -177,7 +188,9 @@ def condition_change(
     `mark_kept` (a rule tool: a new rule against the plan): a locked dish stays locked even
     when it already has an open conflict, and a card is made when a kept dish has a conflict
     the plan's card does not show yet, so the card marks it open (`edit.conflicts`, as every
-    revised card does). A plan whose card already shows them is left unchanged."""
+    revised card does). A plan whose card already shows them is left unchanged.
+
+    `client` ranks the refill candidates by the request's query; without one, by text."""
     if (reading is None) == (request is None):
         raise ValueError("Give exactly one of reading and request")
     base = values.get("plan_request") or {}
@@ -333,6 +346,7 @@ def condition_change(
     card = reply_card(card, new_request, plan_kept=True)
     card["next_actions"] = button_actions(card["spec"], result.violations)
     card["meal_target"] = target.model_dump(mode="json")
+    view = count_view(target, card["spec"], [types[i] for i in left])
     return outcome(
         **fields,
         card=card,
@@ -343,7 +357,12 @@ def condition_change(
             for v in result.violations
             if v.code in WARNING_CODES
         ],
-        view=count_view(target, card["spec"], [types[i] for i in left]),
+        view=view,
+        # `ids` holds the dishes left and the ones removed.
+        candidates=refill_candidates(
+            session, client, ctx, card["spec"], new_request, view["count_gaps"], ids
+        ),
+        surplus_dishes=surplus_dishes(card, view["count_surplus"]),
         must_unmet=sorted(must_unmet_names(result.violations)),
     )
 

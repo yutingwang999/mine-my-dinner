@@ -81,6 +81,11 @@ def count_gaps(spec: PlanSpec, dish_types: list[str]) -> dict[str, int]:
     return gaps
 
 
+def stated_mode(spec: dict) -> str:
+    """The stock mode a plan's spec keeps to. An unset mode is fridge-only, the default."""
+    return spec.get("mode") or "fridge_only"
+
+
 def stated_conditions(previous_request: dict | None, request: dict) -> dict:
     """The conditions (mode, time limit, named ingredients) the request states anew against
     the previous request (`_stated`): the non-count part of a revision."""

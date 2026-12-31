@@ -16,6 +16,7 @@ from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.follow_up import FollowUpReading, ReadConditions
 from minemydinner.agent.graph import live_plan
 from minemydinner.agent.main import schemas
+from minemydinner.agent.main.candidates import CategoryCandidates
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.context import rule_text
 from minemydinner.agent.main.counts import RelaxSplit, apply_count_change, current_target
@@ -91,6 +92,18 @@ def meal_avoid_after(
     return words, unmatched
 
 
+def refill_payload(
+    candidates: dict[str, CategoryCandidates], surplus: list[dict]
+) -> dict[str, Any]:
+    """The candidates and surplus dishes of a result, each only when there are any."""
+    payload: dict[str, Any] = {}
+    if candidates:
+        payload["candidates"] = {name: found.model_dump() for name, found in candidates.items()}
+    if surplus:
+        payload["surplus_dishes"] = surplus
+    return payload
+
+
 def condition_payload(
     change: ConditionChange, not_avoided: list[str] | None = None
 ) -> dict[str, Any]:
@@ -108,6 +121,7 @@ def condition_payload(
         "removed": [d.model_dump() for d in change.removed],
         "kept_conflicts": [d.model_dump() for d in change.kept_conflicts],
         **change.view,
+        **refill_payload(change.candidates, change.surplus_dishes),
         "must_unmet": change.must_unmet,
         "warnings": change.warnings,
     }
@@ -143,7 +157,9 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
         "counts), count_gaps (category: how many dishes the plan now lacks; fill them with "
         "change_plan), count_surplus (category: how many dishes the plan has over the "
         "target; remove them with change_plan, or ask which), must_unmet (named ingredients "
-        "no dish uses) and warnings (stock, cookware, time); unchanged; unclear with the "
+        "no dish uses) and warnings (stock, cookware, time). With gaps it carries candidates "
+        "(per missing category, fitting dishes with their facts, or left_out: why none fit), "
+        "with a surplus surplus_dishes (dishes that could go). Or unchanged; unclear with the "
         "problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this "
         "meal did not avoid."
     ),
@@ -185,6 +201,7 @@ def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Com
             reading=reading,
             target=target,
             locale=state.get("locale") or "en",
+            client=runtime.context.client,
         )
     message = tool_message(runtime, condition_payload(change, not_avoided))
     if change.card is None:

@@ -27,7 +27,8 @@ DESCRIPTION = (
     "Change how many dishes the meal asks for, only when the user says so. add/remove move "
     'the total with the side ("再加一道荤菜" = add meat_dishes 1); swap keeps the total '
     '("把一道素菜换成荤菜"); set gives exact numbers ("一共做 4 道"); relax_split frees '
-    "meat/vegetable. Ask the user instead of calling this for a vague wish."
+    "meat/vegetable. Ask the user instead of calling this for a vague wish. A result with "
+    "count_gaps carries candidates: fitting dishes per missing category."
 )
 # The thread keys a refused or empty change leaves as they were.
 PLAN_KEYS = (

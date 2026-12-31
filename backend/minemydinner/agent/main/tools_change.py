@@ -22,6 +22,7 @@ from minemydinner.agent.main.changes import (
 from minemydinner.agent.main.context import conflict_code, rule_text
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import has_dishes, no_plan_command, tool_message
+from minemydinner.agent.main.tools_conditions import refill_payload
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.models import Recipe
 from minemydinner.planning.context import load_planning_context
@@ -93,6 +94,7 @@ def _change(
             confirmed,
             turn_user_text(state),
             state.get("locale") or "en",
+            client=runtime.context.client,
         )
         shown = [_model_conflict(session, state, c) for c in outcome.needs_confirmation]
         ids = {c.recipe_id for c in outcome.needs_confirmation}
@@ -116,7 +118,12 @@ def _result(
         return Command(update={"messages": [tool_message(runtime, payload)]})
     card = outcome.plan
     if card is None:
-        payload = {"status": "unchanged", "refused": outcome.refused, **outcome.view}
+        payload = {
+            "status": "unchanged",
+            "refused": outcome.refused,
+            **outcome.view,
+            **refill_payload(outcome.candidates, outcome.surplus_dishes),
+        }
         return Command(update={"messages": [tool_message(runtime, payload)]})
     payload = {
         "status": "changed",
@@ -127,6 +134,7 @@ def _result(
         "refused": outcome.refused,
         "problems": outcome.problems,
         **outcome.view,
+        **refill_payload(outcome.candidates, outcome.surplus_dishes),
     }
     versions = [*(runtime.state.get("plan_versions") or []), card]
     update = {
@@ -161,7 +169,9 @@ def _confirmed(answer: Any) -> list[Conflict] | None:
         "add breaks a diner's rule or has unknown allergens. Then nothing changed; if the "
         "user wants the dish, call again with the same arguments and confirm true: the user "
         "sees the conflicts and confirms or declines, and the result is as above, or "
-        "status declined (nothing changed). A call with confirm true runs alone."
+        "status declined (nothing changed). A call with confirm true runs alone. A changed or "
+        "unchanged result carries candidates for each gap (fitting dishes per missing "
+        "category) and surplus_dishes."
     ),
 )
 def change_plan_tool(

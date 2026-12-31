@@ -116,7 +116,8 @@ def count_op(arg: SetArg | AddArg | RemoveArg | SwapArg | RelaxSplitArg) -> Coun
         "Change how many dishes the meal asks for, only when the user says so. add/remove move "
         'the total with the side ("再加一道荤菜" = add meat_dishes 1); swap keeps the total '
         '("把一道素菜换成荤菜"); set gives exact numbers ("一共做 4 道"); relax_split frees '
-        "meat/vegetable. Ask the user instead of calling this for a vague wish."
+        "meat/vegetable. Ask the user instead of calling this for a vague wish. A result with "
+        "count_gaps carries candidates: fitting dishes per missing category."
     ),
 )
 def change_counts_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:
@@ -143,6 +144,7 @@ def change_counts_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command
             request=dict(state.get("plan_request") or {}),
             target=target,
             locale=state.get("locale") or "en",
+            client=runtime.context.client,
         )
     message = tool_message(runtime, condition_payload(change))
     if change.card is None:

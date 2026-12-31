@@ -116,7 +116,8 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
         "user skipped the card; nothing changed); changed with removed and kept_conflicts "
         "(dishes that break the new people's rules, each with the rule), target, present, "
         "count_gaps (category: how many dishes the plan now lacks; fill them with "
-        "change_plan), count_surplus, must_unmet, warnings, headcount (before and after), "
+        "change_plan), count_surplus, candidates (with gaps: fitting dishes per missing "
+        "category) and surplus_dishes, must_unmet, warnings, headcount (before and after), "
         "defaults_moved (only when the default counts for the new headcount moved the "
         "target: tell the user) and remake_advised (most of the plan had to change: "
         "consider make_plan for a new meal, or ask the user); unchanged; unclear with the "
@@ -171,6 +172,7 @@ def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainD
             target=target,
             people_set=people_set,
             locale=locale,
+            client=deps.client,
         )
     payload = {**condition_payload(change), "headcount": {"before": old, "after": new}}
     update: dict[str, Any] = {**asked, "settled_diners": settled}

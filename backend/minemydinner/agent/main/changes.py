@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import unmet_for_user
+from minemydinner.agent.change_rules import stated_mode
 from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.change_text import carried_overrides, kept_locked
 from minemydinner.agent.edits import (
@@ -31,6 +32,11 @@ from minemydinner.agent.edits import (
     revised_card,
 )
 from minemydinner.agent.graph import reply_card
+from minemydinner.agent.main.candidates import (
+    CategoryCandidates,
+    refill_candidates,
+    surplus_dishes,
+)
 from minemydinner.agent.main.conditions import button_actions
 from minemydinner.agent.main.counts import (
     CountProblem,
@@ -43,6 +49,7 @@ from minemydinner.agent.main.counts import (
     spec_with_target,
     target_ranges,
 )
+from minemydinner.llm.client import LLMClient
 from minemydinner.models import Recipe
 from minemydinner.planning.composition import (
     CATEGORY_OF_DISH_TYPE,
@@ -90,6 +97,9 @@ class ChangeOutcome:
     view: dict = field(default_factory=dict)
     # A removal the user asked for changed the target: the card's spec and request follow it.
     target_changed: bool = False
+    # For the view's gaps and surplus (candidates.py).
+    candidates: dict[str, CategoryCandidates] = field(default_factory=dict)
+    surplus_dishes: list[dict] = field(default_factory=list)
 
 
 def _limit(target: MealTarget, category: str) -> int:
@@ -135,11 +145,6 @@ def _quote_ok(quote: str, words: str) -> bool:
     return bool(quote.strip()) and quote in words
 
 
-def stated_mode(values: dict) -> str:
-    """The stock mode the current plan keeps to. An unset mode is fridge-only, the default."""
-    return values["current_plan"]["spec"].get("mode") or "fridge_only"
-
-
 def apply_agent_change(
     session: Session,
     ctx: PlanningContext,
@@ -148,6 +153,8 @@ def apply_agent_change(
     confirmed: list[Conflict],
     words: str,
     locale: str,
+    *,
+    client: LLMClient | None = None,
 ) -> ChangeOutcome:
     """Apply `change` to `values["current_plan"]`. Refused dishes are left as they are; a
     dish brought in that misses stock on a fridge-only meal or runs over the time limit is
@@ -155,7 +162,8 @@ def apply_agent_change(
     condition, and `problems` says so). A conflict of an added dish not in `confirmed` stops
     the whole change (nothing applies).
     Otherwise the card is a new model version, indexed as the next entry of `plan_versions`;
-    the caller appends it and writes the state.
+    the caller appends it and writes the state. The outcome of a change, applied or wholly
+    refused, lists the refill candidates of its gaps and the dishes of its surplus.
 
     The meal target: each removal in `user_removes` runs `HandRemove` in order, against the
     plan's counts just before it (a `CountProblem` keeps the target for that removal: the dish
@@ -218,7 +226,7 @@ def apply_agent_change(
         """The dish keeps the meal's stock mode and time limit, or the user named it."""
         if _quote_ok(change.quote, words):
             return True
-        if stated_mode(values) == "fridge_only":
+        if stated_mode(plan["spec"]) == "fridge_only":
             missing = compute_missing(session, ctx, [recipe_id])[recipe_id]
             if missing:
                 refuse(recipe_id, "not_in_stock", missing=[m.name for m in missing])
@@ -307,7 +315,21 @@ def apply_agent_change(
 
     plan_view = count_view(old_target, plan["spec"], [r["dish_type"] for r in plan["recipes"]])
     if ids == [r["id"] for r in plan["recipes"]]:
-        return ChangeOutcome(plan=None, refused=refused, view=plan_view)
+        return ChangeOutcome(
+            plan=None,
+            refused=refused,
+            view=plan_view,
+            candidates=refill_candidates(
+                session,
+                client,
+                ctx,
+                plan["spec"],
+                values.get("plan_request") or {},
+                plan_view["count_gaps"],
+                ids,
+            ),
+            surplus_dishes=surplus_dishes(plan, plan_view["count_surplus"]),
+        )
 
     target_changed = target != old_target
     spec_dump = spec_with_target(plan["spec"], target) if target_changed else plan["spec"]
@@ -372,4 +394,15 @@ def apply_agent_change(
         problems=problems,
         view=view,
         target_changed=target_changed,
+        candidates=refill_candidates(
+            session,
+            client,
+            ctx,
+            card["spec"],
+            request or {},
+            view["count_gaps"],
+            # The dishes of the new card and the ones this change removed.
+            [*dict.fromkeys([*(r["id"] for r in plan["recipes"]), *live])],
+        ),
+        surplus_dishes=surplus_dishes(card, view["count_surplus"]),
     )

@@ -407,6 +407,7 @@ def test_change_conditions_message_has_no_names(env, session, beef, veg):
         "present",
         "count_gaps",
         "count_surplus",
+        "candidates",
         "must_unmet",
         "warnings",
     }
@@ -825,3 +826,20 @@ def test_change_conditions_tool_removes_open_conflict_hand_add(env, session, bee
         (beef.id, "diner_rule")
     ]
     assert ids(out["current_plan"]) == [veg.id]
+
+
+def test_change_conditions_result_has_candidates_after_a_removal(env, beef, veg, meat):
+    plan_state(env, [beef, veg])
+    out = say(env, "no beef tonight", [conditions_call(avoid_add=["牛肉"]), AIMessage("Done.")])
+    payload = tool_result(out)
+    assert [c["id"] for c in payload["candidates"]["dishes"]["dishes"]] == [meat.id]
+    assert "surplus_dishes" not in payload
+
+
+def test_change_plan_own_remove_result_has_candidates(env, beef, veg, meat):
+    plan_state(env, [beef, veg])
+    replies = [calls(call("change_plan", {"remove": [beef.id]})), AIMessage("Removed.")]
+    out = say(env, "drop the beef for now", replies)
+    payload = json.loads(tool_results(out, "change_plan")[-1].content)
+    assert payload["status"] == "changed"
+    assert [c["id"] for c in payload["candidates"]["dishes"]["dishes"]] == [meat.id]

@@ -116,6 +116,7 @@ def test_button_on_kept_change_card_revises(env, beef, veg):
         "present",
         "count_gaps",
         "count_surplus",
+        "candidates",
         "must_unmet",
         "warnings",
         "button",

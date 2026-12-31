@@ -57,8 +57,8 @@ Counts per section (2026-12-31; every row recounted from the status tags):
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
 | Deferred from the main agent favourites plan | 12 | 0 | 0 | 1 |
 | Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
-| Deferred from the main agent tools decoupling plan | 3 | 0 | 0 | 1 |
-| **Total** | **370** | **48** | **12** | **171** |
+| Deferred from the main agent tools decoupling plan | 7 | 0 | 0 | 1 |
+| **Total** | **374** | **48** | **12** | **171** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1713,6 +1713,10 @@ Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agen
 - `Open` **A turn a limit ends keeps the plan it changed, while the reply says it did not finish (Task 1 investigation; user, 2026-12-31) (→ the work on limit counters, moved out of plan 4).** In revise `partial_named_missing_and_soup` (round 10) the eighth model call changed the plan and no call was left for a reply: `FinishTurnMiddleware.after_agent` (`agent/main/turn.py`) kept the changed plan and attached its card, and the reply was the fixed "这次没处理完，请换个说法再试一次。" The user sees a different plan with no word on what changed. Either put the plan back to the turn's start when a limit ends the turn, or say in the fixed reply that the plan changed. Details in `docs/investigations/2026-12-31-main-v5-investigations.md`.
 - `Open` **One `quote` lets every stock or time refusal of the call through (Task 2 review) (→ after the paid rounds, if a run shows it).** `change_plan` checks `quote` only as the user's own words from this message (`_quote_ok`, as for a locked dish's removal, by the design's choice), not tied to a dish. So a quote given to remove a locked dish, or any short substring of the message, also lets through an unstocked or slow dish the agent picked itself in the same call; the guarantee then rests on the prompt. A later tightening: the quote must contain the dish's title (aliases make this brittle).
 - `Open` **Version tests with stale names (Task 2 review) (→ Task 9 of the same plan).** `test_main_v4_names_the_count_fields` and `test_main_v4_keeps_main_v3` now assert on `main_v5` under their old names; `test_main_v5_exists_and_main_v4_unchanged` checks only that v5 exists and differs (the frozen-hash test pins v4). Rename them, and give `main_v5` a line-kept test against `main_v4` in the whole pass.
+- `Open` **One embedding call per gap category in the refill candidates (Task 4 review) (→ before or with the paid rounds of this plan, Task 11).** `refill_candidates` (`agent/main/candidates.py`) calls `search_recipes` once per category with a gap and passes no `query_vectors`, so with a real client and a query a meal short of three categories embeds the same query three times. Pass one shared `query_vectors` dict to every call of one result.
+- `Open` **Refill candidates: small result gaps (Task 4 review) (→ Task 9's whole pass, or the next touch of `agent/main/candidates.py`).** (1) `surplus_dishes` lists the unlocked dishes of both sides for `{"dishes": 1, "vegetable_dishes": 1}`; read it net of the side as `_wanted` does, so only vegetable dishes are listed. (2) A free `dishes` entry and a side entry can list the same dish; de-duplicate or say so in `main_v5`. (3) An empty list whose every dish is already on the plan or was removed comes back with an empty `left_out`, so the agent has no reason to give.
+- `Open` **Candidates are computed for a card `_fix_plan` throws away (Task 4 review) (→ the next touch of `agent/main/conditions.py`).** `condition_change` computes candidates on every card, also when the rule tool's `_fix_plan` discards it (no dish removed or kept): extra searches with no use.
+- `Open` **Refill candidates: test and style leftovers (Task 4 re-review) (→ the next touch of `tests/test_main_candidates.py`).** No test pins the `prefer_use` ranking (removing it would leave the new tests green); one docstring line of `refill_candidates` (`candidates.py`, the `prefer_use` / `exclude_ids` line) runs longer than its neighbours.
 
 <details>
 <summary>Closed items (1)</summary>
