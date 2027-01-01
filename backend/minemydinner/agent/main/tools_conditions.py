@@ -14,7 +14,11 @@ from sqlalchemy.orm import Session
 from minemydinner.agent.change_rules import fold
 from minemydinner.agent.follow_up import FollowUpReading, ReadConditions
 from minemydinner.agent.main import schemas
-from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE, CategoryCandidates
+from minemydinner.agent.main.candidates import (
+    NO_OTHER_DISH_NOTE,
+    REMOVED_MARK_NOTE,
+    CategoryCandidates,
+)
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.context import rule_text
 from minemydinner.agent.main.counts import current_target
@@ -170,7 +174,7 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
         "as reason: number of dishes; " + NO_OTHER_DISH_NOTE + "), "
         "with a surplus surplus_dishes (dishes that could go). Or unchanged; unclear with the "
         "problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this "
-        "meal did not avoid."
+        "meal did not avoid. " + REMOVED_MARK_NOTE
     ),
 )
 def change_conditions_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:

@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
-from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE, REMOVED_MARK_NOTE
 from minemydinner.agent.main.conditions import condition_change
 from minemydinner.agent.main.counts import current_target
 from minemydinner.agent.main.state import MainDeps
@@ -337,7 +337,8 @@ class SaveRatingArgs(BaseModel):
     description=(
         "Save the user's rating of a dish they ate, from clear praise or blame. The id comes "
         "from the context block or a search. Returns the line written, or "
-        '{"error": "not_in_library"}.'
+        '{"error": "not_in_library"}. The line\'s state is applied (saved) or known '
+        "(already saved, nothing new). An error means nothing was written: fix the call or tell the user."
     ),
 )
 def save_rating(runtime: ToolRuntime[MainDeps], recipe_id: int, score: int) -> dict:
@@ -412,7 +413,8 @@ def _note_action(
     description=(
         "Save the user's advice about a dish for next time. same and replaces name one of "
         "that dish's listed note labels; any other label is saved as a new note. Returns the "
-        'line written, or {"error": "not_in_library"}.'
+        'line written, or {"error": "not_in_library"}. The line\'s state is applied (saved) '
+        "or known (already saved, nothing new). An error means nothing was written: fix the call or tell the user."
     ),
 )
 def save_note(
@@ -522,13 +524,16 @@ def _rule_line(
     description=(
         "Save the user's own lasting rule about one food: restriction (doesn't eat) or "
         "dislike (doesn't like). Never for an allergy (use offer_allergy), another person's "
-        "rule, or this meal only. Returns the line written. When the current plan has "
+        "rule, or this meal only. Returns the line written; the line's state is applied "
+        "(saved), known (already saved, nothing new) or hint (a diet word such as "
+        "vegetarian: nothing saved). When the current plan has "
         "dishes that break the rule, code removes them (removed, with count_gaps and "
         "count_surplus as change_conditions returns them; fill the gaps with change_plan from "
         "candidates, the fitting dishes per missing category; " + NO_OTHER_DISH_NOTE + ") "
         "and keeps dishes the user added or kept (kept_conflicts, each with the rule it "
         "breaks; say so and ask whether to swap them). With problem (a code as "
-        "change_conditions names it), the plan was not fixed: fix the request or ask the user."
+        "change_conditions names it), the plan was not fixed: fix the request or ask the user. "
+        "An error means nothing was written: fix the call or tell the user. " + REMOVED_MARK_NOTE
     ),
 )
 def save_rule(runtime: ToolRuntime[MainDeps], food: str, kind: str) -> dict | Command:
@@ -545,8 +550,9 @@ class OfferAllergyArgs(BaseModel):
     description=(
         "Offer to save the user's own allergy. Nothing is saved until the user confirms the "
         "line; until then it counts as the user's rule in this conversation. Returns the line "
-        "written. The current plan's dishes that break it are removed or kept as save_rule "
-        "says, with candidates for each gap (" + NO_OTHER_DISH_NOTE + ")."
+        "written; the line's state is offered (waiting for the user) or known (already "
+        "saved). The current plan's dishes that break it are removed or kept as save_rule "
+        "says, with candidates for each gap (" + NO_OTHER_DISH_NOTE + "). " + REMOVED_MARK_NOTE
     ),
 )
 def offer_allergy(runtime: ToolRuntime[MainDeps], food: str) -> dict | Command:
@@ -573,7 +579,10 @@ class SavePreferenceArgs(BaseModel):
 @tool(
     SAVE_PREFERENCE,
     args_schema=SavePreferenceArgs,
-    description="Save one of the user's lasting tastes or tendencies. Returns the line written.",
+    description=(
+        "Save one of the user's lasting tastes or tendencies. Returns the line written; the "
+        "line's state is applied (saved) or known (already saved, nothing new)."
+    ),
 )
 def save_preference(
     runtime: ToolRuntime[MainDeps], text: str, action: str, target: str | None = None
@@ -638,7 +647,8 @@ def _candidates(session: Session, ids: list[int]) -> list[RecentDish]:
         "candidates (at least two library recipe ids), and only then is it written. With no "
         "candidates, the line says the dish was not found. Never guess a dish instead. "
         "Returns the line written, or "
-        '{"error": "not_in_library" | "too_few_candidates"}.'
+        '{"error": "not_in_library" | "too_few_candidates"}. The line\'s state is choose '
+        "(the user picks the dish) or not_found. An error means nothing was written: fix the call or tell the user."
     ),
 )
 def ask_which_dish(

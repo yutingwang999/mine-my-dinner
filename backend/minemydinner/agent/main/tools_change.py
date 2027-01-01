@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.edits import Conflict
-from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE, REMOVED_MARK_NOTE
 from minemydinner.agent.main.changes import (
     AgentChange,
     ChangeOutcome,
@@ -44,8 +44,10 @@ _ARGS_TEXT = (
     "over it is refused over_time_limit; quote also lets a dish through when the user's words "
     "in this message name that dish (its title, a near name or a short name), never for a dish "
     "you chose yourself to meet a wish; the dish then breaks that condition (it is listed in "
-    "problems: tell the user). You cannot add past the target or change a stated "
-    "meat/vegetable split (refused past_target or breaks_split): ask the user, then use "
+    "problems: tell the user). One quote covers every dish of the call, so add a dish you "
+    "chose in a separate call without quote. You cannot add past the target or change a stated "
+    "meat/vegetable split (refused past_target or breaks_split; on a free split, a removal the "
+    "user asked for binds that side): ask the user, then use "
     "change_counts. Each refused entry names the dish (title) and the facts of its reason."
 )
 
@@ -173,7 +175,7 @@ def _confirmed(answer: Any) -> list[Conflict] | None:
         "sees the conflicts and confirms or declines, and the result is as above, or "
         "status declined (nothing changed). A call with confirm true runs alone. A changed or "
         "unchanged result carries candidates for each gap (fitting dishes per missing "
-        "category; " + NO_OTHER_DISH_NOTE + ") and surplus_dishes."
+        "category; " + NO_OTHER_DISH_NOTE + ") and surplus_dishes. " + REMOVED_MARK_NOTE
     ),
 )
 def change_plan_tool(

@@ -5,6 +5,7 @@ import json
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -547,13 +548,67 @@ def test_main_v5_exists_and_main_v4_unchanged():
     assert prompt_sha256(v5) != prompt_sha256(v4)
 
 
+def _prompt_text(version: str) -> str:
+    from minemydinner.agent.request import PROMPT_DIR
+
+    return (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+
+
+def test_main_v6_exists_and_main_v5_unchanged():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    # main_v5 itself is pinned by test_used_main_prompts_are_frozen; main_v6 is a new file.
+    v5, v6 = PROMPT_DIR / "main_v5.md", PROMPT_DIR / "main_v6.md"
+    assert v6.is_file()
+    assert prompt_sha256(v6) != prompt_sha256(v5)
+
+
+def test_main_v6_not_longer_than_main_v5():
+    # main_v6 design: not longer than main_v5, line ends read as LF; a rule is never cut to fit.
+    assert len(_prompt_text("main_v5")) == 20398
+    assert len(_prompt_text("main_v6")) <= len(_prompt_text("main_v5"))
+
+
+def test_main_v6_keeps_every_rule():
+    from minemydinner.agent.main.tools import ALL_TOOLS
+
+    # docs/main-prompt-rules.md: every rule that is not dropped has its key phrases in main_v6,
+    # or, for a rule moved to a tool, in the description of every tool its fate names.
+    rules = Path(__file__).resolve().parents[2] / "docs" / "main-prompt-rules.md"
+    prompt = _prompt_text("main_v6")
+    descriptions = {t.name: t.description for t in ALL_TOOLS}
+    rows = [
+        [cell.strip() for cell in line.strip().strip("|").split(" | ")]
+        for line in rules.read_text(encoding="utf-8").splitlines()
+        if line.startswith(("| R", "| N"))
+    ]
+    assert len(rows) == 99
+    missing = []
+    for rule_id, _rule, _line, _source, fate, _section, key in rows:
+        if fate.startswith("drop"):
+            continue
+        phrases = key.split(" ;; ")
+        if fate.startswith("to tool:"):
+            names = fate.removeprefix("to tool:").split("(")[0]
+            tools = [name.strip().strip("`") for name in names.split(",")]
+            missing += [
+                (rule_id, tool, phrase)
+                for tool in tools
+                for phrase in phrases
+                if phrase not in descriptions[tool]
+            ]
+        else:
+            missing += [(rule_id, phrase) for phrase in phrases if phrase not in prompt]
+    assert missing == []
+
+
 def test_main_prompt_names_every_tool():
     from minemydinner.agent.main.tools import ALL_TOOLS
     from minemydinner.agent.main.tools_button import APPLY_BUTTON
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    assert MAIN_PROMPT_VERSION == "main_v5"
+    assert MAIN_PROMPT_VERSION == "main_v6"
     prompt = load_prompt("main")
     missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and f"`{t.name}`" not in prompt]
     assert missing == []
@@ -592,7 +647,7 @@ def test_main_prompt_names_the_count_fields():
     from minemydinner.agent.request import load_prompt
 
     # The count fields the tools return and take (dish counts plan) are named as they are.
-    assert MAIN_PROMPT_VERSION == "main_v5"
+    assert MAIN_PROMPT_VERSION == "main_v6"
     prompt = load_prompt("main")
     fields = [
         "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",
@@ -734,5 +789,5 @@ def test_main_prompt_override(monkeypatch):
     finally:
         request_module.__dict__.clear()
         request_module.__dict__.update(saved)
-    assert request_module.MAIN_PROMPT_VERSION == "main_v5"
+    assert request_module.MAIN_PROMPT_VERSION == "main_v6"
     assert request_module.ParsedRequest is saved["ParsedRequest"]

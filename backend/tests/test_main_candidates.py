@@ -64,7 +64,7 @@ def test_candidates_free_dishes_gap_searches_both_sides(session, seeded):  # noq
     found = candidates(session, {"dishes": 2, "meat_dishes": 1})
     assert set(found) == {"dishes", "meat_dishes"}
     assert sorted(titles(found["dishes"])) == ["清炒白菜", "炒牛肉"]
-    # One dish can stand under both categories; main_v5 says to add it once.
+    # One dish can stand under both categories; the main prompt says to add it once.
     assert titles(found["meat_dishes"]) == ["炒牛肉"]
 
 

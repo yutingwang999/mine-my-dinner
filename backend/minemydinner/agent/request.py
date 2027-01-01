@@ -34,7 +34,7 @@ PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 # PROMPT_VERSIONS, so the workflow's records keep their version string.
 # MMD_MAIN_PROMPT_VERSION replaces it, for the evaluations only (docs/local-development.md).
 # It is read once, at import, since several modules import the constant by name.
-MAIN_PROMPT_VERSION = os.environ.get("MMD_MAIN_PROMPT_VERSION") or "main_v5"
+MAIN_PROMPT_VERSION = os.environ.get("MMD_MAIN_PROMPT_VERSION") or "main_v6"
 if not (PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md").is_file():
     raise ValueError(
         f"MMD_MAIN_PROMPT_VERSION names no prompt file: {MAIN_PROMPT_VERSION}.md is not in "

@@ -27,12 +27,15 @@ DESCRIPTION = (
     "Change how many dishes the meal asks for, only when the user says so. add/remove move "
     'the total with the side ("再加一道荤菜" = add meat_dishes 1); swap keeps the total '
     '("把一道素菜换成荤菜"); set gives stated numbers ("一共做 4 道"; "至少一道荤菜" is '
-    "meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the "
-    "user instead of calling this for a vague wish. A result with "
-    "count_gaps carries candidates: fitting dishes per missing category (left_out "
-    "no_other_dish: every dish of the type is already on the plan or was removed, or the "
-    "library has none; nothing else excluded them. A candidate's removed: by_user, the user "
-    "removed it earlier in this meal; this_turn, removed earlier in this turn)."
+    'meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable (any mix, '
+    '"荤素都行"). When set gives an exact meat or vegetable count, give the total dishes '
+    "with it (the current total if the user did not change it): a side alone sets the "
+    "total to the sides, which can shrink the meal. Ask the user instead of calling this "
+    "for a vague wish. A result with count_gaps carries candidates: fitting dishes per "
+    "missing category (left_out no_other_dish: every dish of the type is already on the "
+    "plan or was removed, or the library has none; nothing else excluded them). A "
+    "candidate marked removed left the plan earlier: by_user, the user removed it in this "
+    "meal; this_turn, it was removed in this turn."
 )
 # The thread keys a refused or empty change leaves as they were.
 PLAN_KEYS = (

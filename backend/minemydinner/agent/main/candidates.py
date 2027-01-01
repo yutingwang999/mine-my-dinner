@@ -31,8 +31,12 @@ CANDIDATE_LIMIT = 5
 # What `left_out`'s `no_other_dish` means, for the description of each tool that can return it.
 NO_OTHER_DISH_NOTE = (
     "left_out no_other_dish: every dish of the type is already on the plan or was removed, or "
-    "the library has none; nothing else excluded them. A candidate's removed: by_user, the "
-    "user removed it earlier in this meal; this_turn, removed earlier in this turn"
+    "the library has none; nothing else excluded them"
+)
+# What a candidate's `removed` mark means, as its own sentence after the candidates.
+REMOVED_MARK_NOTE = (
+    "A candidate marked removed left the plan earlier: by_user, the user removed it in this "
+    "meal; this_turn, it was removed in this turn."
 )
 
 
