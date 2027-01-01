@@ -193,7 +193,8 @@ def plan_meal(
     # as the newest version: the card and that version carry the same target.
     if not versions or versions[-1] != card:
         raise RuntimeError("plan flow: the presented card is not the newest version")
-    card = {**card, "meal_target": target_dump}
+    # `new_meal`: the removals before this card were of another meal (`refill_marks`).
+    card = {**card, "meal_target": target_dump, "new_meal": True}
     versions[-1] = card
     dish_types = [r["dish_type"] for r in card.get("recipes") or []]
     note = next((m for m in reversed(output["messages"]) if isinstance(m, AIMessage)), None)

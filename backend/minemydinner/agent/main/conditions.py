@@ -37,6 +37,7 @@ from minemydinner.agent.graph import live_plan, reply_card
 from minemydinner.agent.main.candidates import (
     CategoryCandidates,
     refill_candidates,
+    refill_marks,
     surplus_dishes,
 )
 from minemydinner.agent.main.context import EVERY_DINER_CODE, conflict_code, rule_text
@@ -412,7 +413,14 @@ def condition_change(
         view=view,
         # `ids` holds the dishes left and the ones removed.
         candidates=refill_candidates(
-            session, client, ctx, card["spec"], new_request, view["count_gaps"], ids
+            session,
+            client,
+            ctx,
+            card["spec"],
+            new_request,
+            view["count_gaps"],
+            ids,
+            marks=refill_marks(values),
         ),
         surplus_dishes=surplus_dishes(card, view["count_surplus"]),
         must_unmet=sorted(must_unmet_names(result.violations)),

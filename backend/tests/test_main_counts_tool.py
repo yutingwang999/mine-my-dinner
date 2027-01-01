@@ -31,7 +31,8 @@ DESCRIPTION = (
     "user instead of calling this for a vague wish. A result with "
     "count_gaps carries candidates: fitting dishes per missing category (left_out "
     "no_other_dish: every dish of the type is already on the plan or was removed, or the "
-    "library has none; nothing else excluded them)."
+    "library has none; nothing else excluded them. A candidate's removed: by_user, the user "
+    "removed it earlier in this meal; this_turn, removed earlier in this turn)."
 )
 # The thread keys a refused or empty change leaves as they were.
 PLAN_KEYS = (

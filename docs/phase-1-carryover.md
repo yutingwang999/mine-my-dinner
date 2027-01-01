@@ -58,8 +58,8 @@ Counts per section (2027-01-01; every row recounted from the status tags):
 | Deferred from the main agent favourites plan | 11 | 0 | 0 | 2 |
 | Deferred from the agent change-scoring plan | 16 | 0 | 0 | 2 |
 | Deferred from the main agent tools decoupling plan | 24 | 0 | 0 | 13 |
-| Deferred from the main_v6 plan | 2 | 0 | 0 | 0 |
-| **Total** | **385** | **48** | **12** | **191** |
+| Deferred from the main_v6 plan | 6 | 0 | 0 | 0 |
+| **Total** | **389** | **48** | **12** | **191** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1808,3 +1808,7 @@ Deferred review findings of `docs/superpowers/plans/2027-01-01-phase-1-main-v6.m
 
 - `Open` **The planner passes over a liked dish that uses a named ingredient under another name (Task 1 investigation; user, 2027-01-01) (→ the planner branch).** In `fav_liked_with_chicken` (favourites, every round-12 run) the shortlist put the liked 腰果鸡丁 first, but `planner_v7` chose the unrated 土豆烧鸡块: 腰果鸡丁 lists 鸡胸肉, the request's must-use is 鸡肉, and the shortlist does not say which candidates use a named ingredient (likely cause; round 7 chose 腰果鸡丁 from the same shortlist). Have code mark each shortlist candidate that uses a named ingredient (for example `uses_named`, from `recipes_using`). The expectation stays. Details in `docs/investigations/2027-01-01-main-v6-investigations.md`.
 - `Open` **The reply can state facts about favourites that no result gave (Task 1 investigation) (→ the planner branch, with the item above; the prompt side in `main_v6`'s rule list).** In run `20270101T045728Z` the reply said the plan's two dishes were the library's only highly rated ones, which was false; the `make_plan` result shows no rating or favourite mark for planned dishes and names no liked dish passed over. Code side: mark which planned dishes are favourites, and name the ones not chosen. Prompt side: `main_v6` states that the reply never claims a fact no tool result gave.
+- `Open` **"Plan again" starts the removed-dish marks over (Task 2 review) (→ after the paid rounds, if a run or the user shows it).** `new_meal` is set where `plan_meal` sets `meal_target` (`agent/main/tools_plan.py`), which the "plan again" button and a non-revising button also run (`tools_button.py`), so a dish the user removed before "plan again" comes back in a later refill with no `by_user` mark. Kept: "plan again" plans the meal from scratch, as `make_plan` does. If it should not, pass `new_meal` from `make_plan_tool` only.
+- `Open` **A dish added and removed again within one turn gets no `this_turn` mark (Task 2 review) (→ the next touch of `refill_marks`).** `refill_marks` (`agent/main/candidates.py`) reads `this_turn` as on the turn's base card (the turn's start, or the new meal made this turn) and not on the current plan, so a dish brought in and removed in the same turn is missed. Fix: also mark `remove` entries in the logs of the versions added this turn, skipping `by_user` dishes.
+- `Open` **The `removed` sentence sits inside the `left_out` parentheses (Task 2 review) (→ Task 7, with the tool-description moves).** `NO_OTHER_DISH_NOTE` (`agent/main/candidates.py`) puts the `removed` meaning inside the note on `left_out`; give it its own sentence when the descriptions change anyway (the tools version changes then too).
+- `Open` **No end-to-end test of `this_turn` with the real turn snapshot (Task 2 review) (→ the next touch of `tests/test_main_candidates.py`).** The unit tests use hand-built state; add a `say()` test with two `change_plan` calls in one turn, the second's candidates marking the first's removal.

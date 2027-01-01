@@ -92,10 +92,20 @@ def meal_avoid_after(
 def refill_payload(
     candidates: dict[str, CategoryCandidates], surplus: list[dict]
 ) -> dict[str, Any]:
-    """The candidates and surplus dishes of a result, each only when there are any."""
+    """The candidates and surplus dishes of a result, each only when there are any. A
+    candidate carries `removed` only when it is set."""
     payload: dict[str, Any] = {}
     if candidates:
-        payload["candidates"] = {name: found.model_dump() for name, found in candidates.items()}
+        payload["candidates"] = {
+            name: {
+                **found.model_dump(),
+                "dishes": [
+                    dish.model_dump(exclude={"removed"} if dish.removed is None else None)
+                    for dish in found.dishes
+                ],
+            }
+            for name, found in candidates.items()
+        }
     if surplus:
         payload["surplus_dishes"] = surplus
     return payload
