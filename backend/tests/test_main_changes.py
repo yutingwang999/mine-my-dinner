@@ -533,7 +533,7 @@ def test_change_card_actions_leave_out_conflicts(env, session, veg, meat):
     card = out["current_plan"]
     assert card["plan_kept"] is True and card["spec"]["mode"] == "fridge_only"
     # Only the missing dish's count rule (H4) offers buttons; no shopping switch.
-    assert card["next_actions"] == ["fewer_dishes", "import_recipes"]
+    assert card["next_actions"] == ["fewer_dishes"]
     # An open conflict of a dish kept from before (H2) offers no button either.
     rule(session, self_diner(session).id, "dietary restriction", ingredient="小白菜")
     out = say(env, "add the stew", [change(add=[meat.id]), AIMessage("Added.")])

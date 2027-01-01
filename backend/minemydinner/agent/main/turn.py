@@ -23,7 +23,7 @@ from langgraph.types import Command
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from minemydinner.agent.card_text import is_zh
+from minemydinner.agent.card_text import NEXT_ACTION_ORDER, is_zh
 from minemydinner.agent.change_text import carried_overrides
 from minemydinner.agent.edits import find_conflicts, locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps, reply_card
@@ -229,9 +229,11 @@ def is_solo_call(call: dict) -> bool:
 
 
 def _with_actions(card: dict, actions: list[str]) -> dict:
-    """A copy of `card` that also offers `actions`."""
+    """A copy of `card` that also offers `actions`, all in the button order; an action outside
+    it goes last."""
     offered = dict.fromkeys([*(card.get("next_actions") or []), *actions])
-    return {**card, "next_actions": list(offered)}
+    rank = {action: index for index, action in enumerate(NEXT_ACTION_ORDER)}
+    return {**card, "next_actions": sorted(offered, key=lambda a: rank.get(a, len(rank)))}
 
 
 def _current_copy(state: dict) -> dict | None:

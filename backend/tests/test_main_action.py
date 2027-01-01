@@ -8,7 +8,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from minemydinner.agent.main.tools_action import offer_action_tool
-from minemydinner.agent.main.turn import LIMIT_REPLY
+from minemydinner.agent.main.turn import LIMIT_REPLY, _with_actions
 from minemydinner.agent.request import ACTION_MESSAGES
 from minemydinner.evaluation.agent_turn import copied_card
 from minemydinner.evaluation.planning import _last_card
@@ -300,3 +300,17 @@ def test_count_button_on_the_copy_revises_the_plan(env, beef, veg):  # noqa: F81
     out = press(env, "fewer_dishes")
     assert_revised(env, before, out, "fewer_dishes")
     assert out["meal_target"]["dishes"] == 1
+
+
+def test_offered_actions_follow_button_order():
+    card = {"next_actions": ["import_recipes"]}
+    assert _with_actions(card, ["switch_to_shopping"])["next_actions"] == [
+        "switch_to_shopping",
+        "import_recipes",
+    ]
+    # An action outside the button order goes last.
+    assert _with_actions(card, ["later", "switch_to_shopping"])["next_actions"] == [
+        "switch_to_shopping",
+        "import_recipes",
+        "later",
+    ]
