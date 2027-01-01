@@ -31,6 +31,7 @@ from sqlalchemy import select
 from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session
 
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE
 from minemydinner.agent.main.conditions import condition_change
 from minemydinner.agent.main.counts import current_target
 from minemydinner.agent.main.state import MainDeps
@@ -524,7 +525,7 @@ def _rule_line(
         "rule, or this meal only. Returns the line written. When the current plan has "
         "dishes that break the rule, code removes them (removed, with count_gaps and "
         "count_surplus as change_conditions returns them; fill the gaps with change_plan from "
-        "candidates, the fitting dishes per missing category) "
+        "candidates, the fitting dishes per missing category; " + NO_OTHER_DISH_NOTE + ") "
         "and keeps dishes the user added or kept (kept_conflicts, each with the rule it "
         "breaks; say so and ask whether to swap them). With problem (a code as "
         "change_conditions names it), the plan was not fixed: fix the request or ask the user."
@@ -545,7 +546,7 @@ class OfferAllergyArgs(BaseModel):
         "Offer to save the user's own allergy. Nothing is saved until the user confirms the "
         "line; until then it counts as the user's rule in this conversation. Returns the line "
         "written. The current plan's dishes that break it are removed or kept as save_rule "
-        "says, with candidates for each gap."
+        "says, with candidates for each gap (" + NO_OTHER_DISH_NOTE + ")."
     ),
 )
 def offer_allergy(runtime: ToolRuntime[MainDeps], food: str) -> dict | Command:

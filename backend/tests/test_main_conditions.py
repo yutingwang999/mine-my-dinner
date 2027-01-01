@@ -307,17 +307,6 @@ def test_people_set_removes_the_new_persons_breaker(env, session, beef, veg):
     assert ids(out.card) == [veg.id]
 
 
-def test_contradiction_keeps_the_confirmed_people(env, session, beef, veg):
-    values = plan_state(env, [beef, veg], meal_avoid=["虾"])
-    friend, people = friend_set(session, values)
-    change = {**values["plan_request"], "dishes": 1, "meat_dishes": 2, "counts_stated_now": True}
-    out = change_on(session, values, request=change, people_set=people, locale="en")
-    assert out.card is None and out.problem == "split_conflicts_total"
-    assert friend.id in out.constraints["diner_ids"]
-    assert out.constraints["meal_avoid"] == ["虾"]
-    assert out.spec == values["current_plan"]["spec"]
-
-
 def test_card_with_a_count_gap_can_be_saved(env, session, beef, veg):
     values = plan_state(env, [beef, veg])
     out = change_on(session, values, reading=reading(meal_avoid=["牛肉"]), locale="en")

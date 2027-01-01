@@ -21,6 +21,7 @@ from minemydinner.agent.edits import locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, live_plan
 from minemydinner.agent.labels import current_table
 from minemydinner.agent.main import schemas
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.counts import (
     HeadcountChange,
@@ -125,7 +126,8 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
         "hand), target, present, "
         "count_gaps (category: how many dishes the plan now lacks; fill them with "
         "change_plan), count_surplus, candidates (with gaps: fitting dishes per missing "
-        "category) and surplus_dishes, must_unmet, warnings, headcount (before and after), "
+        "category; " + NO_OTHER_DISH_NOTE + ") and surplus_dishes, must_unmet, warnings, "
+        "headcount (before and after), "
         "defaults_moved (only when the default counts for the new headcount moved the "
         "target: tell the user) and remake_advised (most of the plan had to change: "
         "consider make_plan for a new meal, or ask the user); unchanged; unclear with the "

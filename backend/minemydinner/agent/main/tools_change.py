@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.edits import Conflict
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE
 from minemydinner.agent.main.changes import (
     AgentChange,
     ChangeOutcome,
@@ -171,7 +172,7 @@ def _confirmed(answer: Any) -> list[Conflict] | None:
         "sees the conflicts and confirms or declines, and the result is as above, or "
         "status declined (nothing changed). A call with confirm true runs alone. A changed or "
         "unchanged result carries candidates for each gap (fitting dishes per missing "
-        "category) and surplus_dishes."
+        "category; " + NO_OTHER_DISH_NOTE + ") and surplus_dishes."
     ),
 )
 def change_plan_tool(

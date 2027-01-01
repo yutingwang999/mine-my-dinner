@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.graph import live_plan
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE
 from minemydinner.agent.main.conditions import condition_change
 from minemydinner.agent.main.counts import (
     AddCounts,
@@ -135,7 +136,7 @@ def count_op(arg: SetArg | AddArg | RemoveArg | SwapArg | RelaxSplitArg) -> Coun
         '("把一道素菜换成荤菜"); set gives stated numbers ("一共做 4 道"; "至少一道荤菜" is '
         "meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the "
         "user instead of calling this for a vague wish. A result with count_gaps carries "
-        "candidates: fitting dishes per missing category."
+        "candidates: fitting dishes per missing category (" + NO_OTHER_DISH_NOTE + ")."
     ),
 )
 def change_counts_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:

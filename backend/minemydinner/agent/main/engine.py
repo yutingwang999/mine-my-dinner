@@ -25,7 +25,6 @@ from minemydinner.agent.main.turn import (
     OfferedMiddleware,
     SoloToolMiddleware,
     TurnStartMiddleware,
-    turn_memory_targets,
 )
 from minemydinner.agent.middleware import CallLayerMiddleware
 from minemydinner.agent.request import load_prompt
@@ -39,15 +38,15 @@ MAIN_INPUT_TOKEN_BUDGET = 32000
 
 
 def agent_graph_deps(deps: GraphDeps, store: BaseStore) -> GraphDeps:
-    """The deps of the agent engine's flows: the diner card marks this turn's memory rules, and
-    planning reads the dishes' ratings and notes from `store`."""
-    return replace(deps, memory_targets=turn_memory_targets, memory_in_planning=True, store=store)
+    """The deps of the agent engine's flows: planning reads the dishes' ratings and notes from
+    `store`."""
+    return replace(deps, memory_in_planning=True, store=store)
 
 
 def main_context(deps: GraphDeps, store: BaseStore) -> MainDeps:
     """The runtime context the caller passes on every invoke of the main graph; `store` is
     the memory Store."""
-    # The flows' diner card marks the rules this turn's memory lines hold.
+    # The flows' planning reads the dishes' ratings and notes from the Store.
     flow_deps = agent_graph_deps(deps, store)
     return MainDeps(
         session_factory=deps.session_factory,

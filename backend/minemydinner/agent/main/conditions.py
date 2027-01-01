@@ -227,10 +227,8 @@ def condition_change(
     contradiction (`request_problem`) and then replaced by the target's (`planned_request`),
     so the card's request plans the target again.
 
-    On a contradictory request the outcome has no card and keeps the plan's spec, but its
-    constraints are built from `people_set` when given (as `build_change`'s unclear exit: a
-    confirmed diner set stands), with the plan's meal avoidance. `change_diners` does not use
-    them: it saves nothing then.
+    On a contradictory request the outcome has no card and keeps the plan's spec and the
+    thread's constraints: nothing of the change stands.
 
     The card is a new model version (indexed as the next entry of `plan_versions`) with the
     dishes left, the new spec, request and meal avoidance, `plan_kept` (a button on it revises
@@ -261,20 +259,12 @@ def condition_change(
         new_request = dict(request)
 
     def outcome(**fields) -> ConditionChange:
-        kept = values["constraints"]
-        if people_set is not None and "constraints" not in fields:
-            kept = with_meal_avoid(
-                session,
-                people_set,
-                list(plan.get("meal_avoid") or []),
-                plan.get("meal_avoid_categories"),
-            )
         return ConditionChange(
             **{
                 "request": new_request,
                 "spec": plan["spec"],
                 "target": target,
-                "constraints": kept,
+                "constraints": values["constraints"],
                 "defaults_used": list(plan.get("defaults_used") or []),
                 **fields,
             }

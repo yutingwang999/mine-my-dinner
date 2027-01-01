@@ -586,7 +586,7 @@ def test_main_v4_keeps_main_v3():
     assert "the user's own lasting rules and allergies go to the memory tools" in diners
 
 
-def test_main_v4_names_the_count_fields():
+def test_main_prompt_names_the_count_fields():
     from minemydinner.agent.request import load_prompt
 
     # The count fields the tools return and take (dish counts plan) are named as they are.
@@ -597,6 +597,48 @@ def test_main_v4_names_the_count_fields():
         "`past_target`", "`breaks_split`", "`defaults_moved`", "`unchanged`", "Counts:",
     ]
     assert [field for field in fields if field not in prompt] == []
+
+
+def test_main_v5_keeps_main_v4_planning_and_memory_lines():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    # The first-plan ("Planning") and "Memory" sections change only where a tool changed: these
+    # main_v4 lines, by their start. Every other line of the two is in main_v5 as it was, in
+    # order.
+    changed = (
+        "Memory is the user's own lasting taste",  # the ratings in the context block
+        "- The user's own lasting rules and allergies",  # `self_rules` takes only diet words
+        "- A rule or an allergy goes before planning",  # no `confirm_conflicts`
+        "- After `save_rule` or `offer_allergy`",  # "After a change"
+    )
+
+    def lines(version: str) -> list[str]:
+        data = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
+        return data.decode("utf-8").split("\n")
+
+    def section(all_lines: list[str], heading: str) -> list[str]:
+        start = all_lines.index(heading) + 1
+        end = next(i for i in range(start, len(all_lines)) if all_lines[i].startswith("# "))
+        return all_lines[start:end]
+
+    for heading in ("# Planning", "# Memory"):
+        old, new = section(lines("main_v4"), heading), section(lines("main_v5"), heading)
+        position = 0
+        for line in old:
+            if line.startswith(changed):
+                continue
+            assert line in new[position:], line
+            position = new.index(line, position) + 1
+
+
+def test_main_v5_drops_removed_tools():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    prompt = (PROMPT_DIR / "main_v5.md").read_text(encoding="utf-8")
+    gone = ["confirm_conflicts", "any_mix", "Search with `search_recipes` and add fitting dishes"]
+    assert [text for text in gone if text in prompt] == []
+    named = ["`candidates`", "`offer_action`", "`confirm: true`"]
+    assert [text for text in named if text not in prompt] == []
 
 
 def test_open_tool_calls_get_an_answer_in_the_request():

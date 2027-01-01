@@ -29,7 +29,9 @@ DESCRIPTION = (
     '("把一道素菜换成荤菜"); set gives stated numbers ("一共做 4 道"; "至少一道荤菜" is '
     "meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the "
     "user instead of calling this for a vague wish. A result with "
-    "count_gaps carries candidates: fitting dishes per missing category."
+    "count_gaps carries candidates: fitting dishes per missing category (left_out "
+    "no_other_dish: every dish of the type is already on the plan or was removed, or the "
+    "library has none; nothing else excluded them)."
 )
 # The thread keys a refused or empty change leaves as they were.
 PLAN_KEYS = (

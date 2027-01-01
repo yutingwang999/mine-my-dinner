@@ -62,6 +62,7 @@ def test_candidates_free_dishes_gap_searches_both_sides(session, seeded):  # noq
     found = candidates(session, {"dishes": 2, "meat_dishes": 1})
     assert set(found) == {"dishes", "meat_dishes"}
     assert sorted(titles(found["dishes"])) == ["清炒白菜", "炒牛肉"]
+    # One dish can stand under both categories; main_v5 says to add it once.
     assert titles(found["meat_dishes"]) == ["炒牛肉"]
 
 
@@ -184,7 +185,13 @@ def test_surplus_dishes_lists_unlocked_only():
                     dish(4, "meat dish")],
         "locked": [4],
     }
-    assert surplus_dishes(plan, {"dishes": 1, "meat_dishes": 1}) == [
+    # Net of the side: the one extra dish is a meat dish.
+    assert surplus_dishes(plan, {"dishes": 1, "meat_dishes": 1}) == [dish(1, "meat dish")]
+    assert surplus_dishes(plan, {"dishes": 1, "vegetable_dishes": 1}) == [
+        dish(2, "vegetable dish")
+    ]
+    # One dish over on either side besides the meat dish.
+    assert surplus_dishes(plan, {"dishes": 2, "meat_dishes": 1}) == [
         dish(1, "meat dish"), dish(2, "vegetable dish")
     ]
     assert surplus_dishes(plan, {"soups": 1}) == [dish(3, "soup")]
@@ -219,3 +226,23 @@ def test_candidates_keep_all_use(session, seeded):  # noqa: F811
     found = candidates(session, {"meat_dishes": 1}, spec=spec, exclude_ids=[both.id])
     assert found["meat_dishes"].dishes == []
     assert found["meat_dishes"].left_out == {"all_use": 1}
+
+
+def test_candidates_no_other_dish_gives_a_reason(session, seeded):  # noqa: F811
+    stock(session, "牛肉", level="plenty")
+    found = candidates(session, {"soups": 1})
+    assert found["soups"].left_out == {"no_other_dish": 0}
+    only = meat_dish(session, "炒牛肉")
+    found = candidates(session, {"meat_dishes": 1}, exclude_ids=[only.id])
+    assert found["meat_dishes"].dishes == []
+    assert found["meat_dishes"].left_out == {"no_other_dish": 1}
+
+
+def test_candidates_prefer_use_ranks_first(session, seeded):  # noqa: F811
+    stock(session, "牛肉", level="plenty")
+    stock(session, "土豆", count=3)
+    # Newest first is the search's tie-break, so the preferred dish is made first.
+    make_recipe(session, "土豆牛肉", "meat dish", [L("牛肉", "main"), L("土豆")])
+    meat_dish(session, "炒牛肉")
+    found = candidates(session, {"meat_dishes": 1}, spec={**SPEC, "prefer_use": ["土豆"]})
+    assert titles(found["meat_dishes"]) == ["土豆牛肉", "炒牛肉"]

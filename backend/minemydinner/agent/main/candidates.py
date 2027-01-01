@@ -26,6 +26,11 @@ from minemydinner.planning.saved_plans import recent_recipe_ids
 from minemydinner.planning.search import BlockedHit, over_time_limit, search_recipes
 
 CANDIDATE_LIMIT = 5
+# What `left_out`'s `no_other_dish` means, for the description of each tool that can return it.
+NO_OTHER_DISH_NOTE = (
+    "left_out no_other_dish: every dish of the type is already on the plan or was removed, or "
+    "the library has none; nothing else excluded them"
+)
 
 
 class Candidate(BaseModel):
@@ -40,7 +45,8 @@ class Candidate(BaseModel):
 class CategoryCandidates(BaseModel):
     dishes: list[Candidate] = Field(default_factory=list)
     # Why none fit: reason -> how many dishes of the category's types not on the plan, each
-    # under its first reason. Filled only when `dishes` is empty.
+    # under its first reason; or `no_other_dish` -> how many are on the plan or were removed,
+    # when there is no other (0: the library has none). Filled only when `dishes` is empty.
     left_out: dict[str, int] = Field(default_factory=dict)
 
 
@@ -64,8 +70,9 @@ def _names(*groups: Sequence[str] | None) -> list[str]:
 
 
 def _wanted(gaps: dict[str, int]) -> list[str]:
-    """The categories to search for. `count_gaps` counts a side's gap in the `dishes` total
-    too, so `dishes` is searched only for the dishes no side asks for."""
+    """The categories of `count_gaps` or `count_surplus` to act on. A side's gap or surplus
+    is counted in the `dishes` total too, so `dishes` stands only for the dishes no side
+    accounts for."""
     free = gaps.get("dishes", 0) - sum(gaps.get(side, 0) for side in SPLIT_CATEGORIES)
     return [name for name, gap in gaps.items() if (free if name == "dishes" else gap) > 0]
 
@@ -80,16 +87,20 @@ def _left_out(
     recent_days: int | None,
     all_use: list[str],
 ) -> dict[str, int]:
-    """How many dishes of `dish_types` each reason leaves out, a dish under its first one."""
-    hits = search_recipes(
+    """How many dishes of `dish_types` each reason leaves out, a dish under its first one;
+    `no_other_dish` when every such dish is in `exclude_ids` or there is none."""
+    every = search_recipes(
         session,
         None,
         ctx,
         dish_types=dish_types,
-        exclude_ids=exclude_ids,
         limit=None,
         show_blocked=True,
     ).hits
+    excluded = set(exclude_ids)
+    hits = [hit for hit in every if hit.id not in excluded]
+    if not hits:
+        return {"no_other_dish": len(every)}
     ids = [hit.id for hit in hits]
     recent: set[int] = set()
     if recent_days is not None:
@@ -126,7 +137,8 @@ def refill_candidates(
     """Up to `CANDIDATE_LIMIT` fitting dishes per category the plan lacks, in the search's
     order. The request's query only ranks: a dish it does not reach is ranked last, never
     dropped. The request's recent days and the spec's `all_use` filter, and its `must_use` and
-    `prefer_use` rank, as in the shortlist. `exclude_ids`: the plan's dishes and the ones this change removed."""
+    `prefer_use` rank, as in the shortlist. `exclude_ids`: the plan's dishes and the ones this
+    change removed."""
     fridge_only = stated_mode(spec) == "fridge_only"
     max_time = spec.get("time_limit_min")
     recent_days = request.get("exclude_recent_days")
@@ -181,8 +193,9 @@ def refill_candidates(
 
 
 def surplus_dishes(plan: dict, surplus: dict[str, int]) -> list[dict]:
-    """The unlocked plan dishes of the categories with a surplus, in the plan's order."""
-    dish_types = {kind for category in surplus for kind in _dish_types(category)}
+    """The unlocked plan dishes of the categories with a surplus, in the plan's order. A
+    surplus on a side is not also one of either side (`_wanted`)."""
+    dish_types = {kind for category in _wanted(surplus) for kind in _dish_types(category)}
     locked = locked_ids(plan)
     return [
         {"id": r["id"], "title": r["title"], "dish_type": r["dish_type"]}

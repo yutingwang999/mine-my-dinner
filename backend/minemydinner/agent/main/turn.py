@@ -219,12 +219,6 @@ def turn_rule_targets(session: Session, thread_id: str, messages: list) -> set[t
     return memory_rule_targets(written)
 
 
-def turn_memory_targets(session: Session, thread_id: str, index: int) -> set[tuple]:
-    """The rule targets the memory line of a user message holds (offered, confirmed, applied
-    or known), for the diner card's `memory_line` marks."""
-    return memory_rule_targets(_turn_decisions(session, thread_id, index))
-
-
 def is_solo_call(call: dict) -> bool:
     """Whether a tool call can raise an interrupt, so it runs alone (`SOLO_TOOLS`)."""
     if call["name"] == CHANGE_PLAN:

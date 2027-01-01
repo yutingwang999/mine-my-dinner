@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from minemydinner.agent.change_rules import fold
 from minemydinner.agent.follow_up import FollowUpReading, ReadConditions
 from minemydinner.agent.main import schemas
-from minemydinner.agent.main.candidates import CategoryCandidates
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE, CategoryCandidates
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.context import rule_text
 from minemydinner.agent.main.counts import current_target
@@ -156,7 +156,8 @@ def condition_update(state: dict, change: ConditionChange) -> dict[str, Any]:
         "change_plan), count_surplus (category: how many dishes the plan has over the "
         "target; remove them with change_plan, or ask which), must_unmet (named ingredients "
         "no dish uses) and warnings (stock, cookware, time). With gaps it carries candidates "
-        "(per missing category, fitting dishes with their facts, or left_out: why none fit), "
+        "(per missing category, fitting dishes with their facts, or left_out: why none fit, "
+        "as reason: number of dishes; " + NO_OTHER_DISH_NOTE + "), "
         "with a surplus surplus_dishes (dishes that could go). Or unchanged; unclear with the "
         "problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this "
         "meal did not avoid."
