@@ -11,6 +11,7 @@ from minemydinner.evaluation.agent_turn import (
     ToolUse,
     agent_count_failures,
     agent_gap_failures,
+    agent_gap_unfillable,
     agent_refused_all,
     agent_question,
     agent_tool_failures,
@@ -180,6 +181,28 @@ def _gaps(**gaps: int) -> dict:
 
 
 SHORT = ["gap_left_unfilled: {'meat_dishes': 1}"]
+_EMPTY = {"dishes": {"dishes": [], "left_out": {"not_in_stock": 3}}}
+_SHOPPING = ("offer_action", {"status": "offered", "action": "switch_to_shopping"})
+
+
+def test_gap_unfillable_needs_empty_candidates_and_a_condition_button():
+    empty = {**_gaps(dishes=1), "candidates": _EMPTY}
+    assert agent_gap_unfillable(_turn(("change_counts", empty), _SHOPPING))
+    # The last result with gaps is read: a refused add after it keeps the gap and its list.
+    assert agent_gap_unfillable(_turn(("change_counts", empty), ("change_plan", empty), _SHOPPING))
+    # A candidate that fits, no gap left, no button, an import button, or a button not shown.
+    some = {**_gaps(dishes=1), "candidates": {"dishes": {"dishes": [{"id": 1}], "left_out": {}}}}
+    assert not agent_gap_unfillable(_turn(("change_counts", some), _SHOPPING))
+    filled = _turn(("change_counts", empty), ("change_plan", _gaps()), _SHOPPING)
+    assert not agent_gap_unfillable(filled)
+    assert not agent_gap_unfillable(_turn(("change_counts", empty)))
+    imported = ("offer_action", {"status": "offered", "action": "import_recipes", "dish": "x"})
+    assert not agent_gap_unfillable(_turn(("change_counts", empty), imported))
+    hidden = ("offer_action", {"status": "not_applicable", "action": "switch_to_shopping"})
+    assert not agent_gap_unfillable(_turn(("change_counts", empty), hidden))
+    # A gap with no candidate lists at all, and a turn that planned anew, are not read.
+    assert not agent_gap_unfillable(_turn(("change_counts", _gaps(dishes=1)), _SHOPPING))
+    assert not agent_gap_unfillable(_turn(("make_plan", {}), ("change_counts", empty), _SHOPPING))
 
 
 def test_gap_left_unfilled_counts_a_miss():

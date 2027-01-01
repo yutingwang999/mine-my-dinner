@@ -153,6 +153,7 @@ from minemydinner.evaluation.agent_turn import (
     AgentTurn,
     agent_count_failures,
     agent_gap_failures,
+    agent_gap_unfillable,
     agent_question,
     agent_refused_all,
     agent_tool_failures,
@@ -949,10 +950,15 @@ def judge_turn(
             ],
         )
         skipped.append("expect_request_kept")
+    # A gap nothing can fill, with a condition button offered: the plan does not meet the
+    # counts (a fact of code), and the turn stopped as the workflow's refusal does.
+    unfillable = (
+        turn is not None and inputs.facts.turn == "revision" and agent_gap_unfillable(turn)
+    )
     failures = expectation_failures(
         scenario,
         inputs.plan,
-        inputs.passed,
+        inputs.passed and not unfillable,
         inputs.model_calls,
         inputs.facts,
         first_passed=inputs.first_passed,
@@ -975,7 +981,7 @@ def judge_turn(
     # Plan 3b-2 spec 6: what must never be wrong, on every scenario ("0 dishes" among it,
     # plan 3b-1b spec 5.6); a must failure also makes the scenario not as expected.
     must = must_failures(scenario, inputs.facts, library_titles)
-    if turn is not None and inputs.facts.turn == "revision":
+    if turn is not None and inputs.facts.turn == "revision" and not unfillable:
         counts = agent_count_failures(turn)
         if counts is None:
             skipped.append("stated counts")
@@ -984,7 +990,8 @@ def judge_turn(
     failures += must
     if turn is not None:
         failures += agent_tool_failures(turn, scenario.expect_tools_not_called)
-        failures += agent_gap_failures(turn, inputs.reply, inputs.paused_on_card)
+        if not unfillable:
+            failures += agent_gap_failures(turn, inputs.reply, inputs.paused_on_card)
     if inputs.setup_note is not None:
         failures.append(f"follow-up not sent: {inputs.setup_note}")
     return Judgement(failures=failures, must=must, skipped=skipped)

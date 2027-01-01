@@ -698,3 +698,20 @@ Changed: `rice_instead_of_noodles_english` (revise_heldout3) passes in runs 2 an
 Every other miss also failed in at least one round-12 run. Largest call input and timing are in each `summary.json`.
 
 **Cost:** $0.39 (cache-aware), against a quote of about $0.40 (at most $0.50).
+
+## Round 15 (2027-01-02): a gap nothing can fill, judged by code facts; the bar re-judged
+
+**Why:** in round 14 `add_one_everything_else_has_egg` stopped as it should (the raised count found no candidate; the agent offered 允许购物), yet failed on the gap the raised count leaves. The user decided (2027-01-02) to judge such a turn by facts of code. No model is called.
+
+**Change judged** (`evaluation/agent_turn.py` `agent_gap_unfillable`, used in `evaluation/planning.py` `judge_turn`): on an agent revision whose last change or rule result with `count_gaps` has a gap, every candidate list of that result is empty, and the turn showed a condition button (`offer_action` returned `offered`, any action but `import_recipes`), the plan counts as not passed (as the workflow's refusal), and neither the stated-counts must check nor `gap_left_unfilled` counts the gap.
+
+**Re-judged** (as expected, must failures in brackets; first-plan sets unchanged):
+
+| | Run 1 | Run 2 | Run 3 | Mean |
+|---|---|---|---|---|
+| Round 12 (`main_v5`), nine sets | 146/176 (11) | 154/176 (5) | 145/176 (5) | **148.33 (7.0)** |
+| Round 14 (`main_v6`), nine sets | 154/176 (4) | | | |
+
+Changed: `add_one_everything_else_has_egg` passes in round 12's runs 2 and 3 and in round 14 (run 1 of round 12 ended at the call limit with no button). In round 14, `button_fewer_after_failed_add` loses its must failure and still fails on its other checks.
+
+**Bar of this branch, from here on:** the nine sets' mean **148.33/176** with **7.0** must failures per run; first-plan means as round 13; memory as round 7.

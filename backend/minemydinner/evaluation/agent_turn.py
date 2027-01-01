@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
+from minemydinner.agent.main.tools_action import OFFER_ACTION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON
 from minemydinner.agent.main.tools_change import CHANGE_PLAN
 from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
@@ -40,6 +41,10 @@ CHANGE_TOOLS = frozenset(
 RULE_TOOL_NAMES = frozenset({SAVE_RULE, OFFER_ALLERGY})
 
 _QUESTION_MARKS = ("？", "?")
+# The condition buttons of `offer_action` (every action but `import_recipes`).
+CONDITION_BUTTONS = frozenset(
+    {"switch_to_shopping", "drop_time_limit", "relax_split", "fewer_dishes", "relax_named"}
+)
 
 
 @dataclass(frozen=True)
@@ -166,6 +171,34 @@ def agent_refused_all(turn: AgentTurn) -> bool:
         result is not None and result.get("status") == "unchanged" and result.get("refused")
         for result in changes
     )
+
+
+def agent_gap_unfillable(turn: AgentTurn) -> bool:
+    """A gap nothing can fill, with the way out offered (user, 2027-01-02: judged by facts of
+    code): the last change or rule result that shows `count_gaps` has a gap, every candidate
+    list it carries is empty, and the turn showed a condition button (`offer_action` returned
+    `offered`). The plan then does not meet the counts, as the workflow's refusal does not, and
+    the stop is said by the button, so neither the stated-counts check nor the gap check
+    counts it. A turn that called `make_plan` is not read."""
+    if set(turn.called()) & PLAN_TOOLS:
+        return False
+    if not any(
+        use.name == OFFER_ACTION
+        and (use.result or {}).get("status") == "offered"
+        and use.result.get("action") in CONDITION_BUTTONS
+        for use in turn.uses
+    ):
+        return False
+    for use in reversed(turn.uses):
+        result = use.result or {}
+        if use.name not in CHANGE_TOOLS | RULE_TOOL_NAMES or "count_gaps" not in result:
+            continue
+        if not any(result["count_gaps"].values()):
+            return False
+        candidates = result.get("candidates") or {}
+        lists = [(entry or {}).get("dishes") for entry in candidates.values()]
+        return bool(lists) and not any(lists)
+    return False
 
 
 def agent_gap_failures(turn: AgentTurn, reply: str, asked_by_card: bool) -> list[str]:

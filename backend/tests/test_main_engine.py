@@ -527,13 +527,15 @@ def test_used_main_prompts_are_frozen():
     # main_v2 by round 1 (the runs/20261205T19*-both folders); main_v3 by round 2 (the
     # runs/20261206T111*-both folders); main_v4 by the memory evaluation run
     # 20261207T114419Z-dev; main_v5 by chat agent evaluation round 12 (the
-    # runs/20270101T04*-agent folders).
+    # runs/20270101T04*-agent folders); main_v6 by round 14 (the runs/20270101T15*-agent
+    # folders).
     frozen = {
         "main_v1": "e44580cb90adb1bed6ca33742369e898867508de6154803fc2bfe7df158fa312",
         "main_v2": "d72cf9751e8b7f8a0f7d403e30a7757c917810b5ecdd0c8e8bbb4bd03033dd7c",
         "main_v3": "983c672f678fe43bbefee844b6d53fad3645d547f6b1a2785e0f504f195d94c3",
         "main_v4": "0d26ccb2d2147b892f5b3bc069a6870799f663679b5b8f60ed6154b9a844fcd1",
         "main_v5": "ffe80e9272f3c11d816db9c3967ea31682de0ce844121356a0232729740221a5",
+        "main_v6": "069b2c3480e10c8a2e66fe6c084dbee9ba306f814644664329f1d0640bb6d37f",
     }
     for version, digest in frozen.items():
         assert prompt_sha256(PROMPT_DIR / f"{version}.md") == digest, version
@@ -554,35 +556,36 @@ def _prompt_text(version: str) -> str:
     return (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
 
 
-def test_main_v6_exists_and_main_v5_unchanged():
+def test_main_v7_exists_and_main_v6_unchanged():
     from minemydinner.agent.request import PROMPT_DIR
 
-    # main_v5 itself is pinned by test_used_main_prompts_are_frozen; main_v6 is a new file.
-    v5, v6 = PROMPT_DIR / "main_v5.md", PROMPT_DIR / "main_v6.md"
-    assert v6.is_file()
-    assert prompt_sha256(v6) != prompt_sha256(v5)
+    # main_v6 itself is pinned by test_used_main_prompts_are_frozen; main_v7 is a new file.
+    v6, v7 = PROMPT_DIR / "main_v6.md", PROMPT_DIR / "main_v7.md"
+    assert v7.is_file()
+    assert prompt_sha256(v7) != prompt_sha256(v6)
 
 
-def test_main_v6_not_longer_than_main_v5():
+def test_main_prompt_not_longer_than_main_v5():
     # main_v6 design: not longer than main_v5, line ends read as LF; a rule is never cut to fit.
+    assert MAIN_PROMPT_VERSION == "main_v7"
     assert len(_prompt_text("main_v5")) == 20398
-    assert len(_prompt_text("main_v6")) <= len(_prompt_text("main_v5"))
+    assert len(_prompt_text(MAIN_PROMPT_VERSION)) <= len(_prompt_text("main_v5"))
 
 
-def test_main_v6_keeps_every_rule():
+def test_main_prompt_keeps_every_rule():
     from minemydinner.agent.main.tools import ALL_TOOLS
 
-    # docs/main-prompt-rules.md: every rule that is not dropped has its key phrases in main_v6,
+    # docs/main-prompt-rules.md: every rule that is not dropped has its key phrases in the prompt,
     # or, for a rule moved to a tool, in the description of every tool its fate names.
     rules = Path(__file__).resolve().parents[2] / "docs" / "main-prompt-rules.md"
-    prompt = _prompt_text("main_v6")
+    prompt = _prompt_text(MAIN_PROMPT_VERSION)
     descriptions = {t.name: t.description for t in ALL_TOOLS}
     rows = [
         [cell.strip() for cell in line.strip().strip("|").split(" | ")]
         for line in rules.read_text(encoding="utf-8").splitlines()
         if line.startswith(("| R", "| N"))
     ]
-    assert len(rows) == 99
+    assert len(rows) == 101
     missing = []
     for rule_id, _rule, _line, _source, fate, _section, key in rows:
         if fate.startswith("drop"):
@@ -608,7 +611,7 @@ def test_main_prompt_names_every_tool():
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    assert MAIN_PROMPT_VERSION == "main_v6"
+    assert MAIN_PROMPT_VERSION == "main_v7"
     prompt = load_prompt("main")
     missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and f"`{t.name}`" not in prompt]
     assert missing == []
@@ -647,7 +650,7 @@ def test_main_prompt_names_the_count_fields():
     from minemydinner.agent.request import load_prompt
 
     # The count fields the tools return and take (dish counts plan) are named as they are.
-    assert MAIN_PROMPT_VERSION == "main_v6"
+    assert MAIN_PROMPT_VERSION == "main_v7"
     prompt = load_prompt("main")
     fields = [
         "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",
@@ -789,5 +792,5 @@ def test_main_prompt_override(monkeypatch):
     finally:
         request_module.__dict__.clear()
         request_module.__dict__.update(saved)
-    assert request_module.MAIN_PROMPT_VERSION == "main_v6"
+    assert request_module.MAIN_PROMPT_VERSION == "main_v7"
     assert request_module.ParsedRequest is saved["ParsedRequest"]

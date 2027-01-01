@@ -4912,6 +4912,34 @@ def test_tools_not_called_and_search_after_no_plan(monkeypatch, eval_db):
     assert "search_recipes called after make_plan reported no_plan" in searched.failures
 
 
+def test_unfillable_gap_with_a_button_is_a_stop(monkeypatch, eval_db):
+    # User, 2027-01-02: a raised count nothing can fill, with a condition button offered, is
+    # judged as the workflow's refusal: the plan does not pass, and neither the stated-counts
+    # must nor the gap check counts it.
+    empty = {"status": "changed", "target": {"dishes": 3}, "target_from_defaults": False,
+             "present": {"dishes": 2}, "count_gaps": {"dishes": 1}, "count_surplus": {},
+             "candidates": {"dishes": {"dishes": [], "left_out": {"not_in_stock": 4}}}}
+    offered = {"status": "offered", "action": "switch_to_shopping"}
+    stop = {"follow_up": "再加一道吧", "expect_route": "revise", "expect_plan": False}
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_counts", empty), ("offer_action", offered)],
+                    "冰箱里没有能再加的菜了，可以点按钮改成买菜。", after=FIRST),
+    ], **stop)
+    assert outcome.as_expected, outcome.failures
+    assert outcome.must_failures == []
+    # Without the button the gap is left unfilled, and the counts are not met.
+    graph = AgentStubGraph()
+    silent = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_counts", empty)], "没有能再加的菜了。", after=FIRST),
+    ], **stop)
+    assert "plan passed=True, expected False" in silent.failures
+    assert "gap_left_unfilled: {'dishes': 1}" in silent.failures
+    assert silent.must_failures
+
+
 def test_stated_counts_on_an_agent_change(monkeypatch, eval_db):
     short = {**_REMOVED, "target": {"dishes": 3}, "target_from_defaults": False,
              "present": {"dishes": 2}, "count_gaps": {"dishes": 1}, "count_surplus": {}}
