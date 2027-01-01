@@ -241,6 +241,16 @@ _FEWER_DISHES_CODES = {
 }
 
 
+def meal_total(spec: dict) -> int:
+    """The meal's total dish count (the sides are part of `dishes`)."""
+    return sum(spec.get(n, 0) for n in ("dishes", "soups", "staples", "desserts", "snacks"))
+
+
+def states_split(spec: dict) -> bool:
+    """Whether the spec states a meat or vegetable count."""
+    return spec.get("meat_dishes") is not None or spec.get("vegetable_dishes") is not None
+
+
 def next_actions(
     spec: dict,
     reasons: list[str],
@@ -252,7 +262,7 @@ def next_actions(
     when given, relax_split needs a meat or vegetable category among them."""
     codes = set(reasons) | set(unmet_codes)
     fridge = spec["mode"] == "fridge_only"
-    total = sum(spec.get(n, 0) for n in ("dishes", "soups", "staples", "desserts", "snacks"))
+    total = meal_total(spec)
     chosen: set[str] = set()
     if fridge and codes & {"empty_inventory", "not_enough_dishes", "named_ingredient", "H1", "H2"}:
         chosen.add("switch_to_shopping")
@@ -260,8 +270,7 @@ def next_actions(
         chosen.add("fewer_dishes")
     if codes & {"time_limit", "H6"}:
         chosen.add("drop_time_limit")
-    names_split = spec.get("meat_dishes") is not None or spec.get("vegetable_dishes") is not None
-    if names_split:
+    if states_split(spec):
         if short_categories is None:
             side_short = bool(codes & {"not_enough_in_library", "not_enough_dishes"})
         else:

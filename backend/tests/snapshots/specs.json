@@ -1721,23 +1721,37 @@
       },
       {
         "name": "offer_action",
-        "description": "Show a button under your reply. action: import_recipes, the button that opens the recipe import page, for a dish the user named that the library does not have; dish: that dish's name as the user said it. The plan is not changed. no_plan when the current plan has no dishes: nothing is shown.",
+        "description": "Show a button under your reply. The plan is not changed until the user presses it. Offer a condition button after a refused change or an unmet wish whose facts name the condition. action: switch_to_shopping, allow buying ingredients (a dish refused as not_in_stock, or a fridge meal that falls short); drop_time_limit (a dish refused as over_time_limit); relax_split, any mix of meat and vegetable dishes (a side count that cannot be met); fewer_dishes, one dish fewer (the meal cannot be filled); relax_named, no longer require the named ingredients (no dish can use them); import_recipes, the button that opens the recipe import page, for a dish the user named that the library does not have. dish: only for import_recipes, that dish's name as the user said it. not_applicable: the button does not fit the current plan. no_plan: the current plan has no dishes. problem: import_recipes without dish. Only offered shows a button.",
         "args": {
-          "description": "Show a button under your reply. action: import_recipes, the button that opens the recipe import page, for a dish the user named that the library does not have; dish: that dish's name as the user said it. The plan is not changed. no_plan when the current plan has no dishes: nothing is shown.",
+          "description": "Show a button under your reply. The plan is not changed until the user presses it. Offer a condition button after a refused change or an unmet wish whose facts name the condition. action: switch_to_shopping, allow buying ingredients (a dish refused as not_in_stock, or a fridge meal that falls short); drop_time_limit (a dish refused as over_time_limit); relax_split, any mix of meat and vegetable dishes (a side count that cannot be met); fewer_dishes, one dish fewer (the meal cannot be filled); relax_named, no longer require the named ingredients (no dish can use them); import_recipes, the button that opens the recipe import page, for a dish the user named that the library does not have. dish: only for import_recipes, that dish's name as the user said it. not_applicable: the button does not fit the current plan. no_plan: the current plan has no dishes. problem: import_recipes without dish. Only offered shows a button.",
           "properties": {
             "action": {
-              "const": "import_recipes",
+              "enum": [
+                "import_recipes",
+                "switch_to_shopping",
+                "drop_time_limit",
+                "relax_split",
+                "fewer_dishes",
+                "relax_named"
+              ],
               "title": "Action",
               "type": "string"
             },
             "dish": {
-              "title": "Dish",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Dish"
             }
           },
           "required": [
-            "action",
-            "dish"
+            "action"
           ],
           "title": "offer_action",
           "type": "object"
@@ -3451,7 +3465,7 @@
     }
   },
   "versions": {
-    "main": "10ab55a6c036",
+    "main": "0aa4e3431475",
     "planner": "879ee251b6eb",
     "picker": "8af3a84018f5",
     "parse": "d6b748c00cfe",

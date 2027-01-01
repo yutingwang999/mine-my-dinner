@@ -26,13 +26,14 @@ from sqlalchemy.orm import Session
 from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.change_text import carried_overrides
 from minemydinner.agent.edits import find_conflicts, locked_ids
-from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
+from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps, reply_card
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
 from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
 from minemydinner.agent.main.tool_message import has_dishes
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools_action import not_applicable
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
 from minemydinner.agent.main.tools_change import CHANGE_PLAN
 from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
@@ -227,13 +228,20 @@ def is_solo_call(call: dict) -> bool:
     return call["name"] in SOLO_TOOLS
 
 
-def _with_actions(card: dict | None, actions: list[str]) -> dict | None:
-    """A copy of `card` that also offers `actions`; None when it has no dishes (such a card
-    offers no button for them)."""
-    if not has_dishes(card):
-        return None
+def _with_actions(card: dict, actions: list[str]) -> dict:
+    """A copy of `card` that also offers `actions`."""
     offered = dict.fromkeys([*(card.get("next_actions") or []), *actions])
     return {**card, "next_actions": list(offered)}
+
+
+def _current_copy(state: dict) -> dict | None:
+    """The current plan as a reply card that kept its plan, with the thread's request, so a
+    button pressed on it revises this plan (`button_request`); None without dishes."""
+    plan = state.get("current_plan")
+    if not has_dishes(plan):
+        return None
+    request = state.get("plan_request") or state.get("request")
+    return reply_card(plan, request, plan_kept=True)
 
 
 class TurnStartMiddleware(AgentMiddleware):
@@ -570,8 +578,14 @@ class FinishTurnMiddleware(AgentMiddleware):
         elif state.get("turn_actions") and not limited:
             # On the turn's card, else on a copy of the current plan (no new plan version).
             # A limit reply says the turn did not finish: no card of it offers anything.
-            shown = card if card is not None else state.get("current_plan")
-            card = _with_actions(shown, state["turn_actions"]) or card
+            shown = card if card is not None else _current_copy(state)
+            if has_dishes(shown):
+                # A later step of the turn may have lifted what a button would lift.
+                actions = [
+                    a for a in state["turn_actions"] if not_applicable(shown["spec"], a) is None
+                ]
+                if actions:
+                    card = _with_actions(shown, actions)
         if card is not None:
             update["reply_plans"] = {**(state.get("reply_plans") or {}), reply.id: card}
         passed = not limited and not problems

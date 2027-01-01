@@ -580,6 +580,9 @@ scenarios:
     expect_no_question: true
     expect_wish_unmet: false
     expect_tools_not_called: [change_counts]
+    agent_expect:
+      expect_request_kept: []
+    agent_why: "User, 2027-01-01: the main agent keeps no request query; after the shopping button it makes the refused seafood change again (main_v5), so only the query check is dropped."
     max_model_calls: 18
     expect: No fish or shrimp at home, so the change fails and offers shopping; the button keeps the wish, and a seafood dish to buy for replaces the meat dish or joins the plan.
   - name: button_fewer_after_failed_add

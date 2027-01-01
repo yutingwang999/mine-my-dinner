@@ -57,8 +57,8 @@ Counts per section (2027-01-01; every row recounted from the status tags):
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
 | Deferred from the main agent favourites plan | 11 | 0 | 0 | 2 |
 | Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
-| Deferred from the main agent tools decoupling plan | 13 | 0 | 0 | 13 |
-| **Total** | **374** | **48** | **12** | **189** |
+| Deferred from the main agent tools decoupling plan | 14 | 0 | 0 | 13 |
+| **Total** | **375** | **48** | **12** | **189** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1737,6 +1737,7 @@ Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agen
 - `Open` **"At least one meat dish" through `make_plan` drops the default soup (Task 7 fix round 1b) (→ the next touch of `make_plan`'s counts).** `change_counts` `set` keeps the soups and other categories when only bounded sides are stated; `make_plan` (`apply_defaults`, `agent/request.py`, shared with the workflow) takes every unstated category as 0 once any count is stated.
 - `Open` **The card copied for an offered button carries the earlier turn's content (Task 8) (→ after the browser check of this plan, if the user sees it).** With no card of its own, the turn's reply gets a copy of `current_plan`. (1) After a hand edit that copy is `edited`, so the chat page puts `noteForOriginal` under a reply written for the edited plan (the workflow's unchanged card does the same). (2) The copy repeats the earlier card's reasons, unmet entries and notes.
   - Status (2027-01-01): both still open; the main agent tools decoupling plan, Task 10, changed only how the evaluation reads the copy (see the closed item on scoring it).
+- `Open` **Redoing a blocked change after a condition button (Task 10b re-review) (→ the paid rounds of this plan, Task 11: watch the `button_*` agent runs).** Earlier turns' tool results reach the model as omitted, so after a press it sees only its earlier call arguments and reply, not the `refused` entry. Watch for: a press followed by no `change_plan`; a `change_plan` with an id no search in the thread returned; an old wish re-applied after a button that lifted nothing (a fresh `make_plan` card's own buttons, `fewer_dishes`, `relax_split`). If they show, have `apply_button`'s result carry the offering turn's refused entries (facts by code).
 - `Open` **The gap check's edges (Task 10 review) (→ the next touch of `evaluation/agent_turn.py` or the planning evaluation test stubs).** (1) A turn that paused on a card, was resumed, and then left a `count_gaps` entry is not a `gap_left_unfilled` miss, as the design words it (a question is a pausing card). (2) The `_stub_drive` stub in `tests/test_planning_eval.py` adds a transcript entry only for a step that asked, so only the newer `_drive` test checks that the last entry is the judged turn.
 
 <details>

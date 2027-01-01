@@ -97,8 +97,9 @@ def copied_card(values: Mapping) -> bool:
     current plan made to show an offered button: the turn offered an action and none of its
     tools made a card (`FinishTurnMiddleware`). Such a card's dishes and reasons are an
     earlier turn's. Read from the turn's own fields, since a plan-writing call that was
-    refused makes no card either. Also true after a guarantee rollback or a limit stop, where
-    no copy was shown and the reply has no card, so nothing is read from it anyway."""
+    refused makes no card either. Also true after a guarantee rollback or a limit stop, or when
+    no offered button applied at the turn's end, where no copy was shown and the reply has no
+    card, so nothing is read from it anyway."""
     return bool(values.get("turn_actions")) and values.get("turn_card") is None
 
 
