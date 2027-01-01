@@ -243,13 +243,14 @@ def test_resume_writes_no_second_line(env, session, veg):
     _one_note_line(env, session, out, veg, ["rating", "note"])
 
 
-def test_resume_after_confirm_conflicts(env, session, veg):
+def test_resume_after_change_plan_confirm(env, session, veg):
     me = self_diner(session)
     rule(session, me.id, "allergy", allergen="crustaceans")
+    stock(session, "海米", level="plenty")
     crab = make_recipe(session, "葱姜炒河蟹", "meat dish", [L("海米")])
     planned(env, veg)
     both = calls(
-        call("confirm_conflicts", {"add": [crab.id]}),
+        call("change_plan", {"add": [crab.id], "confirm": True}),
         call("save_note", note_on(veg)),
     )
     out = say(env, "白菜下次少放盐；蟹也加上", [both, AIMessage("Added.")])
@@ -257,7 +258,7 @@ def test_resume_after_confirm_conflicts(env, session, veg):
     assert asked.value["kind"] == "confirm_conflicts"
     out = resume(env, {"confirm": asked.value["conflicts"]})
     assert final(out).content == "Added."
-    assert payload(out, "confirm_conflicts")["status"] == "changed"
+    assert payload(out, "change_plan")["status"] == "changed"
     assert ids(out["current_plan"]) == [veg.id, crab.id]
     _one_note_line(env, session, out, veg, ["note"])
 

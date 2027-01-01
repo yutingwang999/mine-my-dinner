@@ -141,3 +141,29 @@ def test_main_reports_a_missing_run(tmp_path, capsys):
 
     assert code == 2
     assert "results.jsonl" in capsys.readouterr().err
+
+
+def test_rejudge_applies_gap_check():
+    # Judge inputs as round 10 saved them: no `paused_on_card`, and judged as expected.
+    entry = _entry()
+    inputs = entry["judge_inputs"]
+    del inputs["paused_on_card"]
+    result = {"status": "changed", "count_gaps": {"meat_dishes": 1}, "count_surplus": {},
+              "target_from_defaults": True}
+    inputs["agent_turn"] = [{"name": "change_plan", "result": result, "message": 3}]
+    entry["as_expected"] = True
+
+    report = rejudge([entry], [Scenario(**CHANGED)], TITLES, [])
+
+    failures = ["gap_left_unfilled: {'meat_dishes': 1}"]
+    assert report.rejudged == [Rejudged("swap", "agent", True, False, failures)]
+
+    # A saved run's transcript shows the pause of its last turn, the judged one.
+    entry["transcript"] = [{"asked": ["diners"]}, {"asked": []}]
+    report = rejudge([entry], [Scenario(**CHANGED)], TITLES, [])
+    assert report.rejudged == [Rejudged("swap", "agent", True, False, failures)]
+
+    entry["transcript"] = [{"asked": []}, {"asked": ["confirm_conflicts"]}]
+    report = rejudge([entry], [Scenario(**CHANGED)], TITLES, [])
+    assert report.rejudged == [Rejudged("swap", "agent", True, True, [])]
+    assert "paused_on_card" not in inputs

@@ -4,14 +4,16 @@ import pytest
 from langchain.tools import ToolRuntime
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.store.memory import InMemoryStore
+from pydantic import ValidationError
 
 from minemydinner.agent.main.state import MainDeps, MainState
-from minemydinner.agent.main.tools_read import READ_TOOLS, resolve_dish_type
+from minemydinner.agent.main.tools_read import READ_TOOLS
 from minemydinner.agent.middleware import CallLayerMiddleware
 from minemydinner.memory.store import add_note
 from minemydinner.models import Rating
-from minemydinner.agent.records import PlanningRecorder, load_run
 from minemydinner.constants import DISH_TYPES
+from minemydinner.agent.records import PlanningRecorder, load_run
+from minemydinner.dish_types import PLANNER_DISH_TYPES, STORED_DISH_TYPES
 from tests.agentfakes import ScriptedChatModel, make_llm_client
 from tests.planningfakes import (
     FakeEmbedClient,
@@ -22,6 +24,7 @@ from tests.planningfakes import (
     self_diner,
 )
 from tests.recipefakes import seeded  # noqa: F401
+from tests.test_main_engine import call, calls, env, say, tool_results, veg  # noqa: F401
 
 TOOLS = {t.name: t for t in READ_TOOLS}
 
@@ -136,48 +139,57 @@ def test_main_search_hit_has_seeded_note(session, seeded, invoke):  # noqa: F811
     assert hit["notes"] == [{"text": "Too salty last time", "complaint": True}]
 
 
-def test_dish_type_exact_values(session, seeded, invoke):  # noqa: F811
-    for value in DISH_TYPES:
-        assert resolve_dish_type(value) == (value, True)
-    for value in (None, "", "  "):
-        assert resolve_dish_type(value) == (None, True)
-    make_recipe(session, "番茄蛋汤", lines=[L("小白菜")], dish_type="soup")
+def test_search_dish_type_is_an_enum():
+    schema = TOOLS["search_recipes"].tool_call_schema.model_json_schema()
+    (enum, null) = schema["properties"]["dish_type"]["anyOf"]
+    assert tuple(enum["enum"]) == STORED_DISH_TYPES == (*PLANNER_DISH_TYPES, "other")
+    assert set(STORED_DISH_TYPES) == set(DISH_TYPES)
+    assert null == {"type": "null"}
+
+
+def test_search_filters_by_dish_type(session, seeded, invoke):  # noqa: F811
+    soup = make_recipe(session, "番茄蛋汤", lines=[L("小白菜")], dish_type="soup")
     make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
-    soup = invoke("search_recipes", {"dish_type": "soup"}, raw=True)
-    assert len(json.loads(soup)["hits"]) == 1
-    assert invoke("search_recipes", {"dish_type": "Soup"}, raw=True) == soup
+    result = invoke("search_recipes", {"dish_type": "soup"})
+    assert [hit["id"] for hit in result["hits"]] == [soup.id]
+    assert len(invoke("search_recipes", {"dish_type": None})["hits"]) == 2
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        ("meat", "meat dish"),
-        ("MEAT", "meat dish"),
-        ("meat dishes", "meat dish"),
-        ("汤", "soup"),
-        (" Soups ", "soup"),
-        ("veg", "vegetable dish"),
-        ("vegetables", "vegetable dish"),
-        ("主食", "staple food"),
-        ("staples", "staple food"),
-        ("desserts", "dessert"),
-        ("小吃", "snack"),
-        ("Other", "other"),
-        (" other ", "other"),
-    ],
-)
-def test_dish_type_words(value, expected):
-    assert resolve_dish_type(value) == (expected, True)
+def test_search_finds_an_other_dish(session, seeded, invoke):  # noqa: F811
+    sauce = make_recipe(session, "蘸料汁", lines=[L("小白菜")], dish_type="other")
+    make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
+    result = invoke("search_recipes", {"dish_type": "other"})
+    assert [hit["id"] for hit in result["hits"]] == [sauce.id]
 
 
-@pytest.mark.parametrize("value", ["甜点", "fish", "s", "es", "dish", "foods"])
-def test_dish_type_unknown_word(value, session, seeded, invoke, monkeypatch):  # noqa: F811
-    def no_search(*args, **kwargs):
-        raise AssertionError("search_recipes must not run")
+@pytest.mark.parametrize("value", ["meat", "汤", "Other", "Soup", ""])
+def test_search_rejects_a_value_outside_the_enum(value, session, seeded, invoke):  # noqa: F811
+    with pytest.raises(ValidationError):
+        invoke("search_recipes", {"dish_type": value})
 
-    monkeypatch.setattr("minemydinner.agent.main.tools_read.search_recipes", no_search)
-    assert resolve_dish_type(value) == (None, False)
-    assert invoke("search_recipes", {"dish_type": value}) == {
-        "error": "unknown_dish_type",
-        "dish_types": ["meat dish", "vegetable dish", "soup", "staple food", "dessert", "snack"],
-    }
+
+def test_a_value_outside_the_enum_goes_back_to_the_model(env, veg):  # noqa: F811
+    search = calls(call("search_recipes", {"dish_type": "meat"}))
+    out = say(env, "有什么荤菜", [search, AIMessage("Ok.")])
+    (message,) = tool_results(out, "search_recipes")
+    assert message.status == "error"
+    assert "meat dish" in message.content
+    assert out["messages"][-1].content == "Ok."
+
+
+def test_get_recipe_has_rating_and_notes(session, seeded, invoke):  # noqa: F811
+    noted = make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
+    plain = make_recipe(session, "番茄炒蛋", lines=[L("番茄")])
+    session.add(Rating(recipe_id=noted.id, score=4))
+    session.flush()
+    store = InMemoryStore()
+    add_note(store, noted.id, "咸了，减盐", "chat", None, complaint=True)
+    result = invoke("get_recipe", {"recipe_id": noted.id}, store=store)
+    assert result["rating"] == 4
+    hit = next(
+        h for h in invoke("search_recipes", store=store)["hits"] if h["id"] == noted.id
+    )
+    assert result["notes"] == hit["notes"] and result["notes"][0]["text"] == "咸了，减盐"
+    bare = invoke("get_recipe", {"recipe_id": plain.id}, store=store)
+    assert (bare["rating"], bare["notes"]) == (None, [])
+    assert "memory_unavailable" not in bare

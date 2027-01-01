@@ -141,6 +141,7 @@ def apply_button_tool(runtime: ToolRuntime[MainDeps]) -> Command:
             request=request,
             target=target,
             locale=state.get("locale") or "en",
+            client=runtime.context.client,
         )
     message = tool_message(runtime, {**condition_payload(change), "button": action})
     if change.card is None:

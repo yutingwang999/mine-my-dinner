@@ -26,14 +26,16 @@ from sqlalchemy.orm import Session
 from minemydinner.agent.card_text import is_zh
 from minemydinner.agent.change_text import carried_overrides
 from minemydinner.agent.edits import find_conflicts, locked_ids
-from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps
+from minemydinner.agent.graph import PERSISTENT_KEYS, GraphDeps, reply_card
 from minemydinner.agent.labels import LabelContext, LabelTable, labels_scope, load_label_context
 from minemydinner.agent.main.context import context_block, eater_constraints, self_diner_id
 from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.state import merge_labels
+from minemydinner.agent.main.tool_message import has_dishes
 from minemydinner.agent.main.tools import MAIN_TOOLS_VERSION
+from minemydinner.agent.main.tools_action import not_applicable
 from minemydinner.agent.main.tools_button import APPLY_BUTTON, BUTTON_CALL_PREFIX, pressed
-from minemydinner.agent.main.tools_change import CHANGE_PLAN, CONFIRM_CONFLICTS
+from minemydinner.agent.main.tools_change import CHANGE_PLAN
 from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
 from minemydinner.agent.main.tools_counts import CHANGE_COUNTS
 from minemydinner.agent.main.tools_diners import CHANGE_DINERS
@@ -66,7 +68,8 @@ GUARANTEE_REPLY = {
 # Tools that raise interrupts: they run alone among non-memory calls. A memory call may run
 # beside one: a resume never runs a sibling twice, and if one is ever run again (a crash before
 # its result is saved), it writes nothing.
-SOLO_TOOLS = {MAKE_PLAN, CONFIRM_CONFLICTS, CHANGE_DINERS, APPLY_BUTTON}
+# `change_plan` raises one only with `confirm` (`is_solo_call`).
+SOLO_TOOLS = {MAKE_PLAN, CHANGE_DINERS, APPLY_BUTTON}
 # The memory tools that write a rule or allergy line: the line may fix the current plan
 # (`tools_memory._fix_plan`), and a plan made or changed after it must follow it. Of one model
 # message the first of them runs, and the message's other plan-writing and solo calls do not.
@@ -76,7 +79,6 @@ RULE_TOOLS = frozenset({SAVE_RULE, OFFER_ALLERGY})
 PLAN_WRITING_TOOLS = {
     MAKE_PLAN,
     CHANGE_PLAN,
-    CONFIRM_CONFLICTS,
     CHANGE_CONDITIONS,
     CHANGE_COUNTS,
     CHANGE_DINERS,
@@ -218,10 +220,28 @@ def turn_rule_targets(session: Session, thread_id: str, messages: list) -> set[t
     return memory_rule_targets(written)
 
 
-def turn_memory_targets(session: Session, thread_id: str, index: int) -> set[tuple]:
-    """The rule targets the memory line of a user message holds (offered, confirmed, applied
-    or known), for the diner card's `memory_line` marks."""
-    return memory_rule_targets(_turn_decisions(session, thread_id, index))
+def is_solo_call(call: dict) -> bool:
+    """Whether a tool call can raise an interrupt, so it runs alone (`SOLO_TOOLS`)."""
+    if call["name"] == CHANGE_PLAN:
+        # Any truthy `confirm` (even the string "false") counts: err toward running it alone.
+        return bool((call.get("args") or {}).get("confirm"))
+    return call["name"] in SOLO_TOOLS
+
+
+def _with_actions(card: dict, actions: list[str]) -> dict:
+    """A copy of `card` that also offers `actions`."""
+    offered = dict.fromkeys([*(card.get("next_actions") or []), *actions])
+    return {**card, "next_actions": list(offered)}
+
+
+def _current_copy(state: dict) -> dict | None:
+    """The current plan as a reply card that kept its plan, with the thread's request, so a
+    button pressed on it revises this plan (`button_request`); None without dishes."""
+    plan = state.get("current_plan")
+    if not has_dishes(plan):
+        return None
+    request = state.get("plan_request") or state.get("request")
+    return reply_card(plan, request, plan_kept=True)
 
 
 class TurnStartMiddleware(AgentMiddleware):
@@ -260,6 +280,7 @@ class TurnStartMiddleware(AgentMiddleware):
         update: dict[str, Any] = {
             "turn_start": len(messages),
             "turn_card": None,
+            "turn_actions": None,
             "turn_run_id": run_id,
             "turn_before": {key: state.get(key) for key in TURN_SNAPSHOT_KEYS},
         }
@@ -445,9 +466,9 @@ class SoloToolMiddleware(AgentMiddleware):
       plan-writing, solo and `save_plan` calls (other rule calls included; `WAITS_FOR_RULE`)
       are not run, so a plan is never made, changed or saved on a snapshot the rule has not
       fixed.
-    - Otherwise, a tool in `SOLO_TOOLS` runs alone among the non-memory calls: the message's
-      other non-memory calls are not run. Of the calls in `PLAN_WRITING_TOOLS` only the first
-      runs, so two tools never write the plan in the same step.
+    - Otherwise, a solo call (`is_solo_call`) runs alone among the non-memory calls: the
+      message's other non-memory calls are not run. Of the calls in `PLAN_WRITING_TOOLS`
+      only the first runs, so two tools never write the plan in the same step.
     - The other memory calls (ratings, notes, preferences, which touch no plan) are never
       refused: their writes are serialized and idempotent per call id (`tools_memory`)."""
 
@@ -475,14 +496,14 @@ class SoloToolMiddleware(AgentMiddleware):
                 return handler(request)
             if call["name"] in MEMORY_TOOL_NAMES:
                 return handler(request)
-            solo = next((c for c in message.tool_calls if c["name"] in SOLO_TOOLS), None)
+            solo = next((c for c in message.tool_calls if is_solo_call(c)), None)
             if solo is not None and solo["id"] != call["id"]:
                 return ToolMessage(
                     f"Not run: {solo['name']} must be called alone. Call this again after it.",
                     tool_call_id=call["id"],
                     name=call["name"],
                 )
-            # A solo tool wins: it runs, and every other call is refused above.
+            # A solo call wins: it runs, and every other call is refused above.
             writer = next(
                 (c for c in message.tool_calls if c["name"] in PLAN_WRITING_TOOLS), None
             )
@@ -510,8 +531,8 @@ def _library_limit(message: Any) -> bool:
 
 class FinishTurnMiddleware(AgentMiddleware):
     """The end of the turn. A turn a limit ended gets the fixed limit reply; a plan that fails
-    the guarantee check is put back and the reply says so; the turn's card is attached to
-    the final reply; the turn's record is finished."""
+    the guarantee check is put back and the reply says so; the turn's card (with the actions
+    the turn offered) is attached to the final reply; the turn's record is finished."""
 
     def __init__(self, deps: GraphDeps) -> None:
         super().__init__()
@@ -554,6 +575,17 @@ class FinishTurnMiddleware(AgentMiddleware):
             card = None
             recorder.add_event(run_id, {"kind": "guarantee", "problems": problems})
             reply = reply.model_copy(update={"content": _text(locale, GUARANTEE_REPLY)})
+        elif state.get("turn_actions") and not limited:
+            # On the turn's card, else on a copy of the current plan (no new plan version).
+            # A limit reply says the turn did not finish: no card of it offers anything.
+            shown = card if card is not None else _current_copy(state)
+            if has_dishes(shown):
+                # A later step of the turn may have lifted what a button would lift.
+                actions = [
+                    a for a in state["turn_actions"] if not_applicable(shown["spec"], a) is None
+                ]
+                if actions:
+                    card = _with_actions(shown, actions)
         if card is not None:
             update["reply_plans"] = {**(state.get("reply_plans") or {}), reply.id: card}
         passed = not limited and not problems

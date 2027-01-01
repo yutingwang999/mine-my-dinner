@@ -10,10 +10,11 @@ from typing import Annotated, Any, Literal, Union
 from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, tool
 from langgraph.types import Command
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from minemydinner.agent.default_table import load_default_table
 from minemydinner.agent.graph import live_plan
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE
 from minemydinner.agent.main.conditions import condition_change
 from minemydinner.agent.main.counts import (
     AddCounts,
@@ -26,31 +27,48 @@ from minemydinner.agent.main.counts import (
     Side,
     SwapSide,
     apply_count_change,
+    check_bounds,
     current_target,
 )
 from minemydinner.agent.main.plan_counts import present_counts
 from minemydinner.agent.main.state import MainDeps
 from minemydinner.agent.main.tool_message import has_dishes, no_plan_command, tool_message
 from minemydinner.agent.main.tools_conditions import condition_payload, condition_update
+from minemydinner.planning.composition import Bound
 
 CHANGE_COUNTS = "change_counts"
 _COUNT = "Exact number of {}; leave out to keep it."
+_SIDE = "Number of {}, exact unless {} says otherwise; leave out to keep it."
+_SIDE_BOUND = (
+    "How {} binds: at_least or at_most when the user says so; leave out for an exact number."
+)
 
 
 class SetArg(BaseModel):
-    """Exact counts the user states. A total frees the meat/vegetable split unless sides are
-    given with it."""
+    """Counts the user states. A total frees the meat/vegetable split unless sides are given
+    with it. A side with a bound and no total leaves the total as it is."""
 
     op: Literal["set"]
     dishes: int | None = Field(default=None, ge=0, description=_COUNT.format("main dishes"))
-    meat_dishes: int | None = Field(default=None, ge=0, description=_COUNT.format("meat dishes"))
+    meat_dishes: int | None = Field(
+        default=None, ge=0, description=_SIDE.format("meat dishes", "meat_bound")
+    )
     vegetable_dishes: int | None = Field(
-        default=None, ge=0, description=_COUNT.format("vegetable dishes")
+        default=None, ge=0, description=_SIDE.format("vegetable dishes", "vegetable_bound")
+    )
+    meat_bound: Bound | None = Field(default=None, description=_SIDE_BOUND.format("meat_dishes"))
+    vegetable_bound: Bound | None = Field(
+        default=None, description=_SIDE_BOUND.format("vegetable_dishes")
     )
     soups: int | None = Field(default=None, ge=0, description=_COUNT.format("soups"))
     staples: int | None = Field(default=None, ge=0, description=_COUNT.format("staples"))
     desserts: int | None = Field(default=None, ge=0, description=_COUNT.format("desserts"))
     snacks: int | None = Field(default=None, ge=0, description=_COUNT.format("snacks"))
+
+    @model_validator(mode="after")
+    def _bounds_have_counts(self) -> "SetArg":
+        check_bounds(self)
+        return self
 
 
 class AddArg(BaseModel):
@@ -115,8 +133,10 @@ def count_op(arg: SetArg | AddArg | RemoveArg | SwapArg | RelaxSplitArg) -> Coun
     description=(
         "Change how many dishes the meal asks for, only when the user says so. add/remove move "
         'the total with the side ("再加一道荤菜" = add meat_dishes 1); swap keeps the total '
-        '("把一道素菜换成荤菜"); set gives exact numbers ("一共做 4 道"); relax_split frees '
-        "meat/vegetable. Ask the user instead of calling this for a vague wish."
+        '("把一道素菜换成荤菜"); set gives stated numbers ("一共做 4 道"; "至少一道荤菜" is '
+        "meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the "
+        "user instead of calling this for a vague wish. A result with count_gaps carries "
+        "candidates: fitting dishes per missing category (" + NO_OTHER_DISH_NOTE + ")."
     ),
 )
 def change_counts_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command:
@@ -143,6 +163,7 @@ def change_counts_tool(runtime: ToolRuntime[MainDeps], **fields: Any) -> Command
             request=dict(state.get("plan_request") or {}),
             target=target,
             locale=state.get("locale") or "en",
+            client=runtime.context.client,
         )
     message = tool_message(runtime, condition_payload(change))
     if change.card is None:

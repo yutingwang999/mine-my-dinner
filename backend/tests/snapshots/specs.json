@@ -22,6 +22,15 @@
             "dish_type": {
               "anyOf": [
                 {
+                  "enum": [
+                    "meat dish",
+                    "vegetable dish",
+                    "soup",
+                    "staple food",
+                    "dessert",
+                    "snack",
+                    "other"
+                  ],
                   "type": "string"
                 },
                 {
@@ -65,9 +74,9 @@
       },
       {
         "name": "get_recipe",
-        "description": "Read one recipe: lines, cookware, tags, and a short steps summary. Returns {\"error\": \"not_found\"} for an unknown id.",
+        "description": "Read one recipe: lines, cookware, tags, and a short steps summary, with rating (the user's score 1-5, or null) and notes (the dish's newest notes, as in search_recipes). Returns {\"error\": \"not_found\"} for an unknown id.",
         "args": {
-          "description": "Read one recipe: lines, cookware, tags, and a short steps summary. Returns {\"error\": \"not_found\"} for an unknown id.",
+          "description": "Read one recipe: lines, cookware, tags, and a short steps summary, with rating (the user's score 1-5, or null) and notes (the dish's newest notes, as in search_recipes). Returns {\"error\": \"not_found\"} for an unknown id.",
           "properties": {
             "recipe_id": {
               "title": "Recipe Id",
@@ -93,7 +102,7 @@
       },
       {
         "name": "make_plan",
-        "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used.",
+        "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used. not_on_allergen_list (only when there are any): stated allergies that are not on the fixed allergen list; they are avoided as foods instead. With favourites set: favourites_left_out lists the user's favourites that this meal's conditions leave out, each with its title and reason (a rule's also names the diners and rules); the reply need not name them. favourites_none true: no favourite was found for this meal's dish types (the user may have favourites of other dish types only).",
         "args": {
           "$defs": {
             "AvoidItem": {
@@ -383,7 +392,7 @@
                   "title": "Exclude Recent Days"
                 },
                 "meal_avoid": {
-                  "description": "Ingredients or ingredient groups the user does not want at this meal only (\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to query) and never a lasting rule of a person (\"我不吃肉\" goes to self_rules).",
+                  "description": "Ingredients or ingredient groups the user does not want at this meal only (\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to query) and never a lasting rule of a person (\"我不吃肉\" is saved with save_rule).",
                   "items": {
                     "type": "string"
                   },
@@ -434,14 +443,14 @@
                 "self_rules": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/StatedRules"
+                      "$ref": "#/$defs/SelfDietWords"
                     },
                     {
                       "type": "null"
                     }
                   ],
                   "default": null,
-                  "description": "Allergies, avoided ingredients, or diet words the user states for themselves; null when none. Taste preferences go to query, never to avoid."
+                  "description": "Diet words the user states for themselves; null when none. Their own allergies and avoided foods are never here: they go to offer_allergy and save_rule."
                 },
                 "favourites": {
                   "anyOf": [
@@ -484,6 +493,22 @@
                 "category"
               ],
               "title": "ReadAvoidGroup",
+              "type": "object"
+            },
+            "SelfDietWords": {
+              "description": "The diet words the user states about themselves for this meal.",
+              "properties": {
+                "diet_words": {
+                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "title": "Diet Words",
+                  "type": "array"
+                }
+              },
+              "title": "SelfDietWords",
               "type": "object"
             },
             "StatedFriendRules": {
@@ -602,54 +627,9 @@
               },
               "title": "StatedGuest",
               "type": "object"
-            },
-            "StatedRules": {
-              "description": "Rules the user stated in the chat for one person. Nothing here applies before the\ndiner card is confirmed.",
-              "properties": {
-                "allergens": {
-                  "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
-                  "items": {
-                    "enum": [
-                      "crustaceans",
-                      "shellfish",
-                      "fish",
-                      "egg",
-                      "milk",
-                      "peanut",
-                      "tree nut",
-                      "soy",
-                      "wheat",
-                      "sesame"
-                    ],
-                    "type": "string"
-                  },
-                  "title": "Allergens",
-                  "type": "array"
-                },
-                "avoid": {
-                  "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
-                  "items": {
-                    "$ref": "#/$defs/AvoidItem"
-                  },
-                  "maxItems": 10,
-                  "title": "Avoid",
-                  "type": "array"
-                },
-                "diet_words": {
-                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "maxItems": 5,
-                  "title": "Diet Words",
-                  "type": "array"
-                }
-              },
-              "title": "StatedRules",
-              "type": "object"
             }
           },
-          "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used.",
+          "description": "Plan a whole new meal with the planner. Call it alone, never beside another tool. brief: what the user wants, in your words, quoting the user. The brief also says how this meal uses the user's memory (ratings, notes, preferences) when the user's words bear on it, for example when today's wish differs from a stored preference. request: only what the user stated; leave the rest null, code fills defaults and lists them in defaults_used. Returns {\"status\": \"needs_answers\", \"fields\", \"problem\"} when the user must answer first (ask in your reply), or the plan: status planned, closest (some rules not met) or no_plan, the dishes, the planner's note, unmet rules, reasons (shortfalls that stopped planning), missing ingredients and the defaults used. not_on_allergen_list (only when there are any): stated allergies that are not on the fixed allergen list; they are avoided as foods instead. With favourites set: favourites_left_out lists the user's favourites that this meal's conditions leave out, each with its title and reason (a rule's also names the diners and rules); the reply need not name them. favourites_none true: no favourite was found for this meal's dish types (the user may have favourites of other dish types only).",
           "properties": {
             "brief": {
               "title": "Brief",
@@ -679,7 +659,7 @@
       },
       {
         "name": "change_plan",
-        "description": "Change the current plan by dish ids. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message that ask to drop a locked dish; a locked dish is removed only with them. You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Returns status changed (the dishes now, refused ids with reasons, and problems: rules the plan no longer meets), unchanged (everything refused), no_plan, or needs_confirmation: a dish to add breaks a diner's rule or has unknown allergens. Then nothing changed; ask with confirm_conflicts and the same arguments if the user wants the dish.",
+        "description": "Change the current plan by dish ids. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message, copied exactly; a locked dish is removed only with them. On a fridge-only meal (stated or default) a dish you choose that misses stock is refused not_in_stock, and under a stated time limit one that runs over it is refused over_time_limit; quote also lets a dish the user named in this message through, which then breaks that condition (it is listed in problems: tell the user). You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Each refused entry names the dish (title) and the facts of its reason. Returns status changed (the dishes now, refused dishes with reasons, and problems: rules the plan no longer meets), unchanged (everything refused), no_plan, or needs_confirmation: a dish to add breaks a diner's rule or has unknown allergens. Then nothing changed; if the user wants the dish, call again with the same arguments and confirm true: the user sees the conflicts and confirms or declines, and the result is as above, or status declined (nothing changed). A call with confirm true runs alone. A changed or unchanged result carries candidates for each gap (fitting dishes per missing category; left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them) and surplus_dishes.",
         "args": {
           "$defs": {
             "ReplacePair": {
@@ -702,7 +682,7 @@
               "type": "object"
             }
           },
-          "description": "Change the current plan by dish ids. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message that ask to drop a locked dish; a locked dish is removed only with them. You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Returns status changed (the dishes now, refused ids with reasons, and problems: rules the plan no longer meets), unchanged (everything refused), no_plan, or needs_confirmation: a dish to add breaks a diner's rule or has unknown allergens. Then nothing changed; ask with confirm_conflicts and the same arguments if the user wants the dish.",
+          "description": "Change the current plan by dish ids. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message, copied exactly; a locked dish is removed only with them. On a fridge-only meal (stated or default) a dish you choose that misses stock is refused not_in_stock, and under a stated time limit one that runs over it is refused over_time_limit; quote also lets a dish the user named in this message through, which then breaks that condition (it is listed in problems: tell the user). You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Each refused entry names the dish (title) and the facts of its reason. Returns status changed (the dishes now, refused dishes with reasons, and problems: rules the plan no longer meets), unchanged (everything refused), no_plan, or needs_confirmation: a dish to add breaks a diner's rule or has unknown allergens. Then nothing changed; if the user wants the dish, call again with the same arguments and confirm true: the user sees the conflicts and confirms or declines, and the result is as above, or status declined (nothing changed). A call with confirm true runs alone. A changed or unchanged result carries candidates for each gap (fitting dishes per missing category; left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them) and surplus_dishes.",
           "properties": {
             "remove": {
               "anyOf": [
@@ -768,6 +748,11 @@
               ],
               "default": null,
               "title": "User Removes"
+            },
+            "confirm": {
+              "default": false,
+              "title": "Confirm",
+              "type": "boolean"
             }
           },
           "title": "change_plan",
@@ -775,105 +760,8 @@
         }
       },
       {
-        "name": "confirm_conflicts",
-        "description": "Make a change whose added dishes break a diner's rule or have unknown allergens, after asking the user: the user sees the conflicts and confirms or declines. Call it alone, only when the user wants the dish. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message that ask to drop a locked dish; a locked dish is removed only with them. You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Returns the result of change_plan, or {\"status\": \"declined\"} when the user declined (nothing changed).",
-        "args": {
-          "$defs": {
-            "ReplacePair": {
-              "description": "One dish replaced by another, in its place.",
-              "properties": {
-                "out": {
-                  "title": "Out",
-                  "type": "integer"
-                },
-                "in": {
-                  "title": "In",
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "out",
-                "in"
-              ],
-              "title": "ReplacePair",
-              "type": "object"
-            }
-          },
-          "description": "Make a change whose added dishes break a diner's rule or have unknown allergens, after asking the user: the user sees the conflicts and confirms or declines. Call it alone, only when the user wants the dish. remove: ids of dishes you drop yourself (the meal still asks for them: a gap to fill). user_removes: ids the user asked to drop (\"去掉 X\", \"X 不要了\"); each is removed and the meal asks for one dish fewer. add: ids of library dishes to add. replace: [{\"out\": id in the plan, \"in\": library id}], each new dish in the old one's place. quote: the user's own words from this message that ask to drop a locked dish; a locked dish is removed only with them. You cannot add past the target or change a stated meat/vegetable split (refused past_target or breaks_split): ask the user, then use change_counts. Returns the result of change_plan, or {\"status\": \"declined\"} when the user declined (nothing changed).",
-          "properties": {
-            "remove": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Remove"
-            },
-            "add": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Add"
-            },
-            "replace": {
-              "anyOf": [
-                {
-                  "items": {
-                    "$ref": "#/$defs/ReplacePair"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Replace"
-            },
-            "quote": {
-              "default": "",
-              "title": "Quote",
-              "type": "string"
-            },
-            "user_removes": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "integer"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "User Removes"
-            }
-          },
-          "title": "confirm_conflicts",
-          "type": "object"
-        }
-      },
-      {
         "name": "change_conditions",
-        "description": "Change the conditions of the current plan: mode, time limit, ingredients to use, and this meal's avoidances. Give only what the user changes. Counts change with change_counts. Code applies it: dishes that now break a rule or this meal's avoidance are removed, unless the user added or kept them (then they stay as kept_conflicts). Returns status changed with removed and kept_conflicts (each with the rule it breaks), target (the counts the meal asks for), present (the plan's counts), count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus (category: how many dishes the plan has over the target; remove them with change_plan, or ask which), must_unmet (named ingredients no dish uses) and warnings (stock, cookware, time); unchanged; unclear with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this meal did not avoid.",
+        "description": "Change the conditions of the current plan: mode, time limit, ingredients to use, and this meal's avoidances. Give only what the user changes. Counts, and any mix of meat and vegetable dishes (relax_split), change with change_counts. Code applies it: dishes that now break a rule or this meal's avoidance are removed, unless the user added or kept them (then they stay as kept_conflicts). Returns status changed with removed and kept_conflicts (each with the rule it breaks), target (the counts the meal asks for), present (the plan's counts), count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus (category: how many dishes the plan has over the target; remove them with change_plan, or ask which), must_unmet (named ingredients no dish uses) and warnings (stock, cookware, time). With gaps it carries candidates (per missing category, fitting dishes with their facts, or left_out: why none fit, as reason: number of dishes; left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them), with a surplus surplus_dishes (dishes that could go). Or unchanged; unclear with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this meal did not avoid.",
         "args": {
           "$defs": {
             "ReadAvoidGroup": {
@@ -898,7 +786,7 @@
               "type": "object"
             }
           },
-          "description": "Change the conditions of the current plan: mode, time limit, ingredients to use, and this meal's avoidances. Give only what the user changes. Counts change with change_counts. Code applies it: dishes that now break a rule or this meal's avoidance are removed, unless the user added or kept them (then they stay as kept_conflicts). Returns status changed with removed and kept_conflicts (each with the rule it breaks), target (the counts the meal asks for), present (the plan's counts), count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus (category: how many dishes the plan has over the target; remove them with change_plan, or ask which), must_unmet (named ingredients no dish uses) and warnings (stock, cookware, time); unchanged; unclear with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this meal did not avoid.",
+          "description": "Change the conditions of the current plan: mode, time limit, ingredients to use, and this meal's avoidances. Give only what the user changes. Counts, and any mix of meat and vegetable dishes (relax_split), change with change_counts. Code applies it: dishes that now break a rule or this meal's avoidance are removed, unless the user added or kept them (then they stay as kept_conflicts). Returns status changed with removed and kept_conflicts (each with the rule it breaks), target (the counts the meal asks for), present (the plan's counts), count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus (category: how many dishes the plan has over the target; remove them with change_plan, or ask which), must_unmet (named ingredients no dish uses) and warnings (stock, cookware, time). With gaps it carries candidates (per missing category, fitting dishes with their facts, or left_out: why none fit, as reason: number of dishes; left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them), with a surplus surplus_dishes (dishes that could go). Or unchanged; unclear with the problem (ask the user); or no_plan. not_avoided lists the avoid_remove words this meal did not avoid.",
           "properties": {
             "mode": {
               "anyOf": [
@@ -952,12 +840,6 @@
               "title": "Prefer Use",
               "type": "array"
             },
-            "any_mix": {
-              "default": false,
-              "description": "True only when the message says meat and vegetable dishes may come in any mix.",
-              "title": "Any Mix",
-              "type": "boolean"
-            },
             "no_longer_must_use": {
               "description": "Ingredients the conditions require that the message says no longer need to be used. Empty when it takes none back.",
               "items": {
@@ -997,7 +879,7 @@
       },
       {
         "name": "change_counts",
-        "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives exact numbers (\"一共做 4 道\"); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish.",
+        "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives stated numbers (\"一共做 4 道\"; \"至少一道荤菜\" is meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish. A result with count_gaps carries candidates: fitting dishes per missing category (left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them).",
         "args": {
           "$defs": {
             "AddArg": {
@@ -1086,7 +968,7 @@
               "type": "object"
             },
             "SetArg": {
-              "description": "Exact counts the user states. A total frees the meat/vegetable split unless sides are\ngiven with it.",
+              "description": "Counts the user states. A total frees the meat/vegetable split unless sides are given\nwith it. A side with a bound and no total leaves the total as it is.",
               "properties": {
                 "op": {
                   "const": "set",
@@ -1118,7 +1000,7 @@
                     }
                   ],
                   "default": null,
-                  "description": "Exact number of meat dishes; leave out to keep it.",
+                  "description": "Number of meat dishes, exact unless meat_bound says otherwise; leave out to keep it.",
                   "title": "Meat Dishes"
                 },
                 "vegetable_dishes": {
@@ -1132,8 +1014,44 @@
                     }
                   ],
                   "default": null,
-                  "description": "Exact number of vegetable dishes; leave out to keep it.",
+                  "description": "Number of vegetable dishes, exact unless vegetable_bound says otherwise; leave out to keep it.",
                   "title": "Vegetable Dishes"
+                },
+                "meat_bound": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "exact",
+                        "at_least",
+                        "at_most"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How meat_dishes binds: at_least or at_most when the user says so; leave out for an exact number.",
+                  "title": "Meat Bound"
+                },
+                "vegetable_bound": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "exact",
+                        "at_least",
+                        "at_most"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "How vegetable_dishes binds: at_least or at_most when the user says so; leave out for an exact number.",
+                  "title": "Vegetable Bound"
                 },
                 "soups": {
                   "anyOf": [
@@ -1223,7 +1141,7 @@
               "type": "object"
             }
           },
-          "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives exact numbers (\"一共做 4 道\"); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish.",
+          "description": "Change how many dishes the meal asks for, only when the user says so. add/remove move the total with the side (\"再加一道荤菜\" = add meat_dishes 1); swap keeps the total (\"把一道素菜换成荤菜\"); set gives stated numbers (\"一共做 4 道\"; \"至少一道荤菜\" is meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the user instead of calling this for a vague wish. A result with count_gaps carries candidates: fitting dishes per missing category (left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them).",
           "properties": {
             "changes": {
               "description": "The changes in the order the user asked for them.",
@@ -1269,7 +1187,7 @@
       },
       {
         "name": "change_diners",
-        "description": "Change who eats on the current plan: people join or leave, the headcount changes, or someone's allergies or avoided foods are stated. Call it alone, never beside another tool. people: only the people facts the user stated (headcount, others_mentioned, guests, friend_rules, self_rules); counts only when the user states them. The user confirms the people on a card first. Returns skipped (the user skipped the card; nothing changed); changed with removed and kept_conflicts (dishes that break the new people's rules, each with the rule), target, present, count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus, must_unmet, warnings, headcount (before and after), defaults_moved (only when the default counts for the new headcount moved the target: tell the user) and remake_advised (most of the plan had to change: consider make_plan for a new meal, or ask the user); unchanged; unclear with the problem; or no_plan.",
+        "description": "Change who eats on the current plan: people join or leave, the headcount changes, or another person's allergies or avoided foods are stated. Call it alone, never beside another tool. people: only the people facts the user stated (headcount, others_mentioned, guests, friend_rules; self_rules holds only the user's own diet words); counts only when the user states them. The user confirms the people on a card first. Returns skipped (the user skipped the card; nothing changed); changed with removed and kept_conflicts (dishes that break the new people's rules, each with the rule; a saved allergy of someone joining or an allergy confirmed on this card removes even a dish added by hand), target, present, count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus, candidates (with gaps: fitting dishes per missing category; left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them) and surplus_dishes, must_unmet, warnings, headcount (before and after), defaults_moved (only when the default counts for the new headcount moved the target: tell the user) and remake_advised (most of the plan had to change: consider make_plan for a new meal, or ask the user); unchanged; unclear with the problem (the stated counts contradict each other; the plan, counts and diners are unchanged, though what the user ticked to save on the card stays saved; ask the user); or no_plan. not_on_allergen_list (only when there are any): stated allergies that are not on the fixed allergen list; they are avoided as foods instead. meal_avoid_not_used (only when there is any): foods of people.meal_avoid, which this tool does not use; what this meal leaves out goes to change_conditions.",
         "args": {
           "$defs": {
             "AvoidItem": {
@@ -1559,7 +1477,7 @@
                   "title": "Exclude Recent Days"
                 },
                 "meal_avoid": {
-                  "description": "Ingredients or ingredient groups the user does not want at this meal only (\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to query) and never a lasting rule of a person (\"我不吃肉\" goes to self_rules).",
+                  "description": "Ingredients or ingredient groups the user does not want at this meal only (\"今天不想吃肉\" is [\"肉\"]), as said. Never taste words (\"不要辣的\" goes to query) and never a lasting rule of a person (\"我不吃肉\" is saved with save_rule).",
                   "items": {
                     "type": "string"
                   },
@@ -1610,14 +1528,14 @@
                 "self_rules": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/StatedRules"
+                      "$ref": "#/$defs/SelfDietWords"
                     },
                     {
                       "type": "null"
                     }
                   ],
                   "default": null,
-                  "description": "Allergies, avoided ingredients, or diet words the user states for themselves; null when none. Taste preferences go to query, never to avoid."
+                  "description": "Diet words the user states for themselves; null when none. Their own allergies and avoided foods are never here: they go to offer_allergy and save_rule."
                 }
               },
               "title": "ParsedRequest",
@@ -1642,6 +1560,22 @@
                 "category"
               ],
               "title": "ReadAvoidGroup",
+              "type": "object"
+            },
+            "SelfDietWords": {
+              "description": "The diet words the user states about themselves for this meal.",
+              "properties": {
+                "diet_words": {
+                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "title": "Diet Words",
+                  "type": "array"
+                }
+              },
+              "title": "SelfDietWords",
               "type": "object"
             },
             "StatedFriendRules": {
@@ -1760,54 +1694,9 @@
               },
               "title": "StatedGuest",
               "type": "object"
-            },
-            "StatedRules": {
-              "description": "Rules the user stated in the chat for one person. Nothing here applies before the\ndiner card is confirmed.",
-              "properties": {
-                "allergens": {
-                  "description": "Allergies from the fixed list only; any other allergy is an avoid item.",
-                  "items": {
-                    "enum": [
-                      "crustaceans",
-                      "shellfish",
-                      "fish",
-                      "egg",
-                      "milk",
-                      "peanut",
-                      "tree nut",
-                      "soy",
-                      "wheat",
-                      "sesame"
-                    ],
-                    "type": "string"
-                  },
-                  "title": "Allergens",
-                  "type": "array"
-                },
-                "avoid": {
-                  "description": "Named ingredients or ingredient groups only. Taste preferences (spicy, light) go to query and diet words go to diet_words, never here.",
-                  "items": {
-                    "$ref": "#/$defs/AvoidItem"
-                  },
-                  "maxItems": 10,
-                  "title": "Avoid",
-                  "type": "array"
-                },
-                "diet_words": {
-                  "description": "Diet words as said (\"吃素\", \"vegetarian\", \"vegan\"), never in avoid.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "maxItems": 5,
-                  "title": "Diet Words",
-                  "type": "array"
-                }
-              },
-              "title": "StatedRules",
-              "type": "object"
             }
           },
-          "description": "Change who eats on the current plan: people join or leave, the headcount changes, or someone's allergies or avoided foods are stated. Call it alone, never beside another tool. people: only the people facts the user stated (headcount, others_mentioned, guests, friend_rules, self_rules); counts only when the user states them. The user confirms the people on a card first. Returns skipped (the user skipped the card; nothing changed); changed with removed and kept_conflicts (dishes that break the new people's rules, each with the rule), target, present, count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus, must_unmet, warnings, headcount (before and after), defaults_moved (only when the default counts for the new headcount moved the target: tell the user) and remake_advised (most of the plan had to change: consider make_plan for a new meal, or ask the user); unchanged; unclear with the problem; or no_plan.",
+          "description": "Change who eats on the current plan: people join or leave, the headcount changes, or another person's allergies or avoided foods are stated. Call it alone, never beside another tool. people: only the people facts the user stated (headcount, others_mentioned, guests, friend_rules; self_rules holds only the user's own diet words); counts only when the user states them. The user confirms the people on a card first. Returns skipped (the user skipped the card; nothing changed); changed with removed and kept_conflicts (dishes that break the new people's rules, each with the rule; a saved allergy of someone joining or an allergy confirmed on this card removes even a dish added by hand), target, present, count_gaps (category: how many dishes the plan now lacks; fill them with change_plan), count_surplus, candidates (with gaps: fitting dishes per missing category; left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them) and surplus_dishes, must_unmet, warnings, headcount (before and after), defaults_moved (only when the default counts for the new headcount moved the target: tell the user) and remake_advised (most of the plan had to change: consider make_plan for a new meal, or ask the user); unchanged; unclear with the problem (the stated counts contradict each other; the plan, counts and diners are unchanged, though what the user ticked to save on the card stays saved; ask the user); or no_plan. not_on_allergen_list (only when there are any): stated allergies that are not on the fixed allergen list; they are avoided as foods instead. meal_avoid_not_used (only when there is any): foods of people.meal_avoid, which this tool does not use; what this meal leaves out goes to change_conditions.",
           "properties": {
             "people": {
               "$ref": "#/$defs/ParsedRequest"
@@ -1827,6 +1716,44 @@
           "description": "Code runs this for the plan card's buttons and the plan-again message; never call it yourself. Its result has the shape of change_conditions (the button changed the current plan) or make_plan (it planned a new meal), with the button's name; unchanged when the button changed nothing (a one-dish meal cannot lose a dish); problem when the counts cannot change so; no_card when no card had a button to press, or when you called it.",
           "properties": {},
           "title": "apply_button",
+          "type": "object"
+        }
+      },
+      {
+        "name": "offer_action",
+        "description": "Show a button under your reply. The plan is not changed until the user presses it. Offer a condition button after a refused change or an unmet wish whose facts name the condition. action: switch_to_shopping, allow buying ingredients (a dish refused as not_in_stock, or a fridge meal that falls short); drop_time_limit (a dish refused as over_time_limit); relax_split, any mix of meat and vegetable dishes (a side count that cannot be met); fewer_dishes, one dish fewer (the meal cannot be filled); relax_named, no longer require the named ingredients (no dish can use them); import_recipes, the button that opens the recipe import page, for a dish the user named that the library does not have. dish: only for import_recipes, that dish's name as the user said it. not_applicable: the button does not fit the current plan. no_plan: the current plan has no dishes. problem: import_recipes without dish. Only offered shows a button.",
+        "args": {
+          "description": "Show a button under your reply. The plan is not changed until the user presses it. Offer a condition button after a refused change or an unmet wish whose facts name the condition. action: switch_to_shopping, allow buying ingredients (a dish refused as not_in_stock, or a fridge meal that falls short); drop_time_limit (a dish refused as over_time_limit); relax_split, any mix of meat and vegetable dishes (a side count that cannot be met); fewer_dishes, one dish fewer (the meal cannot be filled); relax_named, no longer require the named ingredients (no dish can use them); import_recipes, the button that opens the recipe import page, for a dish the user named that the library does not have. dish: only for import_recipes, that dish's name as the user said it. not_applicable: the button does not fit the current plan. no_plan: the current plan has no dishes. problem: import_recipes without dish. Only offered shows a button.",
+          "properties": {
+            "action": {
+              "enum": [
+                "import_recipes",
+                "switch_to_shopping",
+                "drop_time_limit",
+                "relax_split",
+                "fewer_dishes",
+                "relax_named"
+              ],
+              "title": "Action",
+              "type": "string"
+            },
+            "dish": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Dish"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "title": "offer_action",
           "type": "object"
         }
       },
@@ -1916,9 +1843,9 @@
       },
       {
         "name": "save_rule",
-        "description": "Save the user's own lasting rule about one food: restriction (doesn't eat) or dislike (doesn't like). Never for an allergy (use offer_allergy), another person's rule, or this meal only. Returns the line written. When the current plan has dishes that break the rule, code removes them (removed, with count_gaps and count_surplus as change_conditions returns them; fill the gaps with change_plan) and keeps dishes the user added or kept (kept_conflicts, each with the rule it breaks; say so and ask whether to swap them). With problem (a code as change_conditions names it), the plan was not fixed: fix the request or ask the user.",
+        "description": "Save the user's own lasting rule about one food: restriction (doesn't eat) or dislike (doesn't like). Never for an allergy (use offer_allergy), another person's rule, or this meal only. Returns the line written. When the current plan has dishes that break the rule, code removes them (removed, with count_gaps and count_surplus as change_conditions returns them; fill the gaps with change_plan from candidates, the fitting dishes per missing category; left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them) and keeps dishes the user added or kept (kept_conflicts, each with the rule it breaks; say so and ask whether to swap them). With problem (a code as change_conditions names it), the plan was not fixed: fix the request or ask the user.",
         "args": {
-          "description": "Save the user's own lasting rule about one food: restriction (doesn't eat) or dislike (doesn't like). Never for an allergy (use offer_allergy), another person's rule, or this meal only. Returns the line written. When the current plan has dishes that break the rule, code removes them (removed, with count_gaps and count_surplus as change_conditions returns them; fill the gaps with change_plan) and keeps dishes the user added or kept (kept_conflicts, each with the rule it breaks; say so and ask whether to swap them). With problem (a code as change_conditions names it), the plan was not fixed: fix the request or ask the user.",
+          "description": "Save the user's own lasting rule about one food: restriction (doesn't eat) or dislike (doesn't like). Never for an allergy (use offer_allergy), another person's rule, or this meal only. Returns the line written. When the current plan has dishes that break the rule, code removes them (removed, with count_gaps and count_surplus as change_conditions returns them; fill the gaps with change_plan from candidates, the fitting dishes per missing category; left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them) and keeps dishes the user added or kept (kept_conflicts, each with the rule it breaks; say so and ask whether to swap them). With problem (a code as change_conditions names it), the plan was not fixed: fix the request or ask the user.",
           "properties": {
             "food": {
               "description": "The one food, as the user said it.",
@@ -1947,9 +1874,9 @@
       },
       {
         "name": "offer_allergy",
-        "description": "Offer to save the user's own allergy. Nothing is saved until the user confirms the line; until then it counts as the user's rule in this conversation. Returns the line written. The current plan's dishes that break it are removed or kept as save_rule says.",
+        "description": "Offer to save the user's own allergy. Nothing is saved until the user confirms the line; until then it counts as the user's rule in this conversation. Returns the line written. The current plan's dishes that break it are removed or kept as save_rule says, with candidates for each gap (left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them).",
         "args": {
-          "description": "Offer to save the user's own allergy. Nothing is saved until the user confirms the line; until then it counts as the user's rule in this conversation. Returns the line written. The current plan's dishes that break it are removed or kept as save_rule says.",
+          "description": "Offer to save the user's own allergy. Nothing is saved until the user confirms the line; until then it counts as the user's rule in this conversation. Returns the line written. The current plan's dishes that break it are removed or kept as save_rule says, with candidates for each gap (left_out no_other_dish: every dish of the type is already on the plan or was removed, or the library has none; nothing else excluded them).",
           "properties": {
             "food": {
               "description": "The one food, as the user said it.",
@@ -3538,7 +3465,7 @@
     }
   },
   "versions": {
-    "main": "ec83995ab344",
+    "main": "0aa4e3431475",
     "planner": "879ee251b6eb",
     "picker": "8af3a84018f5",
     "parse": "d6b748c00cfe",

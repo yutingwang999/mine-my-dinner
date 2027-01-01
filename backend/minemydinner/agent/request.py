@@ -30,7 +30,7 @@ PROMPT_VERSIONS = {
 PROMPT_VERSION = "+".join(PROMPT_VERSIONS.values())
 # The main agent's prompt (the second chat engine). It is not part of the workflow's
 # PROMPT_VERSIONS, so the workflow's records keep their version string.
-MAIN_PROMPT_VERSION = "main_v4"
+MAIN_PROMPT_VERSION = "main_v5"
 # The planner's prompt on the agent engine, where memory reaches planning. Not part of
 # PROMPT_VERSIONS: the agent's planner runs record it alone, the workflow keeps its label.
 AGENT_PLANNER_PROMPT_VERSION = "planner_v7"
@@ -379,14 +379,21 @@ def dish_total(
                 (parsed.vegetable_dishes, parsed.vegetable_bound),
             )
         ]
-        lower = sum(count for count, bound in sides if count is not None and bound != "at_most")
-        total = max(default_composition(headcount, table)[0], lower)
-        if all(count is not None and bound != "at_least" for count, bound in sides):
-            upper = sum(count for count, _ in sides)
-            if upper >= 1:
-                total = min(total, upper)
-        return total
+        return bounded_total(default_composition(headcount, table)[0], sides)
     return (parsed.meat_dishes or 0) + (parsed.vegetable_dishes or 0)
+
+
+def bounded_total(base: int, sides: list[tuple[int | None, Bound | None]]) -> int:
+    """`base` as the dish total of two sides (count, bound): raised to the sum of the lower
+    bounds and, when both sides have an upper bound, lowered to the sum of the upper bounds,
+    never to 0."""
+    lower = sum(count for count, bound in sides if count is not None and bound != "at_most")
+    total = max(base, lower)
+    if all(count is not None and bound != "at_least" for count, bound in sides):
+        upper = sum(count for count, _ in sides)
+        if upper >= 1:
+            total = min(total, upper)
+    return total
 
 
 def _parsed_ranges(parsed: ParsedRequest, total: int) -> dict[str, tuple[int, int]]:

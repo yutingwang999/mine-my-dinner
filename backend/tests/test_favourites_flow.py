@@ -350,3 +350,10 @@ def test_workflow_ignores_favourites(tmp_path, session, seeded):  # noqa: F811
     assert flow_on == flow_off
     assert MARK not in flow_on and "The user asks for:" not in flow_on
     assert out.get("favourites_outcome") is None
+
+
+def test_make_plan_description_explains_favourites_fields():
+    from minemydinner.agent.main.tools_plan import make_plan_tool
+
+    assert "favourites_left_out" in make_plan_tool.description
+    assert "favourites_none" in make_plan_tool.description

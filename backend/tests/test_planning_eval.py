@@ -3476,6 +3476,8 @@ def _stub_drive(monkeypatch, factory, graph, turns):
         sent.append(text)
         graph.values["messages"].append(HumanMessage(text))
         step = steps.pop(0)
+        if transcript is not None and getattr(step, "asked", None):
+            transcript.append({"user": text, "asked": step.asked})
         if getattr(step, "takes_cards", False):
             return step(config["configurable"]["thread_id"], recorder, cards)
         return step(config["configurable"]["thread_id"], recorder)
@@ -4985,6 +4987,66 @@ def test_a_failed_agent_turn_is_still_judged(monkeypatch, eval_db):
     assert outcome.note == "failed: AllModelsFailed"
     assert outcome.agent_tools == ["change_plan"] and outcome.turn == "revision"
     assert "plan passed=False, expected True" in outcome.failures
+
+
+def _offer_turn(graph, turn_card=None):
+    """An agent turn that offered a button: its reply's card is `turn_card`, else a copy of
+    the current plan that still holds the earlier card's unmet wish."""
+
+    def offered(thread_id, recorder):
+        stale = {**graph.values["current_plan"], "unmet": [{"code": "wish_unmet"}]}
+        shown = {**(turn_card or stale), "next_actions": ["import_recipes"]}
+        run_id = recorder.start(
+            thread_id, {"messages": []}, [], MAIN_PROMPT_VERSION, MAIN_TOOLS_VERSION, False
+        )
+        graph.values.update(turn_start=len(graph.values["messages"]), turn_run_id=run_id,
+                            turn_actions=["import_recipes"], turn_card=turn_card)
+        recorder.finish(run_id, 0, True, True, shown)
+        _reply(graph, "库里没有这道菜。", shown)
+        return ""
+
+    return offered
+
+
+@pytest.mark.parametrize("own_card", [False, True])
+def test_a_card_copied_for_an_offered_button_is_not_the_turns(monkeypatch, eval_db, own_card):
+    graph = AgentStubGraph()
+    card = {**_card(FIRST), "unmet": [{"code": "wish_unmet"}]} if own_card else None
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph), _offer_turn(graph, card),
+    ], follow_up="换成佛跳墙", expect_next_actions=["import_recipes"])
+    assert outcome.judge_inputs["facts"]["wish_unmet_said"] is own_card
+    final_plan = outcome.record["planning_runs"][-1]["final_plan"]
+    assert (final_plan is not None) is own_card
+    # The button under the reply is this turn's, on a copy as on the turn's own card.
+    assert outcome.next_actions == ["import_recipes"]
+
+
+@pytest.mark.parametrize("asked", [[], ["confirm_conflicts"]])
+def test_an_agent_turn_that_paused_on_a_card_is_not_a_gap_miss(monkeypatch, eval_db, asked):
+    graph = AgentStubGraph()
+    short = {**_REMOVED, "count_gaps": {"dishes": 1}, "target_from_defaults": True}
+    change = _agent_turn(graph, [("change_plan", short)], "去掉了红烧茄子。", after=KEPT)
+    change.asked = asked
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [_agent_plan_turn(graph), change],
+                             **_REVISE)
+    assert outcome.judge_inputs["paused_on_card"] is bool(asked)
+    miss = "gap_left_unfilled: {'dishes': 1}"
+    assert (miss in outcome.failures) is not asked
+    assert miss not in outcome.must_failures
+
+
+def test_a_turn_the_transcript_cannot_read_still_gets_its_entry(monkeypatch):
+    def broken(*args):
+        raise RuntimeError("no entry")
+
+    monkeypatch.setattr(planning_module, "_turn_entry", broken)
+    monkeypatch.setattr(planning_module, "_answer_turn", lambda *args: "")
+    graph = SimpleNamespace(get_state=lambda config: SimpleNamespace(values={}))
+    transcript = [{"asked": ["diners"]}]
+    planning_module._drive(graph, None, {}, None, "换一个", [], [], transcript=transcript)
+    assert transcript[-1] == {"user": "换一个", "assistant": [], "titles": [], "asked": []}
+    assert not planning_module.last_turn_paused(transcript)
 
 
 def test_the_summary_counts_text_questions_on_the_agent_only(tmp_path):

@@ -7,7 +7,7 @@ from minemydinner.agent.main.counts import MealTarget
 from minemydinner.agent.main.offered import offered_scope
 from minemydinner.agent.main.tools_memory import dish_labels, listed_dishes
 from minemydinner.memory.store import add_taste_preference
-from minemydinner.models import Diner, MealPlan, MealPlanItem, MemoryWrite
+from minemydinner.models import Diner, MealPlan, MealPlanItem, MemoryWrite, Rating
 from minemydinner.settings import get_settings, local_date
 from tests.planningfakes import L, make_recipe, rule, self_diner
 from tests.recipefakes import seeded  # noqa: F401
@@ -348,3 +348,41 @@ def test_block_has_no_store_keys(env, memory_store):
         "meal_target": _target(dishes=1, from_defaults=True),
     }
     assert "secret-note-key" not in "\n".join(_block(env, memory_store, values))
+
+
+def _rated_values(env):
+    """A plan of two dishes, both also in a saved plan of yesterday."""
+    session = env.session
+    liked = make_recipe(session, "清炒小白菜", lines=[L("小白菜")])
+    plain = make_recipe(session, "冬瓜汤", dish_type="soup", lines=[L("冬瓜")])
+    saved = _saved_plan(session, [liked, plain], days_ago=1)
+    values = {
+        "current_plan": {
+            "recipes": [_dish(liked), _dish(plain)],
+            "locked": [liked.id],
+            "spec": _spec(dishes=1, soups=1),
+        },
+        "meal_target": _target(dishes=1, soups=1, from_defaults=True),
+    }
+    return liked, plain, saved.confirmed_at, values
+
+
+def test_context_plan_and_recent_lines_show_rating(env, memory_store):
+    liked, plain, saved_at, values = _rated_values(env)
+    env.session.add(Rating(recipe_id=liked.id, score=5))
+    env.session.flush()
+    day = local_date(saved_at, get_settings()).isoformat()
+    lines = _block(env, memory_store, values)
+    assert f"- {liked.id} 清炒小白菜 (vegetable dish, rated 5) [locked: hand-added]" in lines
+    assert f"- {liked.id} 清炒小白菜 (saved {day}, rated 5)" in lines
+    assert f"- {plain.id} 冬瓜汤 (soup)" in lines
+    assert f"- {plain.id} 冬瓜汤 (saved {day})" in lines
+
+
+def test_context_unrated_lines_unchanged(env, memory_store):
+    liked, plain, saved_at, values = _rated_values(env)
+    day = local_date(saved_at, get_settings()).isoformat()
+    lines = _block(env, memory_store, values)
+    assert f"- {liked.id} 清炒小白菜 (vegetable dish) [locked: hand-added]" in lines
+    assert f"- {liked.id} 清炒小白菜 (saved {day})" in lines
+    assert not any("rated" in line for line in lines)

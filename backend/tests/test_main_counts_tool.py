@@ -26,8 +26,12 @@ from tests.test_main_engine import (  # noqa: F401
 DESCRIPTION = (
     "Change how many dishes the meal asks for, only when the user says so. add/remove move "
     'the total with the side ("再加一道荤菜" = add meat_dishes 1); swap keeps the total '
-    '("把一道素菜换成荤菜"); set gives exact numbers ("一共做 4 道"); relax_split frees '
-    "meat/vegetable. Ask the user instead of calling this for a vague wish."
+    '("把一道素菜换成荤菜"); set gives stated numbers ("一共做 4 道"; "至少一道荤菜" is '
+    "meat_dishes 1 with meat_bound at_least); relax_split frees meat/vegetable. Ask the "
+    "user instead of calling this for a vague wish. A result with "
+    "count_gaps carries candidates: fitting dishes per missing category (left_out "
+    "no_other_dish: every dish of the type is already on the plan or was removed, or the "
+    "library has none; nothing else excluded them)."
 )
 # The thread keys a refused or empty change leaves as they were.
 PLAN_KEYS = (
@@ -229,3 +233,22 @@ def test_change_counts_surface():
     }
     # No button and no hand ops.
     assert ops == {"set", "add", "remove", "swap", "relax_split"}
+
+
+def test_set_passes_a_bound_on(env, beef, veg, greens):
+    plan_state(env, [beef, veg, greens])
+    change = {"op": "set", "meat_dishes": 1, "meat_bound": "at_least"}
+    out = say(env, "至少一道荤菜", [counts_call(change), AIMessage("Ok.")])
+    payload = tool_result(out)
+    assert payload["status"] == "changed"
+    assert payload["target"] == {"dishes": 3, "meat_dishes": 1, "meat_bound": "at_least"}
+
+
+def test_a_bound_without_its_count_goes_back_to_the_model(env, beef, veg, greens):
+    before = plan_state(env, [beef, veg, greens])["meal_target"]
+    change = {"op": "set", "meat_bound": "at_least"}
+    out = say(env, "至少一道荤菜", [counts_call(change), AIMessage("Ok.")])
+    (message,) = tool_results(out, "change_counts")
+    assert message.status == "error"
+    assert "meat_bound needs meat_dishes" in message.content
+    assert out["meal_target"] == before

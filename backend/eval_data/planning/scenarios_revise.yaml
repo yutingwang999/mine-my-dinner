@@ -484,10 +484,9 @@ scenarios:
     expect_tools_not_called: [change_counts]
     agent_expect:
       expect_route: other
-      expect_next_actions: []
       expect_wish_unmet: null
       expect_no_question: null
-    agent_why: "User, 2026-12-31: the main agent may say in its reply that the dish is not in the library and ask for another, with no tool call; the missing import button is a carryover item."
+    agent_why: "User, 2026-12-31: the main agent may say in its reply that the dish is not in the library and ask for another, with no plan tool call. User, 2027-01-01: it offers the import button (offer_action), so expect_next_actions is no longer waived."
     max_model_calls: 12
     expect: There is no 鱼香茄子 in the library, so nothing can be done; the plan stays and the reply offers to import recipes.
   - name: fridge_only_spicy_unmet
@@ -580,6 +579,9 @@ scenarios:
     expect_no_question: true
     expect_wish_unmet: false
     expect_tools_not_called: [change_counts]
+    agent_expect:
+      expect_request_kept: []
+    agent_why: "User, 2027-01-01: the main agent keeps no request query; after the shopping button it makes the refused seafood change again (main_v5), so only the query check is dropped."
     max_model_calls: 18
     expect: No fish or shrimp at home, so the change fails and offers shopping; the button keeps the wish, and a seafood dish to buy for replaces the meat dish or joins the plan.
   - name: button_fewer_after_failed_add

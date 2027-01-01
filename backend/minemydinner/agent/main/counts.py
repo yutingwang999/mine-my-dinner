@@ -6,11 +6,11 @@ gaps and surplus of a plan against it. Pure: no model and no database.
 
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from minemydinner.agent.change_rules import count_gaps
 from minemydinner.agent.default_table import DefaultTable
-from minemydinner.agent.request import COUNT_FIELDS, default_composition
+from minemydinner.agent.request import COUNT_FIELDS, bounded_total, default_composition
 from minemydinner.planning.composition import (
     CATEGORY_OF_DISH_TYPE,
     SPLIT_CATEGORIES,
@@ -53,17 +53,32 @@ class MealTarget(BaseModel):
         return self.meat_dishes is not None or self.vegetable_dishes is not None
 
 
+def check_bounds(counts) -> None:
+    """Raise `ValueError` for a meat or vegetable bound stated without its count."""
+    for side, bound in _BOUND_OF.items():
+        if getattr(counts, bound) is not None and getattr(counts, side) is None:
+            raise ValueError(f"{bound} needs {side}: give the number of dishes it bounds")
+
+
 class SetCounts(BaseModel):
-    """Absolute counts: a total frees the split unless sides are given with it."""
+    """Absolute counts: a total frees the split unless sides are given with it. A side is
+    exact unless its bound says otherwise; a bound needs its side's count."""
 
     op: Literal["set"] = "set"
     dishes: int | None = Field(default=None, ge=0)
     meat_dishes: int | None = Field(default=None, ge=0)
     vegetable_dishes: int | None = Field(default=None, ge=0)
+    meat_bound: Bound | None = None
+    vegetable_bound: Bound | None = None
     soups: int | None = Field(default=None, ge=0)
     staples: int | None = Field(default=None, ge=0)
     desserts: int | None = Field(default=None, ge=0)
     snacks: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _bounds_have_counts(self) -> "SetCounts":
+        check_bounds(self)
+        return self
 
 
 class AddCounts(BaseModel):
@@ -198,23 +213,43 @@ def _free_start(counts: dict, side: str, present: dict[str, int]) -> int:
 
 def _set(counts: dict, op: SetCounts, from_defaults: bool) -> None:
     sides = {side: getattr(op, side) for side in SPLIT_CATEGORIES if getattr(op, side) is not None}
-    if op.dishes is not None and sum(sides.values()) > op.dishes:
-        # Exact sides above the total they come with: the user's numbers contradict.
+    bounds = {side: getattr(op, _BOUND_OF[side]) or "exact" for side in sides}
+    # "At most" sides may sum above a total; the others are dishes the meal must hold.
+    least = sum(n for side, n in sides.items() if bounds[side] != "at_most")
+    if op.dishes is not None and least > op.dishes:
+        # Sides above the total they come with: the user's numbers contradict.
         raise CountProblem("split_conflict")
-    if from_defaults:
+    kept_total = counts["dishes"]
+    others = ("soups", "staples", "desserts", "snacks")
+    # "At least one meat dish" states a side's limit, not the meal: the rest stays.
+    bounds_only = (
+        op.dishes is None
+        and bool(sides)
+        and "exact" not in bounds.values()
+        and all(getattr(op, name) is None for name in others)
+    )
+    if from_defaults and not bounds_only:
         # Decision 4: once a count is stated, every count not stated is 0.
         counts.update({name: 0 for name in _MEAL_CATEGORIES})
         _free_split(counts)
-    for name in ("soups", "staples", "desserts", "snacks"):
+    for name in others:
         if getattr(op, name) is not None:
             counts[name] = getattr(op, name)
     if op.dishes is not None:
         counts["dishes"] = op.dishes
         _free_split(counts)
     for side, n in sides.items():
-        counts[side], counts[_BOUND_OF[side]] = n, "exact"
+        counts[side], counts[_BOUND_OF[side]] = n, bounds[side]
     if op.dishes is None and sides:
-        counts["dishes"] = sum(counts[side] or 0 for side in SPLIT_CATEGORIES)
+        if set(bounds.values()) == {"exact"}:
+            counts["dishes"] = sum(counts[side] or 0 for side in SPLIT_CATEGORIES)
+        else:
+            # "At least one meat dish" says nothing of the total: it stays, within what the
+            # sides' bounds allow (`make_plan`'s rule, `dish_total`).
+            counts["dishes"] = bounded_total(
+                kept_total,
+                [(counts[side], counts[_BOUND_OF[side]]) for side in SPLIT_CATEGORIES],
+            )
 
 
 def _move(counts: dict, category: str, delta: int, present: dict[str, int]) -> str | None:

@@ -6,6 +6,7 @@ import json
 
 import pytest
 from langchain_core.messages import AIMessage
+from sqlalchemy import select
 
 from minemydinner.agent.default_table import save_default_table
 from minemydinner.agent.edits import Add, Remove, apply_edit
@@ -17,8 +18,7 @@ from minemydinner.agent.request import (
     apply_defaults,
     request_problem,
 )
-from minemydinner.memory.turns import MemoryTurns
-from minemydinner.models import Diner
+from minemydinner.models import DietaryRule, Diner, Ingredient
 from minemydinner.planning.context import load_planning_context
 from minemydinner.planning.validate import PlanSpec
 from tests.agentfakes import final_proposal
@@ -242,7 +242,11 @@ def test_locked_breaker_is_kept_and_no_remake_advised(env, alex, shrimp, veg):
     assert ids(first["current_plan"]) == [shrimp.id]
     assert shrimp.id in first["current_plan"]["locked"]
     card = alex_joins(env, alex)
-    out = confirm_alex(env, card, alex)
+    me = self_diner(env.session)
+    # Alex avoids shrimp, no allergy: a restriction keeps a hand-added dish.
+    restriction = {"rule_type": "dietary restriction", "allergen": "crustaceans"}
+    chosen = {"selected": [me.id, alex.id], "stated": {alex.id: [restriction]}, "headcount": 2}
+    out = resume(env, {card.id: chosen})
     payload = tool_result(out)
     assert payload["status"] == "changed"
     assert payload["removed"] == []
@@ -271,26 +275,20 @@ def test_stated_counts_override_the_moved_counts(env, veg, meat):
     assert out["current_plan"]["spec"]["soups"] == 1
 
 
-def test_unclear_counts_still_keep_the_confirmed_people(env, alex, shrimp, veg):
-    first = plan_state(env, [shrimp, veg])
+def test_unclear_counts_change_nothing(env, alex, shrimp, veg):
+    plan_state(env, [shrimp, veg])
+    before = dict(env.graph.get_state(env.config).values)
     people = {"headcount": 2, "others_mentioned": True, "dishes": 1, "meat_dishes": 2}
     out = say(env, "Alex joins, one dish with two meat", [diners_call(**people), AIMessage("?")])
     (card,) = out["__interrupt__"]
     me = self_diner(env.session)
     out = resume(env, {card.id: {"selected": [me.id, alex.id], "headcount": 2}})
-    payload = tool_result(out)
-    assert payload == {
-        "status": "unclear",
-        "problem": "split_conflicts_total",
-        "headcount": {"before": 1, "after": 2},
-    }
-    for key in ("current_plan", "plan_versions", "spec"):
-        assert out[key] == first[key], key
+    assert tool_result(out) == {"status": "unclear", "problem": "split_conflicts_total"}
+    for key in (
+        "current_plan", "plan_versions", "spec", "settled_diners", "constraints", "plan_request",
+    ):
+        assert out.get(key) == before.get(key), key
     assert out["turn_card"] is None
-    assert alex.id in out["settled_diners"]["diner_ids"]
-    assert alex.id in out["constraints"]["diner_ids"]
-    assert out["constraints"]["headcount"] == 2
-    assert out["plan_request"]["headcount"] == 2
 
 
 def test_remake_advised_counts_only_live_dishes(env, session, alex, shrimp, veg):
@@ -470,15 +468,10 @@ def test_too_many_people_counts_change_no_count(env, default_plan):
     before = default_plan["meal_target"]
     out = three_people_turn(env, {"headcount": 3, "others_mentioned": True, "dishes": 13})
     payload = tool_result(out)
-    assert payload == {
-        "status": "unclear",
-        "problem": "too_many",
-        "headcount": {"before": 2, "after": 3},
-    }
+    assert payload == {"status": "unclear", "problem": "too_many"}
     assert out["meal_target"] == before
     assert out["current_plan"] == default_plan["current_plan"]
-    # The confirmed people stand.
-    assert out["constraints"]["headcount"] == 3
+    assert out["constraints"]["headcount"] == 2
 
 
 def test_two_to_three_people_then_plan_again(env, default_plan, meat, veg, soup):
@@ -632,12 +625,7 @@ def test_second_headcount_move_keeps_a_stated_target(env, beef, meat, veg):
     assert tool_result(out)["count_gaps"] == {"dishes": 1, "meat_dishes": 1}
 
 
-@pytest.mark.parametrize("with_turns", [False, True])
-def test_diner_card_marks_offered_allergy(env, alex, veg, with_turns):
-    if with_turns:
-        # As the production runtime: the deps carry a `MemoryTurns`, which has no job for an
-        # agent thread, so the card falls back to the turn's tool-written row.
-        env.deps.memory_turns = MemoryTurns()
+def test_diner_card_proposes_no_own_allergy(env, alex, veg):
     # The rule call and the plan call go in separate messages (memory before the plan).
     request = {
         "headcount": 2,
@@ -657,7 +645,293 @@ def test_diner_card_marks_offered_allergy(env, alex, veg, with_turns):
     (card,) = out["__interrupt__"]
     assert card.value["kind"] == "diners"
     me = next(row for row in card.value["rows"] if row["is_self"])
-    (peanut,) = [p for p in me["proposed"] if p["allergen"] == "peanut"]
-    assert peanut["memory_line"] is True
+    # `self_rules` takes only diet words: the user's own allergy stays with the memory line
+    # that offered it, even when the model passes it to the plan tool.
+    assert me["proposed"] == []
     friend_rows = [row for row in card.value["rows"] if not row["is_self"]]
     assert all(not p["memory_line"] for row in friend_rows for p in row["proposed"])
+
+
+def test_change_diners_result_names_moved_allergens(env, veg):
+    plan_state(env, [veg])
+    guests = [{"allergens": ["peanut", "芒果"]}]
+    out = say(
+        env,
+        "a friend is coming, allergic to peanuts and mango",
+        [diners_call(headcount=2, others_mentioned=True, guests=guests), AIMessage("Ok.")],
+    )
+    (card,) = out["__interrupt__"]
+    (guest,) = card.value["guests"]
+    # The name outside the allergen list reaches the card as a food to avoid.
+    (peanut, mango) = guest["proposed"]
+    assert (peanut["rule_type"], peanut["allergen"]) == ("allergy", "peanut")
+    assert mango["rule_type"] == "dietary restriction" and mango["allergen"] is None
+    assert "芒果" in (mango["ingredient_name"], mango["text"])
+    me = self_diner(env.session)
+    chosen = {
+        "selected": [me.id],
+        "guests": [{"name": None, "rules": [peanut, mango]}],
+        "headcount": 2,
+    }
+    out = resume(env, {card.id: chosen})
+    assert tool_result(out)["not_on_allergen_list"] == ["芒果"]
+
+
+def test_skipped_card_result_names_no_moved_allergen(env, veg):
+    plan_state(env, [veg])
+    guests = [{"allergens": ["芒果"]}]
+    out = say(
+        env,
+        "a friend is coming, allergic to mango",
+        [diners_call(headcount=2, others_mentioned=True, guests=guests), AIMessage("Ok.")],
+    )
+    (card,) = out["__interrupt__"]
+    out = resume(env, {card.id: None})
+    assert tool_result(out) == {"status": "skipped"}
+
+
+@pytest.mark.parametrize("skip", [False, True])
+def test_meal_avoid_inside_people_is_named_as_not_used(env, veg, skip):
+    plan_state(env, [veg])
+    people = {"headcount": 2, "others_mentioned": True, "meal_avoid": ["牛肉"]}
+    out = say(env, "two of us, no beef tonight", [diners_call(**people), AIMessage("Ok.")])
+    (card,) = out["__interrupt__"]
+    me = self_diner(env.session)
+    chosen = {"selected": [me.id], "headcount": 2, "others_answer": "none"}
+    out = resume(env, {card.id: None if skip else chosen})
+    payload = tool_result(out)
+    assert payload["meal_avoid_not_used"] == ["牛肉"]
+    assert payload["status"] == ("skipped" if skip else "changed")
+    assert out["constraints"].get("meal_avoid", []) == []
+
+
+def test_change_diners_result_has_no_empty_allergen_note(env, default_plan):
+    out = headcount_to(env, 3)
+    assert "not_on_allergen_list" not in tool_result(out)
+    assert "meal_avoid_not_used" not in tool_result(out)
+
+
+def test_make_plan_result_names_moved_allergens(env, veg, meat):
+    request = {
+        "headcount": 2,
+        "others_mentioned": True,
+        "guests": [{"allergens": ["芒果"]}],
+    }
+    out = say(
+        env,
+        "dinner with a friend who is allergic to mango",
+        [
+            make_plan_call({"brief": "Dinner for two.", "request": request}),
+            final_proposal([meat.id, veg.id]),
+            AIMessage("Here."),
+        ],
+    )
+    (card,) = out["__interrupt__"]
+    (guest,) = card.value["guests"]
+    (mango,) = guest["proposed"]
+    assert "芒果" in (mango["ingredient_name"], mango["text"])
+    me = self_diner(env.session)
+    chosen = {"selected": [me.id], "guests": [{"name": None, "rules": [mango]}], "headcount": 2}
+    out = resume(env, {card.id: chosen})
+    (result,) = tool_results(out, "make_plan")
+    assert json.loads(result.content)["not_on_allergen_list"] == ["芒果"]
+
+
+def test_change_diners_takes_own_diet_words_alone(env, veg):
+    plan_state(env, [veg])
+    # Only diet words are left in `self_rules`: the workflow's diner flow still reads them.
+    out = say(
+        env,
+        "我吃素",
+        [diners_call(self_rules={"diet_words": ["吃素"]}), AIMessage("Ok.")],
+    )
+    (card,) = out["__interrupt__"]
+    (me,) = [row for row in card.value["rows"] if row["is_self"]]
+    assert me["diet_words"] == ["吃素"]
+    assert me["proposed"] == []
+
+
+# An allergy that comes with a diner change (a joining diner's saved one, a joining guest's, one
+# confirmed on the card for this meal) removes even a hand-added dish, as the workflow's people
+# turn replaces a locked dish that breaks a diner rule (`build_frame`).
+
+
+def save_rule_row(env, diner, **rule) -> None:
+    env.session.add(DietaryRule(diner_id=diner.id, **rule))
+    env.session.flush()
+
+
+def hand_added_shrimp(env, shrimp, veg) -> None:
+    plan_state(env, [veg])
+    hand_edit(env, Add(recipe_id=shrimp.id))
+
+
+def join(env, *diners, headcount: int = 2) -> dict:
+    """`diners` eat with the user; the card is confirmed with their saved rules."""
+    people = {"headcount": headcount, "others_mentioned": True}
+    out = say(env, "more are coming", [diners_call(**people), AIMessage("Ok.")])
+    (card,) = out["__interrupt__"]
+    me = self_diner(env.session)
+    chosen = {
+        "selected": [me.id, *(d.id for d in diners)],
+        "headcount": headcount,
+        "others_answer": "none",
+    }
+    return resume(env, {card.id: chosen})
+
+
+def test_joining_saved_allergy_removes_hand_added_dish(env, alex, shrimp, veg):
+    save_rule_row(env, alex, **SHRIMP_ALLERGY)
+    hand_added_shrimp(env, shrimp, veg)
+    out = join(env, alex)
+    payload = tool_result(out)
+    assert payload["status"] == "changed"
+    (removed,) = payload["removed"]
+    assert (removed["recipe_id"], removed["reason"]) == (shrimp.id, "diner_rule")
+    assert removed["rule"] == "Diner 2: crustaceans"
+    assert payload["kept_conflicts"] == []
+    assert ids(out["current_plan"]) == [veg.id]
+    assert shrimp.id not in out["current_plan"]["locked"]
+
+
+def test_joining_saved_allergy_keeps_dish_confirmed_for_that_conflict(env, alex, shrimp, veg):
+    save_rule_row(env, alex, **SHRIMP_ALLERGY)
+    plan_state(env, [veg])
+    join(env, alex)
+    # Alex eats, so the hand add asks; the user confirms that conflict.
+    values = dict(env.graph.get_state(env.config).values)
+    ctx = load_planning_context(env.session, meal_constraints(values))
+    outcome, _ = apply_edit(env.session, ctx, values, Add(recipe_id=shrimp.id), "en")
+    hand_edit(env, Add(recipe_id=shrimp.id, confirm=outcome.needs_confirmation))
+    # Alex leaves, then joins again.
+    join(env, headcount=1)
+    out = join(env, alex)
+    payload = tool_result(out)
+    assert payload["removed"] == [] and payload["kept_conflicts"] == []
+    assert shrimp.id in ids(out["current_plan"])
+
+
+def test_saved_allergy_of_a_diner_already_eating_keeps_hand_added_dish(env, alex, shrimp, veg):
+    hand_added_shrimp(env, shrimp, veg)
+    join(env, alex)
+    # Saved after Alex joined: the next diner change is not Alex joining.
+    save_rule_row(env, alex, **SHRIMP_ALLERGY)
+    out = join(env, alex, headcount=3)
+    payload = tool_result(out)
+    assert payload["removed"] == []
+    assert [d["recipe_id"] for d in payload["kept_conflicts"]] == [shrimp.id]
+
+
+def test_joining_saved_restriction_keeps_hand_added_dish(env, session, alex, shrimp, veg):
+    shrimp_id = session.scalars(select(Ingredient.id).where(Ingredient.name_zh == "虾")).one()
+    save_rule_row(env, alex, rule_type="dietary restriction", ingredient_id=shrimp_id)
+    hand_added_shrimp(env, shrimp, veg)
+    out = join(env, alex)
+    payload = tool_result(out)
+    assert payload["removed"] == []
+    assert [d["recipe_id"] for d in payload["kept_conflicts"]] == [shrimp.id]
+    assert sorted(ids(out["current_plan"])) == sorted([veg.id, shrimp.id])
+
+
+def test_joining_saved_dislike_keeps_hand_added_dish(env, session, alex, shrimp, veg):
+    shrimp_id = session.scalars(select(Ingredient.id).where(Ingredient.name_zh == "虾")).one()
+    save_rule_row(env, alex, rule_type="dislike", ingredient_id=shrimp_id)
+    hand_added_shrimp(env, shrimp, veg)
+    out = join(env, alex)
+    payload = tool_result(out)
+    assert payload["removed"] == []
+    assert sorted(ids(out["current_plan"])) == sorted([veg.id, shrimp.id])
+
+
+def test_offered_allergy_keeps_hand_added_dish(env, shrimp, veg):
+    hand_added_shrimp(env, shrimp, veg)
+    # The user does not eat yet, so the offer marks no conflict on the dish; then joins, with
+    # the allergy still only offered.
+    constraints = env.graph.get_state(env.config).values["constraints"]
+    env.graph.update_state(env.config, {"constraints": {**constraints, "diner_ids": []}})
+    say(env, "我对虾过敏", [calls(call("offer_allergy", {"food": "虾"})), AIMessage("Ok.")])
+    out = join(env, headcount=1)
+    payload = tool_result(out)
+    assert payload["removed"] == []
+    assert [d["recipe_id"] for d in payload["kept_conflicts"]] == [shrimp.id]
+    assert shrimp.id in ids(out["current_plan"])
+
+
+def assert_shrimp_removed(env, out, veg, shrimp, who: str) -> None:
+    payload = tool_result(out)
+    assert payload["status"] == "changed"
+    (removed,) = payload["removed"]
+    assert (removed["recipe_id"], removed["reason"]) == (shrimp.id, "diner_rule")
+    assert removed["rule"] == f"{who}: crustaceans"
+    assert payload["kept_conflicts"] == []
+    assert ids(out["current_plan"]) == [veg.id]
+
+
+def test_joining_guest_allergy_removes_hand_added_dish(env, shrimp, veg):
+    hand_added_shrimp(env, shrimp, veg)
+    guests = [{"allergens": ["crustaceans"]}]
+    out = say(
+        env,
+        "a friend is coming, allergic to shrimp",
+        [diners_call(headcount=2, others_mentioned=True, guests=guests), AIMessage("Ok.")],
+    )
+    (card,) = out["__interrupt__"]
+    me = self_diner(env.session)
+    chosen = {
+        "selected": [me.id],
+        "guests": [{"name": None, "rules": [SHRIMP_ALLERGY]}],
+        "headcount": 2,
+    }
+    out = resume(env, {card.id: chosen})
+    (key,) = out["settled_diners"]["guest_names"]
+    assert_shrimp_removed(env, out, veg, shrimp, out["diner_labels"]["labels"][key])
+
+
+def test_this_meal_allergy_confirmed_on_the_card_removes_hand_added_dish(env, alex, shrimp, veg):
+    plan_state(env, [veg])
+    # Alex already eats; the allergy stated now is confirmed for this meal only.
+    join(env, alex)
+    values = dict(env.graph.get_state(env.config).values)
+    assert alex.id in values["constraints"]["diner_ids"]
+    hand_edit(env, Add(recipe_id=shrimp.id))
+    card = alex_joins(env, alex)
+    out = confirm_alex(env, card, alex)
+    assert_shrimp_removed(env, out, veg, shrimp, "Diner 2")
+    assert session_rules(env, alex) == []
+
+
+def session_rules(env, diner) -> list:
+    query = select(DietaryRule).where(DietaryRule.diner_id == diner.id)
+    return list(env.session.scalars(query))
+
+
+def test_joining_allergy_removes_dish_kept_against_another_conflict(
+    env, session, alex, shrimp, veg
+):
+    shrimp_id = session.scalars(select(Ingredient.id).where(Ingredient.name_zh == "虾")).one()
+    save_rule_row(
+        env, self_diner(session), rule_type="dietary restriction", ingredient_id=shrimp_id
+    )
+    save_rule_row(env, alex, **SHRIMP_ALLERGY)
+    plan_state(env, [veg])
+    values = dict(env.graph.get_state(env.config).values)
+    ctx = load_planning_context(env.session, meal_constraints(values))
+    outcome, _ = apply_edit(env.session, ctx, values, Add(recipe_id=shrimp.id), "en")
+    hand_edit(env, Add(recipe_id=shrimp.id, confirm=outcome.needs_confirmation))
+    out = join(env, alex)
+    # The override covers Diner 1's restriction, not Diner 2's allergy.
+    assert_shrimp_removed(env, out, veg, shrimp, "Diner 2")
+
+
+def test_allergy_saved_on_the_card_for_a_diner_already_eating_removes_hand_added_dish(
+    env, alex, shrimp, veg
+):
+    plan_state(env, [veg])
+    join(env, alex)
+    hand_edit(env, Add(recipe_id=shrimp.id))
+    card = alex_joins(env, alex)
+    me = self_diner(env.session)
+    stated = {alex.id: [{**SHRIMP_ALLERGY, "save": True}]}
+    out = resume(env, {card.id: {"selected": [me.id, alex.id], "stated": stated, "headcount": 2}})
+    assert_shrimp_removed(env, out, veg, shrimp, "Diner 2")
+    assert [r.allergen for r in session_rules(env, alex)] == ["crustaceans"]

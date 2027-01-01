@@ -3,11 +3,20 @@
 raises the target, a dish removed by hand takes a surplus or lowers it, and Restore and Keep
 take the target of the version they bring back."""
 
+import pytest
 from langchain_core.messages import AIMessage
 
 from minemydinner.agent import edits
 from minemydinner.agent.edits import Add, Keep, Remove, Restore, apply_edit
-from minemydinner.agent.main.counts import CountProblem, count_view, current_target
+from minemydinner.agent.default_table import BUILTIN_TABLE
+from minemydinner.agent.main.counts import (
+    CountProblem,
+    SetCounts,
+    apply_count_change,
+    count_view,
+    current_target,
+)
+from minemydinner.agent.main.plan_counts import present_counts
 from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.planning.context import load_planning_context
 from minemydinner.agent.saving_flow import save_newest
@@ -234,3 +243,41 @@ def test_uncounted_dish_only_ends_the_defaults(env, veg):
     sauce = make_recipe(env.session, "蘸料", "other", [L("小白菜")])
     update, _ = edit(env, values, Add(recipe_id=sauce.id))
     assert update["meal_target"] == {**values["meal_target"], "from_defaults": False}
+
+
+def test_hand_edits_same_after_set_bound(env, beef, meat, veg):
+    # A target whose side was set "at least" moves by hand edits as any stated side does.
+    values = plan_state(env, [beef, veg])
+    bounded = apply_count_change(
+        current_target(values),
+        SetCounts(meat_dishes=1, meat_bound="at_least"),
+        present_counts(values["current_plan"]["recipes"]),
+        BUILTIN_TABLE,
+    )
+    values = {**values, "meal_target": bounded.model_dump(mode="json")}
+    update, _ = edit(env, values, Add(recipe_id=meat.id))
+    target = update["meal_target"]
+    assert (target["dishes"], target["meat_dishes"], target["meat_bound"]) == (3, 2, "at_least")
+
+
+def test_emptied_by_hand_card_offers_no_buttons(env, beef, veg):
+    values = plan_state(env, [beef, veg])
+    _, values = edit(env, values, Remove(recipe_id=beef.id))
+    update, _ = edit(env, values, Remove(recipe_id=veg.id))
+    assert update["current_plan"]["recipes"] == []
+    assert update["current_plan"]["next_actions"] == []
+
+
+@pytest.mark.parametrize(("chat_engine", "has_buttons"), [("agent", False), ("workflow", True)])
+def test_restored_card_with_every_dish_gone(env, session, beef, veg, chat_engine, has_buttons):
+    # Restore rebuilds the planned version from the library; with its dishes deleted the
+    # card is empty. Only the agent's card loses its buttons.
+    values = plan_state(env, [beef, veg])
+    _, values = edit(env, {**values, "engine": chat_engine}, Remove(recipe_id=beef.id))
+    session.delete(beef)
+    session.delete(veg)
+    session.flush()
+    update, _ = edit(env, values, Restore())
+    card = update["current_plan"]
+    assert card["recipes"] == []
+    assert bool(card["next_actions"]) is has_buttons

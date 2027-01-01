@@ -2,15 +2,19 @@
 
 import json
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from minemydinner.agent.main.turn import GUARANTEE_REPLY
 from minemydinner.evaluation.agent_turn import (
     AgentTurn,
     ToolUse,
     agent_count_failures,
+    agent_gap_failures,
     agent_question,
     agent_tool_failures,
     agent_turn_kind,
+    copied_card,
     read_agent_turn,
     turn_from_json,
     turn_to_json,
@@ -99,6 +103,11 @@ def test_kind_and_route():
     assert agent_turn_kind(_turn()) == ("none", "other")
 
 
+def test_legacy_confirm_conflicts_still_a_change_turn():
+    # Saved runs that are judged again hold the old tool's name.
+    assert agent_turn_kind(_turn(("confirm_conflicts", None))) == ("revision", "revise")
+
+
 def test_questions():
     needs = _turn(("make_plan", {"status": "needs_answers"}))
     assert agent_question(needs, "好的。") == "needs_answers"
@@ -163,3 +172,60 @@ def test_json_round_trip():
     turn = _turn(("make_plan", {"status": "ok", "count_gaps": {}}), ("change_plan", None))
     items = turn_to_json(turn)
     assert turn_from_json(json.loads(json.dumps(items))) == turn
+
+
+def _gaps(**gaps: int) -> dict:
+    return {"status": "changed", "count_gaps": gaps}
+
+
+SHORT = ["gap_left_unfilled: {'meat_dishes': 1}"]
+
+
+def test_gap_left_unfilled_counts_a_miss():
+    turn = _turn(("change_plan", _gaps(meat_dishes=1)))
+    assert agent_gap_failures(turn, "换好了。", False) == SHORT
+    # The last result that shows gaps is the one read.
+    filled = _turn(("change_counts", _gaps(meat_dishes=1)), ("change_plan", _gaps()))
+    assert agent_gap_failures(filled, "换好了。", False) == []
+    refused = _turn(("change_counts", _gaps(meat_dishes=1)), ("change_plan", None))
+    assert agent_gap_failures(refused, "换好了。", False) == SHORT
+
+
+@pytest.mark.parametrize("reply", ["没有能做的了，要不要去买菜？", "Shall I add one?"])
+def test_gap_with_question_mark_is_not_a_miss(reply):
+    turn = _turn(("change_plan", _gaps(meat_dishes=1)))
+    assert agent_gap_failures(turn, reply, False) == []
+
+
+def test_gap_with_pausing_card_is_not_a_miss():
+    turn = _turn(("change_diners", _gaps(meat_dishes=1)))
+    assert agent_gap_failures(turn, "换好了。", True) == []
+
+
+def test_default_target_gap_counts():
+    result = {**_gaps(meat_dishes=1), "target_from_defaults": True}
+    assert agent_gap_failures(_turn(("change_plan", result)), "换好了。", False) == SHORT
+
+
+def test_make_plan_turn_not_checked():
+    turn = _turn(("make_plan", {"status": "planned"}), ("change_plan", _gaps(meat_dishes=1)))
+    assert agent_gap_failures(turn, "好了。", False) == []
+
+
+@pytest.mark.parametrize("reply", list(GUARANTEE_REPLY.values()))
+def test_a_rolled_back_change_has_no_gap(reply):
+    turn = _turn(("change_plan", _gaps(meat_dishes=1)))
+    assert agent_gap_failures(turn, reply, False) == []
+
+
+@pytest.mark.parametrize("name", ["save_rule", "offer_allergy"])
+def test_rule_tool_gap_counts(name):
+    turn = _turn((name, _gaps(meat_dishes=1)))
+    assert agent_gap_failures(turn, "记下了。", False) == SHORT
+
+
+def test_a_copied_card_is_an_offer_without_a_card_of_the_turn():
+    assert copied_card({"turn_actions": ["import_recipes"], "turn_card": None})
+    assert not copied_card({"turn_actions": ["import_recipes"], "turn_card": {"recipes": []}})
+    assert not copied_card({"turn_actions": [], "turn_card": None})
+    assert not copied_card({})

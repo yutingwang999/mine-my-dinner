@@ -21,7 +21,7 @@ from minemydinner.memory.extraction import RecentDish, recent_dishes, rule_view,
 from minemydinner.memory.store import list_taste_preferences
 from minemydinner.models import Diner, Ingredient
 from minemydinner.planning.composition import SPLIT_CATEGORIES
-from minemydinner.planning.dish_memory import read_memory
+from minemydinner.planning.dish_memory import dish_ratings, read_memory
 from minemydinner.planning.context import (
     MEAL_CODE,
     MEAL_KEY,
@@ -120,9 +120,11 @@ def _plan_lines(session: Session, values: dict, locale: str) -> list[str]:
                 override.get("text"),
             )
         kept.setdefault(override["recipe_id"], []).append(rule)
+    ratings = dish_ratings(session, [recipe["id"] for recipe in recipes])
     lines = []
     for recipe in recipes:
-        line = f"- {recipe['id']} {recipe['title']} ({recipe['dish_type']})"
+        rated = f", rated {ratings[recipe['id']]}" if recipe["id"] in ratings else ""
+        line = f"- {recipe['id']} {recipe['title']} ({recipe['dish_type']}{rated})"
         if recipe["id"] in locked:
             if recipe["id"] in hand_added:
                 line += " [locked: hand-added]"
@@ -207,18 +209,17 @@ def _rules_line(session: Session, locale: str) -> str:
     return f"My rules: {'; '.join(shown)}" if shown else "My rules: none"
 
 
-def _recent_lines(dishes: list[RecentDish]) -> list[str]:
+def _recent_lines(dishes: list[RecentDish], ratings: dict[int, int]) -> list[str]:
     if not dishes:
         return ["Recent saved dishes: none"]
-    return [
-        "Recent saved dishes:",
-        *(
-            f"- {dish.recipe_id} {dish.title} (saved {dish.saved_on.isoformat()})"
-            if dish.saved_on
-            else f"- {dish.recipe_id} {dish.title}"
-            for dish in dishes
-        ),
-    ]
+    lines = ["Recent saved dishes:"]
+    for dish in dishes:
+        facts = [f"saved {dish.saved_on.isoformat()}"] if dish.saved_on else []
+        if dish.recipe_id in ratings:
+            facts.append(f"rated {ratings[dish.recipe_id]}")
+        tail = f" ({', '.join(facts)})" if facts else ""
+        lines.append(f"- {dish.recipe_id} {dish.title}{tail}")
+    return lines
 
 
 def _note_lines(
@@ -258,7 +259,8 @@ def _memory_lines(
     preferences = (
         None if read is None else [f"- {item.key}: {one_line(item.text)}" for item in read]
     )
-    recent = _recent_lines(recent_dishes(session, get_settings()))
+    dishes = recent_dishes(session, get_settings())
+    recent = _recent_lines(dishes, dish_ratings(session, [dish.recipe_id for dish in dishes]))
     notes = _note_lines(session, store, values)
     left_out = {"preferences": 0, "notes": 0}
 

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { renderToString } from "react-dom/server";
@@ -1854,5 +1854,159 @@ describe("ChatPage conversation sidebar", () => {
     expect(await screen.findByText("Undone")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
     expect(screen.getByText("Preference saved: 少油")).toBeInTheDocument();
+  });
+});
+
+describe("ChatPage following late content growth", () => {
+  let observers: { callback: () => void; targets: Element[]; disconnected: boolean }[];
+
+  function stubResizeObserver() {
+    observers = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private record;
+        constructor(callback: () => void) {
+          this.record = { callback, targets: [] as Element[], disconnected: false };
+          observers.push(this.record);
+        }
+        observe(target: Element) {
+          this.record.targets.push(target);
+        }
+        disconnect() {
+          this.record.disconnected = true;
+        }
+      },
+    );
+  }
+
+  /** jsdom lays nothing out, so the scroll box gets its sizes here, and clamps like a browser. */
+  function scrollBox(scrollHeight: number) {
+    const box = document.querySelector<HTMLElement>(".chat-scroll")!;
+    const size = { scrollHeight };
+    let top = 0;
+    const clamp = (value: number) => Math.max(0, Math.min(value, size.scrollHeight - 200));
+    Object.defineProperties(box, {
+      scrollTop: {
+        configurable: true,
+        get: () => clamp(top),
+        set: (value: number) => {
+          top = clamp(value);
+        },
+      },
+      scrollHeight: { configurable: true, get: () => size.scrollHeight },
+      clientHeight: { configurable: true, get: () => 200 },
+    });
+    return { box, size };
+  }
+
+  const grow = () => observers.forEach((observer) => observer.callback());
+
+  /** A conversation with one plan card, its run finished. */
+  async function showPlan(fields: Parameters<typeof plan>[0] = {}) {
+    setup({
+      "POST /api/chat/threads/t1/messages": () =>
+        stream(frame("message", { role: "assistant", text: "Here is a plan." }), frame("plan", plan(fields)), DONE),
+    });
+    await send("dinner");
+    await screen.findByRole("button", { name: /How to cook/ });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Your message" })).toBeEnabled());
+  }
+
+  it("scrolls to the bottom when the content grows while following", async () => {
+    stubResizeObserver();
+    await showPlan();
+    const { box, size } = scrollBox(500);
+    box.scrollTop = 300;
+    fireEvent.scroll(box);
+    size.scrollHeight = 900;
+    grow();
+    expect(box.scrollTop).toBe(700);
+    expect(observers.flatMap((observer) => observer.targets)).toEqual([box.querySelector(".chat-thread")]);
+  });
+
+  it("does not move a box the user scrolled up", async () => {
+    stubResizeObserver();
+    await showPlan();
+    const { box, size } = scrollBox(500);
+    grow();
+    box.scrollTop = 219; // 81 px above the bottom
+    fireEvent.scroll(box);
+    size.scrollHeight = 900;
+    grow();
+    expect(box.scrollTop).toBe(219);
+  });
+
+  it("does not scroll when the user's own toggle makes the content grow", async () => {
+    stubResizeObserver();
+    await showPlan();
+    const { box, size } = scrollBox(500);
+    box.scrollTop = 300;
+    fireEvent.scroll(box);
+    // The click lands on the arrow inside the button.
+    await userEvent.click(screen.getByRole("button", { name: /How to cook/ }).querySelector("span")!);
+    size.scrollHeight = 900;
+    grow();
+    expect(box.scrollTop).toBe(300);
+  });
+
+  it("follows again when a next-action button sends after a toggle click", async () => {
+    stubResizeObserver();
+    await showPlan({ next_actions: ["fewer_dishes"] });
+    const { box, size } = scrollBox(500);
+    box.scrollTop = 300;
+    fireEvent.scroll(box);
+    await userEvent.click(screen.getByRole("button", { name: /How to cook/ }));
+    await userEvent.click(screen.getByRole("button", { name: "One dish fewer" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Your message" })).toBeEnabled());
+    size.scrollHeight = 900;
+    grow();
+    expect(box.scrollTop).toBe(700);
+  });
+
+  it("keeps following when content grows before the scroll event of its own scroll", async () => {
+    stubResizeObserver();
+    await showPlan();
+    const { box, size } = scrollBox(500);
+    grow();
+    size.scrollHeight = 1100;
+    fireEvent.scroll(box);
+    grow();
+    expect(box.scrollTop).toBe(900);
+  });
+
+  it("keeps following when shrinking content moves the box up", async () => {
+    stubResizeObserver();
+    await showPlan();
+    const { box, size } = scrollBox(900);
+    grow();
+    size.scrollHeight = 500;
+    fireEvent.scroll(box);
+    size.scrollHeight = 1100;
+    grow();
+    expect(box.scrollTop).toBe(900);
+  });
+
+  it("does not scroll the welcome screen", () => {
+    stubResizeObserver();
+    setup();
+    const { box } = scrollBox(500);
+    box.scrollTop = 0;
+    grow();
+    expect(box.scrollTop).toBe(0);
+  });
+
+  it("disconnects the observer on unmount", () => {
+    stubResizeObserver();
+    calls = mockFetch({ "GET /api/preferences/request-style": () => ({ value: null }) });
+    const { unmount } = renderWithProviders(<ChatPage />);
+    expect(observers).toHaveLength(1);
+    unmount();
+    expect(observers[0].disconnected).toBe(true);
+  });
+
+  it("works without ResizeObserver", () => {
+    vi.stubGlobal("ResizeObserver", undefined);
+    expect(() => setup()).not.toThrow();
   });
 });

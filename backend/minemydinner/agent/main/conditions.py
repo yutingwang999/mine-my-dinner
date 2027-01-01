@@ -7,12 +7,15 @@ The steps follow the workflow's `build_change` (agent/graph.py) without its fram
 the new request, the problem check, the spec with its fix-ups, the meal-avoid categories, the
 constraints, then the plan's dishes validated against them. Unlocked dishes that now break a
 diner rule, this meal's avoidance or have unknown allergens leave the plan; locked dishes (added
-by hand or kept against a rule) stay as open conflicts. Stock, cookware and time problems are
-warnings only. The agent fills any gap and removes any surplus. Nothing here writes state."""
+by hand or kept against a rule) stay as open conflicts, except that a diner change also removes
+one that breaks an allergy coming with it (`_diner_change_allergy_breakers`). Stock, cookware and time problems are
+warnings only. The agent fills any gap and removes any surplus, from the candidates and
+surplus dishes listed. Nothing here writes state."""
 
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from minemydinner.agent.card_text import next_actions, unmet_for_user
@@ -31,6 +34,11 @@ from minemydinner.agent.edits import Conflict, find_conflicts, locked_ids, revis
 from minemydinner.agent.follow_up import FollowUpReading, request_after, stated_avoid_categories
 from minemydinner.agent.frame import RULE_BREAKS, breaking_from
 from minemydinner.agent.graph import live_plan, reply_card
+from minemydinner.agent.main.candidates import (
+    CategoryCandidates,
+    refill_candidates,
+    surplus_dishes,
+)
 from minemydinner.agent.main.context import EVERY_DINER_CODE, conflict_code, rule_text
 from minemydinner.agent.main.counts import (
     MealTarget,
@@ -40,6 +48,8 @@ from minemydinner.agent.main.counts import (
 )
 from minemydinner.agent.plan_card import meal_constraints, with_meal_avoid
 from minemydinner.agent.request import ParsedRequest, request_problem
+from minemydinner.llm.client import LLMClient
+from minemydinner.models import DietaryRule
 from minemydinner.planning.composition import count_categories
 from minemydinner.planning.context import MEAL_KEY, load_planning_context
 from minemydinner.planning.validate import Finding, PlanSpec, validate_plan
@@ -82,6 +92,9 @@ class ConditionChange(BaseModel):
     # gaps and surplus of the dishes left against the target. Code removes no surplus dish:
     # the agent does (`change_plan`) or asks which. Empty when no card was made.
     view: dict = Field(default_factory=dict)
+    # The refill candidates of the view's gaps and the dishes of its surplus (candidates.py).
+    candidates: dict[str, CategoryCandidates] = Field(default_factory=dict)
+    surplus_dishes: list[dict] = Field(default_factory=list)
     must_unmet: list[str] = Field(default_factory=list)
     # The `request_problem` code of a contradictory request.
     problem: str | None = None
@@ -128,12 +141,58 @@ def _rule_words(session: Session, values: dict, findings: list[Finding], locale:
     return "; ".join(parts)
 
 
-def button_actions(spec: dict, violations: list[Finding]) -> list[str]:
+def _diner_change_allergy_breakers(
+    session: Session,
+    before: dict,
+    after: dict,
+    saved_before: set[int],
+    h2: dict[int, list[Finding]],
+) -> set[int]:
+    """The dishes that break an allergy that comes with a diner change, from the constraints
+    `before` to those `after`: a saved allergy (a profile row) of a diner who joins, and an
+    allergy the diner card just confirmed for anyone eating, either saved to a profile (a row
+    not among `saved_before`, the ids of the allergy rows before the card) or kept as a rule
+    of the meal (new in `after`). An allergy only offered in the thread is none of these. `h2` holds no finding a plan override covers, so a conflict the
+    user confirmed removes nothing."""
+
+    def key(rule: dict) -> tuple:
+        return tuple(rule.get(k) for k in ("diner_key", "allergen", "ingredient_id", "text"))
+
+    def meal_allergies(constraints: dict) -> set[tuple]:
+        rules = constraints.get("guest_rules") or []
+        return {key(r) for r in rules if r["rule_type"] == "allergy"}
+
+    allergies = meal_allergies(after) - meal_allergies(before)
+    joining = set(after["diner_ids"]) - set(before["diner_ids"])
+    rows = session.scalars(
+        select(DietaryRule).where(
+            DietaryRule.diner_id.in_(after["diner_ids"]), DietaryRule.rule_type == "allergy"
+        )
+    )
+    allergies |= {
+        (f"diner:{row.diner_id}", row.allergen, row.ingredient_id, row.text)
+        for row in rows
+        if row.diner_id in joining or row.id not in saved_before
+    }
+    return {
+        recipe_id
+        for recipe_id, findings in h2.items()
+        if any(
+            f.detail.get("rule_type") == "allergy" and key(f.detail) in allergies
+            for f in findings
+        )
+    }
+
+
+def button_actions(card: dict, violations: list[Finding]) -> list[str]:
     """The next actions of a card the agent changed, from its validation: only what a button
-    can act on. A locked dish's open conflict (H2) would offer shopping or fewer dishes, which
-    cannot resolve it, and no button adds a dish to the library (H5)."""
+    can act on. A card with no dishes offers none: the agent asks or refills, and a button
+    has nothing to revise. A locked dish's open conflict (H2) would offer shopping or fewer
+    dishes, which cannot resolve it, and no button adds a dish to the library (H5)."""
+    if not card.get("recipes"):
+        return []
     codes = [v.code for v in violations if v.code not in _NO_BUTTON_CODES]
-    return next_actions(spec, [], list(dict.fromkeys(codes)))
+    return next_actions(card["spec"], [], list(dict.fromkeys(codes)))
 
 
 def _same_people(before: dict, after: dict) -> bool:
@@ -154,6 +213,8 @@ def condition_change(
     people_set: dict | None = None,
     locale: str,
     mark_kept: bool = False,
+    client: LLMClient | None = None,
+    saved_allergies_before: set[int] | None = None,
 ) -> ConditionChange:
     """Change the conditions of `values["current_plan"]`. A `reading` is applied to
     `values["plan_request"]` (`request_after`; its `meal_avoid` is the whole new list, so the
@@ -166,9 +227,8 @@ def condition_change(
     contradiction (`request_problem`) and then replaced by the target's (`planned_request`),
     so the card's request plans the target again.
 
-    On a contradictory request the outcome has no card and keeps the plan's spec, but its
-    constraints are built from `people_set` when given (as `build_change`'s unclear exit: a
-    confirmed diner set stands), with the plan's meal avoidance.
+    On a contradictory request the outcome has no card and keeps the plan's spec and the
+    thread's constraints: nothing of the change stands.
 
     The card is a new model version (indexed as the next entry of `plan_versions`) with the
     dishes left, the new spec, request and meal avoidance, `plan_kept` (a button on it revises
@@ -177,7 +237,16 @@ def condition_change(
     `mark_kept` (a rule tool: a new rule against the plan): a locked dish stays locked even
     when it already has an open conflict, and a card is made when a kept dish has a conflict
     the plan's card does not show yet, so the card marks it open (`edit.conflicts`, as every
-    revised card does). A plan whose card already shows them is left unchanged."""
+    revised card does). A plan whose card already shows them is left unchanged.
+
+    `client` ranks the refill candidates by the request's query; without one, by text.
+
+    `saved_allergies_before` (given on a diner change: the ids of the saved allergy rows
+    before the diner card): a locked dish that breaks an allergy coming with the change is
+    removed too (`_diner_change_allergy_breakers`). The workflow's people turn
+    (`frame.build_frame`) replaces a locked dish for any diner rule it breaks; here a dietary
+    restriction, unknown allergens and an allergy only offered keep the dish as an open
+    conflict."""
     if (reading is None) == (request is None):
         raise ValueError("Give exactly one of reading and request")
     base = values.get("plan_request") or {}
@@ -190,20 +259,12 @@ def condition_change(
         new_request = dict(request)
 
     def outcome(**fields) -> ConditionChange:
-        kept = values["constraints"]
-        if people_set is not None and "constraints" not in fields:
-            kept = with_meal_avoid(
-                session,
-                people_set,
-                list(plan.get("meal_avoid") or []),
-                plan.get("meal_avoid_categories"),
-            )
         return ConditionChange(
             **{
                 "request": new_request,
                 "spec": plan["spec"],
                 "target": target,
-                "constraints": kept,
+                "constraints": values["constraints"],
                 "defaults_used": list(plan.get("defaults_used") or []),
                 **fields,
             }
@@ -268,6 +329,10 @@ def condition_change(
     for finding in found.violations:
         if finding.code == "H2" and finding.recipe_id is not None:
             h2.setdefault(finding.recipe_id, []).append(finding)
+    if saved_allergies_before is not None:
+        locked = locked - _diner_change_allergy_breakers(
+            session, values["constraints"], constraints, saved_allergies_before, h2
+        )
 
     def breaker(recipe_id: int) -> RemovedDish:
         return RemovedDish(
@@ -331,8 +396,9 @@ def condition_change(
     )
     card["notes"] = deleted_note(values["current_plan"], deleted)
     card = reply_card(card, new_request, plan_kept=True)
-    card["next_actions"] = button_actions(card["spec"], result.violations)
+    card["next_actions"] = button_actions(card, result.violations)
     card["meal_target"] = target.model_dump(mode="json")
+    view = count_view(target, card["spec"], [types[i] for i in left])
     return outcome(
         **fields,
         card=card,
@@ -343,7 +409,12 @@ def condition_change(
             for v in result.violations
             if v.code in WARNING_CODES
         ],
-        view=count_view(target, card["spec"], [types[i] for i in left]),
+        view=view,
+        # `ids` holds the dishes left and the ones removed.
+        candidates=refill_candidates(
+            session, client, ctx, card["spec"], new_request, view["count_gaps"], ids
+        ),
+        surplus_dishes=surplus_dishes(card, view["count_surplus"]),
         must_unmet=sorted(must_unmet_names(result.violations)),
     )
 

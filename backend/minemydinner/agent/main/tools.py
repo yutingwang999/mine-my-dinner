@@ -2,6 +2,7 @@
 
 from langchain_core.tools import BaseTool
 
+from minemydinner.agent.main.tools_action import ACTION_TOOLS
 from minemydinner.agent.main.tools_button import BUTTON_TOOLS
 from minemydinner.agent.main.tools_change import CHANGE_TOOLS
 from minemydinner.agent.main.tools_conditions import CONDITION_TOOLS
@@ -20,6 +21,7 @@ ALL_TOOLS: list[BaseTool] = (
     + COUNT_TOOLS
     + DINER_TOOLS
     + BUTTON_TOOLS
+    + ACTION_TOOLS
     + MEMORY_TOOLS
 )
 # The main agent's model-facing tool surface.

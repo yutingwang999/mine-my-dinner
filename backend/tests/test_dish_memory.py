@@ -184,5 +184,4 @@ def test_main_context_turns_memory_on():
     store = InMemoryStore()
     on = agent_graph_deps(plain, store)
     assert on.memory_in_planning is True and on.store is store
-    assert on.memory_targets is not None
     assert replace(plain).memory_in_planning is False

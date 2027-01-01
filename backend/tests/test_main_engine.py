@@ -293,6 +293,23 @@ def test_solo_tool_refuses_siblings(env, veg):
     assert [r["id"] for r in out["current_plan"]["recipes"]] == [veg.id]
 
 
+def test_change_plan_confirm_runs_alone(env, veg, meat):
+    say(env, "one dish", [make_plan_call(), final_proposal([veg.id]), AIMessage("First.")])
+    # The other writer comes first: the confirming call still wins, as a solo call.
+    both = calls(
+        call("change_conditions", {"time_limit_min": 30}, "a"),
+        call("change_plan", {"replace": [{"out": veg.id, "in": meat.id}], "confirm": True}, "b"),
+    )
+    out = say(env, "swap in the stew, within 30 minutes", [both, AIMessage("Swapped.")])
+    (conditions,) = tool_results(out, "change_conditions")
+    assert conditions.content == (
+        "Not run: change_plan must be called alone. Call this again after it."
+    )
+    (changed,) = tool_results(out, "change_plan")
+    assert json.loads(changed.content)["status"] == "changed"
+    assert [r["id"] for r in out["current_plan"]["recipes"]] == [meat.id]
+
+
 def test_guarantee_restores_plan(env, veg, meat, monkeypatch):
     first = say(
         env, "one dish", [make_plan_call(), final_proposal([veg.id]), AIMessage("First.")]
@@ -508,15 +525,26 @@ def test_used_main_prompts_are_frozen():
     # chat agent evaluation round 0 (the runs/20261205T14*-both and 20261205T15*-both folders);
     # main_v2 by round 1 (the runs/20261205T19*-both folders); main_v3 by round 2 (the
     # runs/20261206T111*-both folders); main_v4 by the memory evaluation run
-    # 20261207T114419Z-dev.
+    # 20261207T114419Z-dev; main_v5 by chat agent evaluation round 12 (the
+    # runs/20270101T04*-agent folders).
     frozen = {
         "main_v1": "e44580cb90adb1bed6ca33742369e898867508de6154803fc2bfe7df158fa312",
         "main_v2": "d72cf9751e8b7f8a0f7d403e30a7757c917810b5ecdd0c8e8bbb4bd03033dd7c",
         "main_v3": "983c672f678fe43bbefee844b6d53fad3645d547f6b1a2785e0f504f195d94c3",
         "main_v4": "0d26ccb2d2147b892f5b3bc069a6870799f663679b5b8f60ed6154b9a844fcd1",
+        "main_v5": "ffe80e9272f3c11d816db9c3967ea31682de0ce844121356a0232729740221a5",
     }
     for version, digest in frozen.items():
         assert prompt_sha256(PROMPT_DIR / f"{version}.md") == digest, version
+
+
+def test_main_v5_exists_and_main_v4_unchanged():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    # main_v4 itself is pinned by test_used_main_prompts_are_frozen; main_v5 is a new file.
+    v4, v5 = PROMPT_DIR / "main_v4.md", PROMPT_DIR / "main_v5.md"
+    assert v5.is_file()
+    assert prompt_sha256(v5) != prompt_sha256(v4)
 
 
 def test_main_prompt_names_every_tool():
@@ -525,7 +553,7 @@ def test_main_prompt_names_every_tool():
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    assert MAIN_PROMPT_VERSION == "main_v4"
+    assert MAIN_PROMPT_VERSION == "main_v5"
     prompt = load_prompt("main")
     missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and f"`{t.name}`" not in prompt]
     assert missing == []
@@ -560,17 +588,59 @@ def test_main_v4_keeps_main_v3():
     assert "the user's own lasting rules and allergies go to the memory tools" in diners
 
 
-def test_main_v4_names_the_count_fields():
+def test_main_prompt_names_the_count_fields():
     from minemydinner.agent.request import load_prompt
 
     # The count fields the tools return and take (dish counts plan) are named as they are.
-    assert MAIN_PROMPT_VERSION == "main_v4"
+    assert MAIN_PROMPT_VERSION == "main_v5"
     prompt = load_prompt("main")
     fields = [
         "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",
         "`past_target`", "`breaks_split`", "`defaults_moved`", "`unchanged`", "Counts:",
     ]
     assert [field for field in fields if field not in prompt] == []
+
+
+def test_main_v5_keeps_main_v4_planning_and_memory_lines():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    # The first-plan ("Planning") and "Memory" sections change only where a tool changed: these
+    # main_v4 lines, by their start. Every other line of the two is in main_v5 as it was, in
+    # order.
+    changed = (
+        "Memory is the user's own lasting taste",  # the ratings in the context block
+        "- The user's own lasting rules and allergies",  # `self_rules` takes only diet words
+        "- A rule or an allergy goes before planning",  # no `confirm_conflicts`
+        "- After `save_rule` or `offer_allergy`",  # "After a change"
+    )
+
+    def lines(version: str) -> list[str]:
+        data = (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n")
+        return data.decode("utf-8").split("\n")
+
+    def section(all_lines: list[str], heading: str) -> list[str]:
+        start = all_lines.index(heading) + 1
+        end = next(i for i in range(start, len(all_lines)) if all_lines[i].startswith("# "))
+        return all_lines[start:end]
+
+    for heading in ("# Planning", "# Memory"):
+        old, new = section(lines("main_v4"), heading), section(lines("main_v5"), heading)
+        position = 0
+        for line in old:
+            if line.startswith(changed):
+                continue
+            assert line in new[position:], line
+            position = new.index(line, position) + 1
+
+
+def test_main_v5_drops_removed_tools():
+    from minemydinner.agent.request import PROMPT_DIR
+
+    prompt = (PROMPT_DIR / "main_v5.md").read_text(encoding="utf-8")
+    gone = ["confirm_conflicts", "any_mix", "Search with `search_recipes` and add fitting dishes"]
+    assert [text for text in gone if text in prompt] == []
+    named = ["`candidates`", "`offer_action`", "`confirm: true`"]
+    assert [text for text in named if text not in prompt] == []
 
 
 def test_open_tool_calls_get_an_answer_in_the_request():

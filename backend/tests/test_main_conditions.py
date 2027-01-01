@@ -307,17 +307,6 @@ def test_people_set_removes_the_new_persons_breaker(env, session, beef, veg):
     assert ids(out.card) == [veg.id]
 
 
-def test_contradiction_keeps_the_confirmed_people(env, session, beef, veg):
-    values = plan_state(env, [beef, veg], meal_avoid=["虾"])
-    friend, people = friend_set(session, values)
-    change = {**values["plan_request"], "dishes": 1, "meat_dishes": 2, "counts_stated_now": True}
-    out = change_on(session, values, request=change, people_set=people, locale="en")
-    assert out.card is None and out.problem == "split_conflicts_total"
-    assert friend.id in out.constraints["diner_ids"]
-    assert out.constraints["meal_avoid"] == ["虾"]
-    assert out.spec == values["current_plan"]["spec"]
-
-
 def test_card_with_a_count_gap_can_be_saved(env, session, beef, veg):
     values = plan_state(env, [beef, veg])
     out = change_on(session, values, reading=reading(meal_avoid=["牛肉"]), locale="en")
@@ -407,6 +396,7 @@ def test_change_conditions_message_has_no_names(env, session, beef, veg):
         "present",
         "count_gaps",
         "count_surplus",
+        "candidates",
         "must_unmet",
         "warnings",
     }
@@ -444,6 +434,13 @@ def test_change_conditions_unchanged(env, beef, veg):
         assert out[key] == first[key], key
     assert out["meal_target"] == first["meal_target"]
     assert out["turn_card"] is None
+
+
+def test_condition_args_have_no_any_mix():
+    properties = change_conditions_tool.tool_call_schema.model_json_schema()["properties"]
+    # Relaxing the split is `change_counts` `relax_split` only.
+    assert "any_mix" not in properties
+    assert "relax_split" in change_conditions_tool.description
 
 
 def test_change_conditions_has_no_counts_argument():
@@ -678,7 +675,14 @@ def test_missing_side_is_not_filled_from_the_other_side(env, beef, meat, veg, gr
         [calls(call("change_plan", {"add": [greens.id]})), AIMessage("Ok.")],
     )
     refused = json.loads(tool_results(filled, "change_plan")[-1].content)["refused"]
-    assert refused == [{"id": greens.id, "reason": "past_target"}]
+    assert refused == [
+        {
+            "id": greens.id,
+            "title": "蒜蓉白菜",
+            "reason": "past_target",
+            "category": "vegetable_dishes",
+        }
+    ]
     assert ids(filled["current_plan"]) == [meat.id, veg.id]
     assert filled["meal_target"] == SHORT_TARGET
     later = say(env, "within two hours", [conditions_call(time_limit_min=120), AIMessage("Ok.")])
@@ -709,10 +713,11 @@ def test_restore_keeps_the_target(env, session, beef, meat, veg):
 def test_confirmed_add_carries_the_target(env, session, beef, meat, veg):
     short_thread(env, beef, meat, veg)
     rule(session, self_diner(session).id, "allergy", allergen="crustaceans")
+    stock(session, "海米", level="plenty")
     shrimp = make_recipe(session, "白灼虾", "meat dish", [L("海米")])
     asked = say(
         env, "add the shrimp anyway",
-        [calls(call("confirm_conflicts", {"add": [shrimp.id]})), AIMessage("Added.")],
+        [calls(call("change_plan", {"add": [shrimp.id], "confirm": True})), AIMessage("Added.")],
     )
     (question,) = asked["__interrupt__"]
     out = resume(env, {"confirm": question.value["conflicts"]})
@@ -817,3 +822,35 @@ def test_change_conditions_tool_removes_open_conflict_hand_add(env, session, bee
         (beef.id, "diner_rule")
     ]
     assert ids(out["current_plan"]) == [veg.id]
+
+
+def test_change_conditions_result_has_candidates_after_a_removal(env, beef, veg, meat):
+    plan_state(env, [beef, veg])
+    out = say(env, "no beef tonight", [conditions_call(avoid_add=["牛肉"]), AIMessage("Done.")])
+    payload = tool_result(out)
+    assert [c["id"] for c in payload["candidates"]["dishes"]["dishes"]] == [meat.id]
+    assert "surplus_dishes" not in payload
+
+
+def test_change_plan_own_remove_result_has_candidates(env, beef, veg, meat):
+    plan_state(env, [beef, veg])
+    replies = [calls(call("change_plan", {"remove": [beef.id]})), AIMessage("Removed.")]
+    out = say(env, "drop the beef for now", replies)
+    payload = json.loads(tool_results(out, "change_plan")[-1].content)
+    assert payload["status"] == "changed"
+    assert [c["id"] for c in payload["candidates"]["dishes"]["dishes"]] == [meat.id]
+
+
+def test_empty_agent_card_has_no_buttons(env, session, beef):
+    values = plan_state(env, [beef])
+    out = change_on(session, values, reading=reading(meal_avoid=["牛肉"]), locale="en")
+    assert out.card["recipes"] == []
+    assert out.card["next_actions"] == []
+
+
+def test_change_plan_removing_every_dish_offers_no_buttons(env, beef):
+    plan_state(env, [beef])
+    remove = calls(call("change_plan", {"user_removes": [beef.id]}))
+    out = say(env, "去掉青椒炒牛肉", [remove, AIMessage("Ok.")])
+    assert out["current_plan"]["recipes"] == []
+    assert out["current_plan"]["next_actions"] == []
