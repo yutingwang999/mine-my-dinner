@@ -7,12 +7,13 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from minemydinner.evaluation.planning import (
     InputError,
     Scenario,
+    agent_wish_unmet_said,
     judge_inputs_from_json,
     judge_turn,
     last_turn_paused,
@@ -60,9 +61,14 @@ def rejudge(
                 # A run saved before this was recorded: read as the live run reads it.
                 paused = last_turn_paused(entry.get("transcript"))
                 data = {**data, "paused_on_card": paused}
-            judgement = judge_turn(
-                by_name[name], judge_inputs_from_json(data), library_titles, ingredient_names
+            inputs = judge_inputs_from_json(data)
+            # A run saved before the fact read refusals that made no card: read as the live
+            # run reads it now.
+            said = agent_wish_unmet_said(
+                inputs.facts.wish_unmet_said, inputs.facts.turn, inputs.agent_turn
             )
+            inputs = replace(inputs, facts=replace(inputs.facts, wish_unmet_said=said))
+            judgement = judge_turn(by_name[name], inputs, library_titles, ingredient_names)
             rejudged.append(
                 Rejudged(
                     name=name,

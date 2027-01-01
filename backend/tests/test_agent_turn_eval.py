@@ -5,12 +5,13 @@ import json
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from minemydinner.agent.main.turn import GUARANTEE_REPLY
+from minemydinner.agent.main.turn import GUARANTEE_REPLY, LIMIT_REPLY
 from minemydinner.evaluation.agent_turn import (
     AgentTurn,
     ToolUse,
     agent_count_failures,
     agent_gap_failures,
+    agent_refused_all,
     agent_question,
     agent_tool_failures,
     agent_turn_kind,
@@ -216,6 +217,48 @@ def test_make_plan_turn_not_checked():
 def test_a_rolled_back_change_has_no_gap(reply):
     turn = _turn(("change_plan", _gaps(meat_dishes=1)))
     assert agent_gap_failures(turn, reply, False) == []
+
+
+@pytest.mark.parametrize("reply", list(LIMIT_REPLY.values()))
+def test_gap_check_skips_limit_ended_turn(reply):
+    # A turn a limit ended never finished: its last result is a midway state.
+    turn = _turn(("change_plan", _gaps(meat_dishes=1)))
+    assert agent_gap_failures(turn, reply, False) == []
+
+
+def test_gap_check_skips_resumed_card_turn():
+    # A card that paused the turn and was answered is still a question, whatever came after.
+    turn = _turn(("change_diners", {"status": "changed"}), ("change_plan", _gaps(meat_dishes=1)))
+    assert agent_gap_failures(turn, "换好了。", True) == []
+
+
+_REFUSED = {
+    "status": "unchanged",
+    "refused": [{"id": 24, "title": "酸辣土豆丝", "reason": "not_in_stock", "missing": ["干辣椒"]}],
+}
+
+
+def test_refused_all_counts_as_wish_unmet():
+    assert agent_refused_all(_turn(("search_recipes", {}), ("change_plan", _REFUSED)))
+    assert agent_refused_all(_turn(("change_plan", _REFUSED), ("change_plan", _REFUSED)))
+    # A later change that made a card: the wish may have been met.
+    assert not agent_refused_all(
+        _turn(("change_plan", _REFUSED), ("change_plan", {"status": "changed", "refused": []}))
+    )
+    assert not agent_refused_all(
+        _turn(("change_plan", _REFUSED), ("change_counts", {"status": "changed"}))
+    )
+    # A rule tool whose rule line changed the plan made a card too.
+    assert not agent_refused_all(
+        _turn(("change_plan", _REFUSED), ("save_rule", {"status": "changed"}))
+    )
+    # No change_plan call, or one that refused nothing or had no result.
+    assert not agent_refused_all(_turn(("search_recipes", {})))
+    assert not agent_refused_all(_turn(("change_plan", {"status": "unchanged", "refused": []})))
+    assert not agent_refused_all(_turn(("change_plan", _REFUSED), ("change_plan", None)))
+    assert not agent_refused_all(_turn(("change_plan", {**_REFUSED, "status": "declined"})))
+    assert not agent_refused_all(_turn(("make_plan", {"status": "planned"}),
+                                       ("change_plan", _REFUSED)))
 
 
 @pytest.mark.parametrize("name", ["save_rule", "offer_allergy"])

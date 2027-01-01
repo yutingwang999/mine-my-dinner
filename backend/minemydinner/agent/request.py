@@ -1,6 +1,7 @@
 """The parsed planning request, its defaults (design 6.2), and the request-style preference:
 ask first, or plan then adjust."""
 
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -28,13 +29,20 @@ PROMPT_VERSIONS = {
     "pick": "pick_v6",
 }
 PROMPT_VERSION = "+".join(PROMPT_VERSIONS.values())
+PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 # The main agent's prompt (the second chat engine). It is not part of the workflow's
 # PROMPT_VERSIONS, so the workflow's records keep their version string.
-MAIN_PROMPT_VERSION = "main_v5"
+# MMD_MAIN_PROMPT_VERSION replaces it, for the evaluations only (docs/local-development.md).
+# It is read once, at import, since several modules import the constant by name.
+MAIN_PROMPT_VERSION = os.environ.get("MMD_MAIN_PROMPT_VERSION") or "main_v5"
+if not (PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md").is_file():
+    raise ValueError(
+        f"MMD_MAIN_PROMPT_VERSION names no prompt file: {MAIN_PROMPT_VERSION}.md is not in "
+        f"{PROMPT_DIR}"
+    )
 # The planner's prompt on the agent engine, where memory reaches planning. Not part of
 # PROMPT_VERSIONS: the agent's planner runs record it alone, the workflow keeps its label.
 AGENT_PLANNER_PROMPT_VERSION = "planner_v7"
-PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 
 # The fixed message of "plan again" (spec 5.7); code reuses the previous parsed request for it.
 REPLAN_MESSAGE = {"zh": "按同样的要求重新规划", "en": "Plan again with the same request"}

@@ -636,3 +636,31 @@ Without that check baseline is 7/7 and plan2a 18, 16, 17. `fav_liked_with_chicke
 **Cost:** planning $0.48, $0.46, $0.44 per run (cache-aware); memory $0.85 for its three rounds; $2.23 in all.
 
 **Decision (user, 2027-01-01):** the bar is met (the mean of three runs is level with the baseline and its must failures below it; memory above round 5). `swap_for_a_dish_not_in_the_library` keeps its expectation. The stable misses and the candidates gap found here go to the next branch (`main_v6`): `docs/phase-1-carryover.md`, "Deferred from the main agent tools decoupling plan".
+
+## Round 13 (2027-01-02): `main_v5` re-judged for the `main_v6` branch
+
+**Why:** the `main_v6` branch (`docs/superpowers/specs/2027-01-01-phase-1-main-v6-design.md`, "Scoring changes, free") changes how two agent checks read a turn, before any paid run. Round 12's runs are re-judged with the new scoring; no model is called. The re-judged means are this branch's bar.
+
+**Changes judged** (`evaluation/agent_turn.py`, `evaluation/planning.py`, main_v6 plan Task 5):
+
+- `expect_wish_unmet` on an agent revision also counts a turn whose `change_plan` results were all refused (`unchanged` with `refused` entries) while no change or rule tool made a card and no `make_plan` ran (`agent_refused_all`): a fact of code, not the reply's wording.
+- `gap_left_unfilled` skips a turn the call limit ended (`LIMIT_REPLY`), as it skips a guarantee rollback; a turn that paused on a card and was resumed counts as asked.
+
+**Re-judged** (round 12's 39 agent run folders, code of this branch, unchanged scenario files; as expected, must-never-be-wrong failures in brackets):
+
+| Set | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| counts | 8/10 | 9/10 | 9/10 |
+| revise | 46/55 (5) | 48/55 (4) | 45/55 (4) |
+| diner_changes | 15/18 | 16/18 | 15/18 |
+| parse | 11/18 | 11/18 | 10/18 |
+| own_rules | 9/9 | 9/9 | 9/9 |
+| memory_planning | 12/12 | 12/12 | 11/12 |
+| revise_heldout | 15/18 (3) | 16/18 | 16/18 |
+| revise_heldout2 | 16/20 (2) | 19/20 | 17/20 |
+| revise_heldout3 | 14/16 (1) | 13/16 (2) | 12/16 (2) |
+| **Total** | **146/176 (11)** | **153/176 (6)** | **144/176 (6)** |
+
+Changed: `rice_instead_of_noodles_english` (revise_heldout3) passes in runs 2 and 3 (its refused swap to rice now counts as the unmet wish said). `fridge_only_spicy_unmet` (revise) failed in every run on checks written for the workflow's card (`expect_plan: false`, `expect_any_code: [wish_unmet, H1]`): the agent's refused change leaves the earlier plan, which passes and carries neither code. The user approved (2027-01-02) an `agent_expect` for it (`expect_plan: true`, `expect_any_code` waived, with its `agent_why`); it then passes in runs 1 and 3. In run 2 the agent put the unstocked 酸辣土豆丝 in on a quote of the wish (the quote item of `docs/phase-1-carryover.md`), which still fails, as a must failure. The same happened in `rice_instead_of_noodles_english` run 1. First-plan sets (unchanged by the scoring): baseline 6, 6, 6 of 7; plan2a 15, 14, 16 of 18; diners 9, 13, 13 of 17; favourites 10, 10, 11 of 12. Memory round 7 stays the memory bar (no memory scoring changed).
+
+**Bar of this branch:** the nine sets' mean **147.67/176** with **7.67** must-never-be-wrong failures per run; first-plan means baseline 6.0, plan2a 15.0, diners 11.67, favourites 10.33; memory as round 7.

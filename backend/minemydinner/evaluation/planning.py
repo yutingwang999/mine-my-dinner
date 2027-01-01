@@ -154,6 +154,7 @@ from minemydinner.evaluation.agent_turn import (
     agent_count_failures,
     agent_gap_failures,
     agent_question,
+    agent_refused_all,
     agent_tool_failures,
     agent_turn_kind,
     copied_card,
@@ -894,6 +895,16 @@ class JudgeInputs:
     # The judged turn paused on a card or a question of the graph. For a run saved before
     # this was recorded, `rejudge` reads it from the run's transcript.
     paused_on_card: bool = False
+
+
+def agent_wish_unmet_said(said: bool, turn: str, agent_turn: AgentTurn | None) -> bool:
+    """The unmet-wish fact of the judged turn: `said` (the code-written signs,
+    `wish_unmet_said`), or, on an agent revision, every change refused with no card made
+    (`agent_refused_all`). `rejudge` applies it to saved facts too; applying it twice changes
+    nothing. Pure."""
+    if agent_turn is None or turn != "revision":
+        return said
+    return said or agent_refused_all(agent_turn)
 
 
 def last_turn_paused(transcript: Sequence[Mapping[str, Any]] | None) -> bool:
@@ -2556,8 +2567,10 @@ def run_scenario(
         "route": route,
         "questions": len(questions) + int(revise_asked) + int(agent_asked is not None),
         "follow_up_card": follow_up_card,
-        "wish_unmet_said": wish_unmet_said(
-            None if copy_only else _last_reply_card(state), reply, turn
+        "wish_unmet_said": agent_wish_unmet_said(
+            wish_unmet_said(None if copy_only else _last_reply_card(state), reply, turn),
+            turn,
+            agent_turn,
         ),
         "offered": offered,
         "button_blocked": button_blocked,

@@ -712,3 +712,27 @@ def test_a_change_turn_record_holds_the_tool_trace(env, session, veg, meat):
     assert results and results[-1]["status"] == "success"
     assert json.loads(results[-1]["content"])["status"] == "changed"
     assert [r["id"] for r in record.final_plan["recipes"]] == [meat.id]
+
+
+def test_main_prompt_override(monkeypatch):
+    import importlib
+
+    import minemydinner.agent.request as request_module
+
+    # A reload makes new classes in the module (ParsedRequest and others) that modules which
+    # imported the old ones by name would not match, so the module's own objects are put back
+    # afterwards rather than made again by a second reload.
+    saved = dict(request_module.__dict__)
+    try:
+        monkeypatch.setenv("MMD_MAIN_PROMPT_VERSION", "main_v5")
+        assert importlib.reload(request_module).MAIN_PROMPT_VERSION == "main_v5"
+        monkeypatch.setenv("MMD_MAIN_PROMPT_VERSION", "main_v4")
+        assert importlib.reload(request_module).MAIN_PROMPT_VERSION == "main_v4"
+        monkeypatch.setenv("MMD_MAIN_PROMPT_VERSION", "main_v999")
+        with pytest.raises(ValueError, match="main_v999"):
+            importlib.reload(request_module)
+    finally:
+        request_module.__dict__.clear()
+        request_module.__dict__.update(saved)
+    assert request_module.MAIN_PROMPT_VERSION == "main_v5"
+    assert request_module.ParsedRequest is saved["ParsedRequest"]

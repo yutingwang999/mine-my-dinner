@@ -503,6 +503,10 @@ scenarios:
     expect_spec: {mode: fridge_only}
     expect_wish_unmet: true
     expect_tools_not_called: [change_counts]
+    agent_expect:
+      expect_plan: true
+      expect_any_code: null
+    agent_why: "User, 2027-01-02: on the main agent a wholly refused change makes no card, so the plan shown is the earlier one (it passes and carries no wish_unmet or H1 code); the refusal itself counts as the unmet wish said (agent_refused_all)."
     max_model_calls: 12
     expect: No spicy dish can be made from the stock and the meal stays fridge-only, so the plan stays and the reply says the wish was not met, with a way forward.
   - name: drop_every_dish_asks
