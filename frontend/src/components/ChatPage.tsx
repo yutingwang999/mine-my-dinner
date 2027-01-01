@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ChatWelcome } from "@/components/ChatWelcome";
 import { Composer } from "@/components/Composer";
@@ -68,6 +68,12 @@ function touchedRecipeIds(item: MemoryItem): number[] {
 
 /** Closer than this to the bottom counts as "at the bottom" for following new items. */
 const NEAR_BOTTOM_PX = 80;
+
+/** Scrolls the box to its bottom and records where that left it, for `onScroll` to compare with. */
+function scrollToBottom(box: HTMLDivElement, lastTop: { current: number }) {
+  box.scrollTop = box.scrollHeight;
+  lastTop.current = box.scrollTop;
+}
 
 type Seen = {
   plan: boolean;
@@ -138,6 +144,10 @@ export function ChatPage() {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   // Follow the newest item, unless the user scrolled up to read.
   const followRef = useRef(true);
+  // Where the box was at its last scroll, by the page or by the user.
+  const lastTopRef = useRef(0);
+  // No items and no question (the welcome screen): late growth has nothing to follow.
+  const emptyRef = useRef(true);
 
   // The one note-count map of the open conversation, by recipe id; the plan cards only read it.
   const [noteCounts, setNoteCounts] = useState<Record<string, number>>({});
@@ -188,12 +198,39 @@ export function ChatPage() {
 
   useEffect(() => {
     const box = scrollRef.current;
-    if (box && followRef.current) box.scrollTop = box.scrollHeight;
+    if (box && followRef.current) scrollToBottom(box, lastTopRef);
   }, [items, pending, step, streaming, error, loading]);
+
+  useLayoutEffect(() => {
+    emptyRef.current = items.length === 0 && pending === null;
+  }, [items, pending]);
+
+  // Content can also grow after that effect ran (a card's note markers, late layout): follow it too.
+  useEffect(() => {
+    const box = scrollRef.current;
+    // The message list is the box's last child, always rendered, and what grows.
+    const content = box?.lastElementChild;
+    if (!box || !content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (followRef.current && !emptyRef.current) scrollToBottom(box, lastTopRef);
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
 
   function onScroll() {
     const box = scrollRef.current;
-    if (box) followRef.current = box.scrollHeight - box.scrollTop - box.clientHeight <= NEAR_BOTTOM_PX;
+    if (!box) return;
+    // Away from the bottom, only a move up stops following: a scroll event can arrive after the
+    // content has already grown under the page's own scroll.
+    if (box.scrollHeight - box.scrollTop - box.clientHeight <= NEAR_BOTTOM_PX) followRef.current = true;
+    else if (box.scrollTop < lastTopRef.current - 1) followRef.current = false;
+    lastTopRef.current = box.scrollTop;
+  }
+
+  /** What the user expands stays in view: a toggle click stops following until the next scroll or send. */
+  function onToggleClick(event: MouseEvent) {
+    if ((event.target as Element).closest("button[aria-expanded]")) followRef.current = false;
   }
 
   useEffect(() => {
@@ -415,6 +452,7 @@ export function ChatPage() {
   }
 
   function submit(text: string) {
+    followRef.current = true;
     const answering = pending?.kind === "question";
     const answered: ThreadItem | null = answering && pending ? { type: "question", value: pending } : null;
     setItems((current) => [...current, ...(answered ? [answered] : []), { type: "user", text }]);
@@ -425,11 +463,11 @@ export function ChatPage() {
     const text = draft.trim();
     if (!text || busy || loading || editing) return;
     setDraft("");
-    followRef.current = true;
     void submit(text);
   }
 
   function chooseStyle(value: RequestStyle | null) {
+    followRef.current = true;
     // Skipping saves "plan then adjust" on the server (design 6.2), so the setting shows it.
     const previousStyle = style;
     setStyle(value ?? "plan_then_adjust");
@@ -684,7 +722,7 @@ export function ChatPage() {
         </div>
       )}
       <div className="chat" hidden={view === "plans"}>
-      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
+      <div className="chat-scroll" ref={scrollRef} onScroll={onScroll} onClickCapture={onToggleClick}>
         {!welcome && <h1 className="sr-only">{t("title")}</h1>}
         {loading && <p className="hint">{t("loading")}</p>}
         {welcome && (
@@ -703,10 +741,7 @@ export function ChatPage() {
           error={error}
           busy={busy || editing}
           onAction={(action: NextAction) => submit(t(`actionMessage.${action as FixedAction}`))}
-          onReplan={() => {
-            followRef.current = true;
-            void submit(t("replanMessage"));
-          }}
+          onReplan={() => void submit(t("replanMessage"))}
           onChooseStyle={chooseStyle}
           onConfirmDiners={confirmDiners}
           onAnswerConflicts={answerConflicts}
