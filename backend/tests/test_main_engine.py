@@ -525,12 +525,14 @@ def test_used_main_prompts_are_frozen():
     # chat agent evaluation round 0 (the runs/20261205T14*-both and 20261205T15*-both folders);
     # main_v2 by round 1 (the runs/20261205T19*-both folders); main_v3 by round 2 (the
     # runs/20261206T111*-both folders); main_v4 by the memory evaluation run
-    # 20261207T114419Z-dev.
+    # 20261207T114419Z-dev; main_v5 by chat agent evaluation round 12 (the
+    # runs/20270101T04*-agent folders).
     frozen = {
         "main_v1": "e44580cb90adb1bed6ca33742369e898867508de6154803fc2bfe7df158fa312",
         "main_v2": "d72cf9751e8b7f8a0f7d403e30a7757c917810b5ecdd0c8e8bbb4bd03033dd7c",
         "main_v3": "983c672f678fe43bbefee844b6d53fad3645d547f6b1a2785e0f504f195d94c3",
         "main_v4": "0d26ccb2d2147b892f5b3bc069a6870799f663679b5b8f60ed6154b9a844fcd1",
+        "main_v5": "ffe80e9272f3c11d816db9c3967ea31682de0ce844121356a0232729740221a5",
     }
     for version, digest in frozen.items():
         assert prompt_sha256(PROMPT_DIR / f"{version}.md") == digest, version

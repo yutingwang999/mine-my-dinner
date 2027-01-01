@@ -594,3 +594,45 @@ The two drops are `named_dish_not_in_library` and `swap_for_a_dish_not_in_the_li
 **Baseline of this branch:** 145/176 with 8 must-never-be-wrong failures in 7 scenarios. The paid round of `main_v5` on these nine sets must reach at least 145/176 with no more than 8 must failures.
 
 **Set roles:** the three revise held-out sets (`revise_heldout`, `revise_heldout2`, `revise_heldout3`) have been read in rounds 10 and 11, so from this round they are regression sets; the next branch adds a new held-out set written by the user.
+
+## Round 12 (2027-01-01): `main_v5`, three runs
+
+**Why:** the paid round of the main agent tools decoupling branch (`docs/superpowers/specs/2026-12-31-phase-1-main-agent-tools-decoupling-design.md`). Bar: the nine sets not below the round-11 baseline (145/176, 8 must-never-be-wrong failures), each first-plan set not below rounds 7-8, memory not below memory round 5 (`docs/memory-evaluation-history.md`, round 7). Run 1 missed the must bar, so the user had every set run twice more before a judgement.
+
+**Runs** (`backend/eval_data/planning/runs/`, all `--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; `main_v5` sha256 `ffe80e92…`, tools version `0aa4e3431475`, `planner_v7`, agent model deepseek-flash; code `0ce8638` for run 1, `8a3c273` for runs 2 and 3, which adds only run records; libraries as in round 10, first-plan sets with `library.yaml`, `library_extended.yaml`, `library_diners.yaml`, `library_memory_planning.yaml`). Folder times of runs 1 / 2 / 3, all `20270101T`: counts `042818Z` / `070841Z` / `073830Z`, revise `042924Z` / `070941Z` / `073932Z`, diner_changes `043656Z` / `071652Z` / `074628Z`, parse `043920Z` / `071922Z` / `074857Z`, own_rules `044128Z` / `072143Z` / `075115Z`, memory_planning `044249Z` / `072310Z` / `075233Z`, revise_heldout `044411Z` / `072427Z` / `075355Z`, revise_heldout2 `044652Z` / `072719Z` / `075646Z`, revise_heldout3 `044955Z` / `073025Z` / `080001Z`, baseline `045334Z` / `073324Z` / `080241Z`, plan2a `045412Z` / `073405Z` / `080322Z`, diners `045540Z` / `073541Z` / `080448Z`, favourites `045728Z` / `073716Z` / `080628Z`.
+
+**Nine sets** (agent, as expected; must-never-be-wrong failures in brackets):
+
+| Set | Baseline (round 11) | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| counts | 8/10 | 8/10 | 9/10 | 9/10 |
+| revise | 46/55 (6) | 45/55 (5) | 48/55 (4) | 44/55 (4) |
+| diner_changes | 15/18 | 15/18 | 16/18 | 15/18 |
+| parse | 12/18 | 11/18 | 11/18 | 10/18 |
+| own_rules | 9/9 | 9/9 | 9/9 | 9/9 |
+| memory_planning | 11/12 | 12/12 | 12/12 | 11/12 |
+| revise_heldout | 16/18 | 15/18 (3) | 16/18 | 16/18 |
+| revise_heldout2 | 17/20 | 16/20 (2) | 19/20 | 17/20 |
+| revise_heldout3 | 11/16 (2) | 14/16 (1) | 12/16 (2) | 11/16 (2) |
+| **Total** | **145/176 (8)** | **145/176 (11)** | **152/176 (6)** | **142/176 (6)** |
+
+Mean 146.3/176 with 7.7 must failures. The same code moves by 10 scenarios between runs, so the one-run baseline carries the same spread. Largest call input 26,504 tokens (budget 32,000).
+
+**Must failures in all three runs:** `fridge_only_and_three_dishes` (the counts change leaves one dish too many and asks which three to keep), `partial_named_missing_and_soup` (the soup slot and its candidates are there, the agent asks which soup; run 1's reply also said a soup was added when none was), `add_one_everything_else_has_egg` (the candidates are empty with their reasons; the agent searches until the call limit and gives the fixed "这次没处理完"). Every other must failure came in one run only: `fewer_on_hand_grown_plan`, `drop_every_dish_asks`, `remove_what_does_not_suit_after_a_kept_egg_dish`, `swap_for_a_dish_not_in_the_library`, `no_porridge`, `lighter_please` (run 1), `no_cucumber_dish_asks` (run 2), `general_lighter_or_added`, `one_soup_is_enough`, `one_more_person_allergic_to_shrimp` (run 3). Most are the same habit: the tools give the gap or surplus with candidates and the agent asks instead of acting.
+
+**Fixed since the baseline** (passed in every run): `friend_joins_rule_breaks_locked` (the joining diner's allergy removes the hand-added dish), `button_shopping_after_seafood_wish` and `any_mix_button_after_one_more_meat` (the condition buttons of `offer_action`), `swap_pepper_egg`, `named_dish_not_in_library_fridge` in runs 1 and 3 (the import button).
+
+**First-plan sets** (as expected; the check "`search_recipes` called after `make_plan` reported `no_plan`", added after rounds 7-8, in brackets as the scenarios it alone fails):
+
+| Set | Rounds 7-8 | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| baseline | 7/7 | 6/7 (1) | 6/7 (1) | 6/7 (1) |
+| plan2a | 17/18 | 15/18 (3) | 14/18 (2) | 16/18 (1) |
+| diners | 11/17 | 9/17 | 13/17 | 13/17 |
+| favourites | 11/12 | 10/12 | 10/12 | 11/12 |
+
+Without that check baseline is 7/7 and plan2a 18, 16, 17. `fav_liked_with_chicken` failed in all three runs. The round-7-8 runs hold no judge inputs, so they cannot be re-judged with the check.
+
+**Cost:** planning $0.48, $0.46, $0.44 per run (cache-aware); memory $0.85 for its three rounds; $2.23 in all.
+
+**Decision (user, 2027-01-01):** the bar is met (the mean of three runs is level with the baseline and its must failures below it; memory above round 5). `swap_for_a_dish_not_in_the_library` keeps its expectation. The stable misses and the candidates gap found here go to the next branch (`main_v6`): `docs/phase-1-carryover.md`, "Deferred from the main agent tools decoupling plan".
