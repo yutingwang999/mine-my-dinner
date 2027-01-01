@@ -63,7 +63,7 @@ import time
 import uuid
 from collections import Counter
 import re
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, date, datetime, timedelta, timezone
@@ -152,9 +152,11 @@ from minemydinner.agent.main.tools_button import BUTTON_CALL_PREFIX
 from minemydinner.evaluation.agent_turn import (
     AgentTurn,
     agent_count_failures,
+    agent_gap_failures,
     agent_question,
     agent_tool_failures,
     agent_turn_kind,
+    copied_card,
     read_agent_turn,
     turn_from_json,
     turn_to_json,
@@ -889,6 +891,15 @@ class JudgeInputs:
     agent_turn: AgentTurn | None = None
     # The runner's note when the follow-up was never sent.
     setup_note: str | None = None
+    # The judged turn paused on a card or a question of the graph. For a run saved before
+    # this was recorded, `rejudge` reads it from the run's transcript.
+    paused_on_card: bool = False
+
+
+def last_turn_paused(transcript: Sequence[Mapping[str, Any]] | None) -> bool:
+    """Whether the judged turn, the transcript's last, asked through a card or a question of
+    the graph. Pure."""
+    return bool(transcript and transcript[-1].get("asked"))
 
 
 @dataclass(frozen=True)
@@ -962,6 +973,7 @@ def judge_turn(
     failures += must
     if turn is not None:
         failures += agent_tool_failures(turn, scenario.expect_tools_not_called)
+        failures += agent_gap_failures(turn, inputs.reply, inputs.paused_on_card)
     if inputs.setup_note is not None:
         failures.append(f"follow-up not sent: {inputs.setup_note}")
     return Judgement(failures=failures, must=must, skipped=skipped)
@@ -1966,8 +1978,12 @@ def _drive(
             try:
                 transcript.append(_turn_entry(graph.get_state(config).values, text, start, asked))
             except Exception:
-                # The transcript is a report only: it never hides the turn's own error.
+                # The transcript never hides the turn's own error. The turn still gets an
+                # entry, so the last one is this turn's (`paused_on_card` reads it).
                 logger.debug("Could not read the turn for the transcript", exc_info=True)
+                transcript.append(
+                    {"user": text, "assistant": [], "titles": [], "asked": list(asked)}
+                )
 
 
 def _turn_entry(
@@ -2445,6 +2461,13 @@ def run_scenario(
             "planning_runs": [_run_row(r) for r in all_runs],
             "llm_calls": [_call_row(r) for r in all_rows],
         }
+        # A card that is only a copy made for an offered button is no new card of the turn:
+        # neither its record nor the unmet wish is read from it.
+        copy_only = agent and not setup_failed and copied_card(state)
+        if copy_only and turn_records:
+            for row in record["planning_runs"]:
+                if row["id"] == turn_records[-1].id:
+                    row["final_plan"] = None
         diner_checks = _diner_failures(
             session, judged, state, cards, [r.events for r in all_runs],
             thread_id if agent else None,
@@ -2533,7 +2556,9 @@ def run_scenario(
         "route": route,
         "questions": len(questions) + int(revise_asked) + int(agent_asked is not None),
         "follow_up_card": follow_up_card,
-        "wish_unmet_said": wish_unmet_said(_last_reply_card(state), reply, turn),
+        "wish_unmet_said": wish_unmet_said(
+            None if copy_only else _last_reply_card(state), reply, turn
+        ),
         "offered": offered,
         "button_blocked": button_blocked,
         "button": button,
@@ -2615,6 +2640,7 @@ def run_scenario(
         engine=engine,
         agent_turn=agent_turn,
         setup_note=note if setup_failed else None,
+        paused_on_card=last_turn_paused(transcript),
     )
     judgement = judge_turn(scenario, inputs, library_titles, ingredient_names)
     failures, must = judgement.failures, judgement.must

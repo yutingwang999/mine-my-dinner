@@ -57,8 +57,8 @@ Counts per section (2027-01-01; every row recounted from the status tags):
 | Deferred from the main agent tools review plan | 7 | 0 | 0 | 0 |
 | Deferred from the main agent favourites plan | 11 | 0 | 0 | 2 |
 | Deferred from the agent change-scoring plan | 18 | 0 | 0 | 0 |
-| Deferred from the main agent tools decoupling plan | 12 | 0 | 0 | 12 |
-| **Total** | **373** | **48** | **12** | **188** |
+| Deferred from the main agent tools decoupling plan | 13 | 0 | 0 | 13 |
+| **Total** | **374** | **48** | **12** | **189** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1735,10 +1735,12 @@ Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agen
 - `Open` **A guest's allergen outside the fixed list keeps a hand-added dish (Task 6 re-review) (→ after the paid rounds, if a run or the user shows it).** Such an allergen becomes an avoided food (`not_on_allergen_list`, Task 5), not an allergy, so a conflicting hand-added dish stays as an open conflict and the agent asks, though the user's decision (2027-01-01) was that a guest's allergy removes it.
 - `Open` **Retry after a failed `change_diners` sees the card's saves as old (Task 6 re-review) (→ the next touch of `agent/main/tools_diners.py`).** `saved_before` is read before the card flow; if `apply_answer` commits and the tool then fails, a retry treats the saved allergy as saved before, so a conflicting hand-added dish stays as an open conflict. Untested.
 - `Open` **"At least one meat dish" through `make_plan` drops the default soup (Task 7 fix round 1b) (→ the next touch of `make_plan`'s counts).** `change_counts` `set` keeps the soups and other categories when only bounded sides are stated; `make_plan` (`apply_defaults`, `agent/request.py`, shared with the workflow) takes every unstated category as 0 once any count is stated.
-- `Open` **The card copied for an offered button carries the earlier turn's content (Task 8) (→ Task 10 of this plan, the agent change scoring: score a copy-only turn's card as not this turn's).** With no card of its own, the turn's reply gets a copy of `current_plan`. (1) After a hand edit that copy is `edited`, so the chat page puts `noteForOriginal` under a reply written for the edited plan (the workflow's unchanged card does the same). (2) The copy repeats the earlier card's reasons, unmet entries and notes. (3) `wish_unmet_said(_last_reply_card(...))` (`evaluation/revise_eval.py`) can count those stale entries on a copy-only turn. (4) `PlanningRun.final_plan` of such a turn is the copied plan instead of null.
+- `Open` **The card copied for an offered button carries the earlier turn's content (Task 8) (→ after the browser check of this plan, if the user sees it).** With no card of its own, the turn's reply gets a copy of `current_plan`. (1) After a hand edit that copy is `edited`, so the chat page puts `noteForOriginal` under a reply written for the edited plan (the workflow's unchanged card does the same). (2) The copy repeats the earlier card's reasons, unmet entries and notes.
+  - Status (2027-01-01): both still open; the main agent tools decoupling plan, Task 10, changed only how the evaluation reads the copy (see the closed item on scoring it).
+- `Open` **The gap check's edges (Task 10 review) (→ the next touch of `evaluation/agent_turn.py` or the planning evaluation test stubs).** (1) A turn that paused on a card, was resumed, and then left a `count_gaps` entry is not a `gap_left_unfilled` miss, as the design words it (a question is a pausing card). (2) The `_stub_drive` stub in `tests/test_planning_eval.py` adds a transcript entry only for a step that asked, so only the newer `_drive` test checks that the last entry is the judged turn.
 
 <details>
-<summary>Closed items (12)</summary>
+<summary>Closed items (13)</summary>
 
 - `Done` **A joining person's allergy that is not saved keeps a hand-added dish (Task 6) (→ the user's review of Task 6).** Only a profile allergy of a joining diner removes a locked dish (the design's words). A guest's allergy, or a friend's confirmed on the card for this meal alone, keeps it as an open conflict, and so does a dish with unknown allergens; the workflow's people turn replaces a locked dish in all these cases, and for a saved restriction too (`build_frame`).
   - Status (2027-01-01): done in the main agent tools decoupling plan, Task 6 (user, 2027-01-01: a joining guest's allergy and any allergy confirmed on the card in the call, saved or for this meal, remove a hand-added dish too; the remaining differences from the workflow are a separate open item).
@@ -1764,5 +1766,7 @@ Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agen
   - Status (2027-01-01): done in the main agent tools decoupling plan, Task 9 (the branch and its test are removed; a contradictory request keeps the thread's constraints).
 - `Done` **Task 6 wording leftovers (Task 6 re-review) (→ Task 9's whole pass).** (1) `docs/planner-what-each-model-sees.md` says an `unclear` diner change "saves nothing", while the card's ticked saves stay (`planner-chat-flow.md` words it right). (2) The design doc still says the covered dishes follow "the workflow's rule exactly" next to the stated exceptions (restrictions and unknown allergens kept); say "the workflow's rule for which locked dishes, with these exceptions". (3) Task 7: the design doc's line "A set whose stated sides are all bounded keeps the unstated categories" leaves out "and no total or other category is stated" (`planner-what-each-model-sees.md` has it).
   - Status (2027-01-01): done in the main agent tools decoupling plan, Task 9 (the three wordings are fixed).
+- `Done` **The evaluation scored a copied card as the turn's own (Task 8) (→ Task 10 of this plan).** `wish_unmet_said(_last_reply_card(...))` (`evaluation/revise_eval.py`) could count the earlier turn's unmet entries on a copy-only turn, and `PlanningRun.final_plan` of such a turn was the copied plan instead of null.
+  - Status (2027-01-01): done in the main agent tools decoupling plan, Task 10, on the evaluation side only (`copied_card`, `evaluation/agent_turn.py`: the turn offered an action and no tool of it made a card). The stored row in the database is unchanged.
 
 </details>

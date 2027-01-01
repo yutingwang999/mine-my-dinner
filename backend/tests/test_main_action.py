@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage
 
 from minemydinner.agent.main.tools_action import offer_action_tool
 from minemydinner.agent.main.turn import LIMIT_REPLY
+from minemydinner.evaluation.agent_turn import copied_card
 from tests.recipefakes import seeded  # noqa: F401
 from tests.test_main_conditions import beef, ids, plan_state  # noqa: F401
 from tests.test_main_engine import (  # noqa: F401
@@ -45,6 +46,7 @@ def test_offer_action_shows_import_on_kept_card(env, beef, veg):  # noqa: F811
     }
     assert reply_card(out) == with_import(before["current_plan"])
     assert out["turn_card"] is None
+    assert copied_card(out)
     assert out["current_plan"] == before["current_plan"]
     assert out["plan_versions"] == before["plan_versions"]
     # The earlier reply's card is left as it was.
@@ -77,6 +79,7 @@ def test_offer_action_adds_to_turn_card(env, beef, veg):  # noqa: F811
     )
     assert ids(out["current_plan"]) == [veg.id]
     assert reply_card(out) == with_import(out["turn_card"])
+    assert not copied_card(out)
     assert "import_recipes" not in out["current_plan"]["next_actions"]
     assert len(out["plan_versions"]) == len(before["plan_versions"]) + 1
 

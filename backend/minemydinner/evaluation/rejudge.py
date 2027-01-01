@@ -15,6 +15,7 @@ from minemydinner.evaluation.planning import (
     Scenario,
     judge_inputs_from_json,
     judge_turn,
+    last_turn_paused,
     library_ingredient_names,
     load_scenarios,
     read_library,
@@ -55,6 +56,10 @@ def rejudge(
         elif name not in by_name:
             not_rejudged[name] = "not in the scenario file"
         else:
+            if "paused_on_card" not in data:
+                # A run saved before this was recorded: read as the live run reads it.
+                paused = last_turn_paused(entry.get("transcript"))
+                data = {**data, "paused_on_card": paused}
             judgement = judge_turn(
                 by_name[name], judge_inputs_from_json(data), library_titles, ingredient_names
             )

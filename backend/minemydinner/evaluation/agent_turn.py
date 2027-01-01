@@ -7,7 +7,7 @@ record has no result for a tool that returns a `Command`, and no model call for 
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
@@ -17,8 +17,10 @@ from minemydinner.agent.main.tools_change import CHANGE_PLAN
 from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
 from minemydinner.agent.main.tools_counts import CHANGE_COUNTS
 from minemydinner.agent.main.tools_diners import CHANGE_DINERS
+from minemydinner.agent.main.tools_memory import OFFER_ALLERGY, SAVE_RULE
 from minemydinner.agent.main.tools_plan import MAKE_PLAN
 from minemydinner.agent.main.tools_read import SEARCH_RECIPES
+from minemydinner.agent.main.turn import GUARANTEE_REPLY
 
 # A tool the agent no longer has (now `change_plan` with `confirm`): saved runs that are
 # judged again still name it.
@@ -34,6 +36,8 @@ CHANGE_TOOLS = frozenset(
         APPLY_BUTTON,
     }
 )
+# The memory tools whose rule line may change the plan: their result then reports its gaps.
+RULE_TOOL_NAMES = frozenset({SAVE_RULE, OFFER_ALLERGY})
 
 _QUESTION_MARKS = ("？", "?")
 
@@ -88,6 +92,16 @@ def read_agent_turn(messages: Sequence[BaseMessage], start: int) -> AgentTurn:
     return AgentTurn(tuple(uses))
 
 
+def copied_card(values: Mapping) -> bool:
+    """Whether the card of the judged turn's reply, if it has one, is only a copy of the
+    current plan made to show an offered button: the turn offered an action and none of its
+    tools made a card (`FinishTurnMiddleware`). Such a card's dishes and reasons are an
+    earlier turn's. Read from the turn's own fields, since a plan-writing call that was
+    refused makes no card either. Also true after a guarantee rollback or a limit stop, where
+    no copy was shown and the reply has no card, so nothing is read from it anyway."""
+    return bool(values.get("turn_actions")) and values.get("turn_card") is None
+
+
 def agent_turn_kind(turn: AgentTurn) -> tuple[str, str]:
     """The turn's kind and route."""
     called = set(turn.called())
@@ -126,6 +140,24 @@ def agent_count_failures(turn: AgentTurn) -> list[str] | None:
             return [f"stated counts not met (gaps, surplus): {gaps}, {surplus}"]
         return []
     return None
+
+
+def agent_gap_failures(turn: AgentTurn, reply: str, asked_by_card: bool) -> list[str]:
+    """A plan the turn left short without asking: the last change or rule result that shows
+    `count_gaps` has a gap, and the turn neither paused on a card (`asked_by_card`) nor asked
+    in `reply`. Gaps against a default target count. A turn that called `make_plan` is not
+    checked. Nor is a turn whose plan the guarantee check put back (its reply is the fixed
+    one): its results describe a plan the user never got. Not a must failure."""
+    if set(turn.called()) & PLAN_TOOLS or reply in GUARANTEE_REPLY.values():
+        return []
+    if asked_by_card or any(mark in reply for mark in _QUESTION_MARKS):
+        return []
+    for use in reversed(turn.uses):
+        if use.name not in CHANGE_TOOLS | RULE_TOOL_NAMES or "count_gaps" not in (use.result or {}):
+            continue
+        gaps = use.result["count_gaps"]
+        return [f"gap_left_unfilled: {gaps}"] if any(gaps.values()) else []
+    return []
 
 
 def agent_tool_failures(turn: AgentTurn, not_called: Sequence[str]) -> list[str]:
