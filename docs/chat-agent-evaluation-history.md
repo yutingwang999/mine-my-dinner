@@ -664,3 +664,37 @@ Without that check baseline is 7/7 and plan2a 18, 16, 17. `fav_liked_with_chicke
 Changed: `rice_instead_of_noodles_english` (revise_heldout3) passes in runs 2 and 3 (its refused swap to rice now counts as the unmet wish said). `fridge_only_spicy_unmet` (revise) failed in every run on checks written for the workflow's card (`expect_plan: false`, `expect_any_code: [wish_unmet, H1]`): the agent's refused change leaves the earlier plan, which passes and carries neither code. The user approved (2027-01-02) an `agent_expect` for it (`expect_plan: true`, `expect_any_code` waived, with its `agent_why`); it then passes in runs 1 and 3. In run 2 the agent put the unstocked 酸辣土豆丝 in on a quote of the wish (the quote item of `docs/phase-1-carryover.md`), which still fails, as a must failure. The same happened in `rice_instead_of_noodles_english` run 1. First-plan sets (unchanged by the scoring): baseline 6, 6, 6 of 7; plan2a 15, 14, 16 of 18; diners 9, 13, 13 of 17; favourites 10, 10, 11 of 12. Memory round 7 stays the memory bar (no memory scoring changed).
 
 **Bar of this branch:** the nine sets' mean **147.67/176** with **7.67** must-never-be-wrong failures per run; first-plan means baseline 6.0, plan2a 15.0, diners 11.67, favourites 10.33; memory as round 7.
+
+## Round 14 (2027-01-02): `main_v6`, development run 1
+
+**Why:** the main_v6 plan, Task 8: one run of the nine change sets on `main_v6` (`docs/superpowers/specs/2027-01-01-phase-1-main-v6-design.md`), to find misses the rule list (`docs/main-prompt-rules.md`) can explain before the three-run round. One run against round 13's three-run mean: reported, not judged.
+
+**Run** (`backend/eval_data/planning/runs/`, `--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; `main_v6`, tools version `8f78fa917336`, `planner_v7`, agent model deepseek-flash; code `ecb4e10`; libraries as in round 12). Folder times, all `20270101T`: counts `151924Z`, revise `152024Z`, diner_changes `152749Z`, parse `153024Z`, own_rules `153236Z`, memory_planning `153358Z`, revise_heldout `153522Z`, revise_heldout2 `153816Z`, revise_heldout3 `154129Z`.
+
+| Set | Round 13 (runs 1 / 2 / 3) | Round 14 |
+|---|---|---|
+| counts | 8 / 9 / 9 | 10/10 |
+| revise | 46 (5) / 48 (4) / 45 (4) | 46/55 (5) |
+| diner_changes | 15 / 16 / 15 | 16/18 |
+| parse | 11 / 11 / 10 | 12/18 |
+| own_rules | 9 / 9 / 9 | 9/9 |
+| memory_planning | 12 / 12 / 11 | 11/12 |
+| revise_heldout | 15 (3) / 16 / 16 | 18/18 |
+| revise_heldout2 | 16 (2) / 19 / 17 | 18/20 |
+| revise_heldout3 | 14 (1) / 13 (2) / 12 (2) | 13/16 (1) |
+| **Total** | **146 (11) / 153 (6) / 144 (6)**, mean 147.67 (7.67) | **153/176 (6)** |
+
+**The three misses of the bar:** `fridge_only_and_three_dishes` passes (it failed in every round-12 run). `partial_named_missing_and_soup` still fails: the agent replaced the broccoli with another dish although the named 糖醋里脊 is not in the library, then asked which soup. `add_one_everything_else_has_egg` no longer searches to the call limit: it raises the count, finds the candidates empty, offers 允许购物 and stops; it still fails on the gap the raised count leaves (`gap_left_unfilled`, a must failure) and the reply does not say the egg allergy rules out the stocked dishes.
+
+**Misses that passed in every round-12 run**, with the rule list's reading:
+
+- `allow_shopping_button_after_add_one`: the agent switched the meal to shopping itself to fill the new gap (missing rule: `main_v5`'s "call `change_conditions` when the user changes the conditions", R59, was dropped as said by the description, which does not say it).
+- `dev_name_matches_nothing`: "鸡翅那个不要" with no chicken-wing dish: the agent removed another dish, then raised the counts, and the turn ended at the call limit (missing rule: no rule says a removal changes nothing when no plan dish fits the words; `reference_matches_no_dish` and `no_cucumber_dish_asks`, one pass each in round 12, are the same miss).
+- `drop_both_eggplant_dishes`: after `user_removes` lowered the target, the agent raised it back to four and refilled (rule R30 not followed; the same kind of move as the two above: the agent changes the user's counts or conditions to make its change fit).
+- `dev_praise_only`: "这个搭配不错嘛" saved the plan (rule R13 not followed; praise read as acceptance).
+- `cooking_question_is_other`: the answer ended with an offer ("要不要在方案里加点别的？"), counted as a question (not followed; reply wording).
+- `group_word_haihuo`: the `make_plan` request left 海货 without its category, so fish and shrimp were not avoided (the request's field description; no prompt rule involved).
+
+Every other miss also failed in at least one round-12 run. Largest call input and timing are in each `summary.json`.
+
+**Cost:** $0.39 (cache-aware), against a quote of about $0.40 (at most $0.50).
