@@ -58,7 +58,8 @@ Counts per section (2027-01-01; every row recounted from the status tags):
 | Deferred from the main agent favourites plan | 11 | 0 | 0 | 2 |
 | Deferred from the agent change-scoring plan | 16 | 0 | 0 | 2 |
 | Deferred from the main agent tools decoupling plan | 24 | 0 | 0 | 13 |
-| **Total** | **383** | **48** | **12** | **191** |
+| Deferred from the main_v6 plan | 2 | 0 | 0 | 0 |
+| **Total** | **385** | **48** | **12** | **191** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1800,3 +1801,10 @@ Deferred review findings of `docs/superpowers/plans/2026-12-31-phase-1-main-agen
   - Status (2027-01-01): done in the main agent tools decoupling plan, Task 10, on the evaluation side only (`copied_card`, `evaluation/agent_turn.py`: the turn offered an action and no tool of it made a card). The stored row in the database is unchanged.
 
 </details>
+
+## Deferred from the main_v6 plan
+
+Deferred review findings of `docs/superpowers/plans/2027-01-01-phase-1-main-v6.md` go here after each task's review, each with a status tag.
+
+- `Open` **The planner passes over a liked dish that uses a named ingredient under another name (Task 1 investigation; user, 2027-01-01) (→ the planner branch).** In `fav_liked_with_chicken` (favourites, every round-12 run) the shortlist put the liked 腰果鸡丁 first, but `planner_v7` chose the unrated 土豆烧鸡块: 腰果鸡丁 lists 鸡胸肉, the request's must-use is 鸡肉, and the shortlist does not say which candidates use a named ingredient (likely cause; round 7 chose 腰果鸡丁 from the same shortlist). Have code mark each shortlist candidate that uses a named ingredient (for example `uses_named`, from `recipes_using`). The expectation stays. Details in `docs/investigations/2027-01-01-main-v6-investigations.md`.
+- `Open` **The reply can state facts about favourites that no result gave (Task 1 investigation) (→ the planner branch, with the item above; the prompt side in `main_v6`'s rule list).** In run `20270101T045728Z` the reply said the plan's two dishes were the library's only highly rated ones, which was false; the `make_plan` result shows no rating or favourite mark for planned dishes and names no liked dish passed over. Code side: mark which planned dishes are favourites, and name the ones not chosen. Prompt side: `main_v6` states that the reply never claims a fact no tool result gave.
