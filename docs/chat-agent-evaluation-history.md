@@ -560,3 +560,37 @@ The input budget is 32,000 tokens.
 | revise_heldout2 | 15/20 | 17/20 |
 
 The other five sets have no new `agent_expect` and keep their numbers. Over the nine sets the `main_v4` baseline is 147/176 re-judged (139/176 as run), with 29 misses left.
+
+## Round 11 (2027-01-01): baseline re-judged for the `main_v5` branch
+
+**Why:** the main agent tools decoupling branch (`docs/superpowers/specs/2026-12-31-phase-1-main-agent-tools-decoupling-design.md`, "Scoring changes") adds an agent-only check and changes expectations the new tools make reachable, before any paid run. Its bar is "not worse than before", so round 10's runs are re-judged against the edited files; no model is called.
+
+**Changes judged:**
+
+- New check `gap_left_unfilled` (`evaluation/agent_turn.py`, `agent_gap_failures`): at the end of an agent turn that called no `make_plan`, the last change or rule result still has a `count_gaps` entry, no card paused the turn and the reply does not ask with ？ or ?. Not a must-never-be-wrong check. A saved run without the pause field reads it from its transcript, as a live run does.
+- Expectations approved by the user (2027-01-01), each with an `agent_why`:
+  - `named_dish_not_in_library` (revise): the agent also offers the import-recipes button (`offer_action`); the 2026-12-31 waiver of `expect_next_actions` is dropped.
+  - `named_dish_not_in_library_fridge` (revise_heldout3): the route may be other (the import button and no plan tool call), as approved for `named_dish_not_in_library`.
+  - `swap_for_a_dish_not_in_the_library` (revise_heldout): the agent also offers the import-recipes button.
+  - `button_shopping_after_seafood_wish` (revise): the agent keeps no request query, so `expect_request_kept` is waived; the seafood dish is still expected after the button.
+
+**Re-judged** (round 10's nine agent runs, code `21eb46c` plus the edited scenario files; agent, as expected):
+
+| Set | Round 10 re-judged (2026-12-31) | Round 11 re-judged | Must failures (scenarios) |
+|---|---|---|---|
+| counts | 8/10 | 8/10 | 0 |
+| revise | 47/55 | 46/55 | 6 (5) |
+| diner_changes | 15/18 | 15/18 | 0 |
+| parse | 12/18 | 12/18 | 0 |
+| own_rules | 9/9 | 9/9 | 0 |
+| memory_planning | 11/12 | 11/12 | 0 |
+| revise_heldout | 17/18 | 16/18 | 0 |
+| revise_heldout2 | 17/20 | 17/20 | 0 |
+| revise_heldout3 | 11/16 | 11/16 | 2 (2) |
+| **Total** | **147/176** | **145/176** | **8 (7)** |
+
+The two drops are `named_dish_not_in_library` and `swap_for_a_dish_not_in_the_library`: `main_v4` had no import button to offer. `gap_left_unfilled` appears in two scenarios (`drop_every_dish_asks`, `add_one_everything_else_has_egg`) that already failed for other reasons, so it moves no total. `button_shopping_after_seafood_wish` still fails (no seafood dish, no shopping button on `main_v4`).
+
+**Baseline of this branch:** 145/176 with 8 must-never-be-wrong failures in 7 scenarios. The paid round of `main_v5` on these nine sets must reach at least 145/176 with no more than 8 must failures.
+
+**Set roles:** the three revise held-out sets (`revise_heldout`, `revise_heldout2`, `revise_heldout3`) have been read in rounds 10 and 11, so from this round they are regression sets; the next branch adds a new held-out set written by the user.

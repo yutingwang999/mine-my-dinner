@@ -165,7 +165,8 @@ scenarios:
     expect_route: revise
     agent_expect:
       expect_route: other
-    agent_why: "User, 2026-12-31: the main agent may say in its reply that the dish is not in the library and ask, with no tool call."
+      expect_next_actions: [import_recipes]
+    agent_why: "User, 2026-12-31: the main agent may say in its reply that the dish is not in the library and ask, with no plan tool call. User, 2027-01-01: it also offers the import button (offer_action)."
     expect_unchanged: true
     expect_plan: false  # added in plan 3b-2 Task 1 with the user's approval: a kept plan is a card that did not pass
     expect_locale_reply: zh

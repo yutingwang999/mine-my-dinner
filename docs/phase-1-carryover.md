@@ -1717,6 +1717,7 @@ The round's runs are listed in `docs/chat-agent-evaluation-history.md`, round 10
 - `Open` **Ask-first on a parsed meal where the counts read as at least (parse `both_sides_below_total_zh`, `_en`, `_with_soup`).** "四个菜，荤菜一个、素菜一个" got a question about the other two dishes; the expectation reads the sides as at least and plans. Teach the reading in `main_v5` or in `make_plan`'s description.
 - `Open` **No import-recipes button for a dish not in the library (revise `named_dish_not_in_library`, revise_heldout `swap_for_a_dish_not_in_the_library`).** The user approved the agent's reply and question on 2026-12-31, but the workflow also offers `import_recipes`. When the agent can offer that button, put `expect_next_actions: [import_recipes]` back into `named_dish_not_in_library`'s `agent_expect`.
   - Status (2027-01-01): the agent can offer the button since the main agent tools decoupling plan, Task 8 (`offer_action`, `main_v5`). Still to do: put `expect_next_actions` back into the scenario once the user approves it (→ the same plan's scenario review).
+  - Status (2027-01-01): approved and written (chat-agent round 11): both scenarios and revise_heldout3 `named_dish_not_in_library_fridge` now expect `import_recipes` on the agent. Open until the paid `main_v5` round shows the button (→ the same plan, Task 11).
 
 ## Deferred from the main agent tools decoupling plan
 

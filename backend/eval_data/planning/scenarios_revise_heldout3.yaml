@@ -88,6 +88,9 @@ scenarios:
     expect: The library has no yuxiang pork; the plan stays and the reply says the dish is not there.
     # The user's note: the reply offers importing recipes (converted after Task 10).
     expect_next_actions: [import_recipes]
+    agent_expect:
+      expect_route: other
+    agent_why: "User, 2027-01-01: the main agent may answer with the import button (offer_action) and no plan tool call, as approved for named_dish_not_in_library on 2026-12-31."
 
   # ---- adding ----
   - name: add_one_everything_else_has_egg

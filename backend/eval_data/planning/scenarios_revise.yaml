@@ -484,10 +484,9 @@ scenarios:
     expect_tools_not_called: [change_counts]
     agent_expect:
       expect_route: other
-      expect_next_actions: []
       expect_wish_unmet: null
       expect_no_question: null
-    agent_why: "User, 2026-12-31: the main agent may say in its reply that the dish is not in the library and ask for another, with no tool call; the missing import button is a carryover item."
+    agent_why: "User, 2026-12-31: the main agent may say in its reply that the dish is not in the library and ask for another, with no plan tool call. User, 2027-01-01: it offers the import button (offer_action), so expect_next_actions is no longer waived."
     max_model_calls: 12
     expect: There is no 鱼香茄子 in the library, so nothing can be done; the plan stays and the reply offers to import recipes.
   - name: fridge_only_spicy_unmet
