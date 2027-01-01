@@ -41,11 +41,12 @@ _ARGS_TEXT = (
     "quote: the user's own words from this message, copied exactly; a locked dish is "
     "removed only with them. On a fridge-only meal (stated or default) a dish you choose "
     "that misses stock is refused not_in_stock, and under a stated time limit one that runs "
-    "over it is refused over_time_limit; quote also lets a dish the user named in this "
-    "message through, which then breaks that condition (it is listed in problems: tell the "
-    "user). You cannot add past the target or change a stated meat/vegetable split (refused "
-    "past_target or breaks_split): ask the user, then use change_counts. Each refused entry "
-    "names the dish (title) and the facts of its reason."
+    "over it is refused over_time_limit; quote also lets a dish through when the user's words "
+    "in this message name that dish (its title, a near name or a short name), never for a dish "
+    "you chose yourself to meet a wish; the dish then breaks that condition (it is listed in "
+    "problems: tell the user). You cannot add past the target or change a stated "
+    "meat/vegetable split (refused past_target or breaks_split): ask the user, then use "
+    "change_counts. Each refused entry names the dish (title) and the facts of its reason."
 )
 
 
