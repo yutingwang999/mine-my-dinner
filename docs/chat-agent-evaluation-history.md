@@ -715,3 +715,28 @@ Every other miss also failed in at least one round-12 run. Largest call input an
 Changed: `add_one_everything_else_has_egg` passes in round 12's runs 2 and 3 and in round 14 (run 1 of round 12 ended at the call limit with no button). In round 14, `button_fewer_after_failed_add` loses its must failure and still fails on its other checks.
 
 **Bar of this branch, from here on:** the nine sets' mean **148.33/176** with **7.0** must failures per run; first-plan means as round 13; memory as round 7.
+
+## Round 16 (2027-01-02): `main_v7`, development run 2
+
+**Why:** the main_v6 plan, Task 8, second and last edit-and-run round: `main_v7` (`docs/prompt-versions.md`) carries four fixes from round 14, each a row of `docs/main-prompt-rules.md` (N7, N8, the N1 wording, R84 moved). Judged with round 15's scoring. One run against the three-run bar: reported, not judged. After this round no prompt edit is made from reading misses.
+
+**Run** (`--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; `main_v7`, tools version `8f78fa917336`, `planner_v7`, agent model deepseek-flash; libraries as in round 12). Folder times, all `20270101T`: counts `164212Z`, revise `164313Z`, diner_changes `165119Z`, parse `165354Z`, own_rules `165603Z`, memory_planning `165724Z`, revise_heldout `165857Z`, revise_heldout2 `170200Z`, revise_heldout3 `170531Z`.
+
+| Set | Round 12 re-judged (runs 1 / 2 / 3) | Round 14 re-judged (`main_v6`) | Round 16 (`main_v7`) |
+|---|---|---|---|
+| counts | 8 / 9 / 9 | 10/10 | 8/10 |
+| revise | 46 (5) / 48 (4) / 45 (4) | 46/55 (4) | 47/55 (3) |
+| diner_changes | 15 / 16 / 15 | 16/18 | 15/18 (1) |
+| parse | 11 / 11 / 10 | 12/18 | 13/18 |
+| own_rules | 9 / 9 / 9 | 9/9 | 9/9 |
+| memory_planning | 12 / 12 / 11 | 11/12 | 10/12 |
+| revise_heldout | 15 (3) / 16 / 16 | 18/18 | 18/18 |
+| revise_heldout2 | 16 (2) / 19 / 17 | 18/20 | 17/20 (1) |
+| revise_heldout3 | 14 (1) / 14 (1) / 13 (1) | 14/16 | 15/16 |
+| **Total** | **146 (11) / 154 (5) / 145 (5)**, mean 148.33 (7.0) | **154/176 (4)** | **152/176 (5)** |
+
+**What the fixes did:** `dev_name_matches_nothing` (no such dish: nothing changed, the reply says so), `drop_both_eggplant_dishes` (the lowered target kept), `allow_shopping_button_after_add_one` (the mode left to the user's button), `add_one_everything_else_has_egg` (stops, says why, offers 允许购物) and `fridge_only_and_three_dishes` pass. `partial_named_missing_and_soup` now keeps the broccoli, adds the soup and offers the import button; it fails only on the workflow's `not_in_library` reason code, which an agent turn that changes nothing for the missing dish does not write. `reference_matches_no_dish` and `no_cucumber_dish_asks` still remove a dish the words do not name (N8 not followed).
+
+**Misses that passed in round 14** (one run each): `three_people_at_most_one_vegetable_shopping` (the agent raised the planner's two dishes to three itself: N7 not followed), `join_plus_add_no_difference` ("再多炒一个素菜" read as no meat at all, a must failure), `add_seafood_all_allergic` (raised the count before finding every seafood dish blocked; no button, so the gap counts, a must failure), `three_dishes_at_most_one_vegetable_fridge` (two `offer_action` calls, over the call budget), `button_shopping_after_seafood_wish`, `mem_preference_light`, `mem_today_beats_preference_en`, `no_porridge`, `add_one_sandwich_english`, `unnamed_restated_on_new_meal`, `dev_praise_only`.
+
+**Cost:** $0.40 (cache-aware).
