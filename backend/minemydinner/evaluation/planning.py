@@ -37,6 +37,13 @@ defaults), a locked dish may go only when `expect_removed` or `expect_removed_an
 (also on a turn with a follow-up diner card), and a `search_recipes` call after a seen
 `no_plan` result fails every agent turn.
 
+On every agent turn, `expect_any_code` is judged without the codes only the workflow writes
+(`WORKFLOW_ONLY_CODES`), at the top level and in every `expect_any_of` entry; a list left
+empty is not checked, and `expect_any_code` is recorded as skipped. An entry left with no key
+is dropped; with every entry dropped, `expect_any_of` is not checked and is recorded too. An
+`agent_expect` that only removes workflow-only codes (the scenario's own codes are all such,
+and its replacement names no other) is refused.
+
 Skipped on agent revisions, for lack of a record: the frame's bound counts, "not in the
 library" said for a library dish, the recorded unmet wish, the frame and reading parts of the
 allowed changes, and the stated counts when no result reports them. `expect_request_kept` is
@@ -209,6 +216,11 @@ EVAL_TASK = "planning_eval"
 # The main agent's model task in the evaluation (the "agent" engine, `--engine`).
 AGENT_EVAL_TASK = "chat_agent_eval"
 ENGINES = ("workflow", "agent")
+# Codes `expect_any_code` may name that only the workflow's change path writes
+# (agent/change_step.py; `Missing.reason` in agent/frame.py), never on an agent card.
+WORKFLOW_ONLY_CODES: frozenset[str] = frozenset(
+    {"not_in_library", "not_done", "breaks_rule", "unfilled", "removed"}
+)
 
 logger = logging.getLogger(__name__)
 # The tables the cleanup keeps: the migration marker, the cost records, and the planning
@@ -935,6 +947,13 @@ def judge_turn(
     scenario = for_engine(scenario, inputs.engine)
     turn = inputs.agent_turn
     skipped: list[str] = []
+    if inputs.engine == "agent":
+        judged_codes = _without_workflow_codes(scenario)
+        if judged_codes is not scenario:
+            skipped.append("expect_any_code")
+            if scenario.expect_any_of and not judged_codes.expect_any_of:
+                skipped.append("expect_any_of")
+            scenario = judged_codes
     stated = scenario.expect_request_kept or any(
         "expect_request_kept" in entry for entry in scenario.expect_any_of
     )
@@ -995,6 +1014,37 @@ def judge_turn(
     if inputs.setup_note is not None:
         failures.append(f"follow-up not sent: {inputs.setup_note}")
     return Judgement(failures=failures, must=must, skipped=skipped)
+
+
+def _without_workflow_codes(scenario: Scenario) -> Scenario:
+    """`scenario` with `WORKFLOW_ONLY_CODES` taken out of `expect_any_code`, at the top level
+    and in every `expect_any_of` entry. An entry's list left empty goes with its key, and an
+    entry left with no key goes too: it describes an outcome only the workflow can show. The
+    same object when it names none. Pure."""
+
+    def shared(codes: list[str] | None) -> list[str]:
+        return [code for code in codes or [] if code not in WORKFLOW_ONLY_CODES]
+
+    def named(codes: list[str] | None) -> bool:
+        return bool(WORKFLOW_ONLY_CODES.intersection(codes or []))
+
+    entries = scenario.expect_any_of
+    if not named(scenario.expect_any_code) and not any(
+        named(entry.get("expect_any_code")) for entry in entries
+    ):
+        return scenario
+    kept = []
+    for entry in entries:
+        if named(entry.get("expect_any_code")):
+            codes = shared(entry["expect_any_code"])
+            entry = {key: value for key, value in entry.items() if key != "expect_any_code"}
+            if codes:
+                entry["expect_any_code"] = codes
+        if entry:
+            kept.append(entry)
+    return replace(
+        scenario, expect_any_code=shared(scenario.expect_any_code), expect_any_of=kept
+    )
 
 
 # The TurnFacts fields JSON cannot hold as they are: dicts keyed by dish id, and tuples.
@@ -1439,6 +1489,7 @@ def load_scenarios(path: Path, library_titles: Collection[str] | None = None) ->
         if scenario.locale not in ("zh", "en"):
             raise ValueError(f"Scenario {scenario.name}: locale must be zh or en")
         _check_agent_keys(scenario)
+        _check_workflow_only_waive(scenario)
         _check_values(scenario)
         if scenario.agent_expect:
             _check_values(for_engine(scenario, "agent"))
@@ -1477,6 +1528,23 @@ def _check_agent_keys(scenario: Scenario) -> None:
         raise bad("agent_why must be a non-empty text")
     if bool(expected) != (why is not None):
         raise bad("agent_expect and agent_why must be given together")
+
+
+def _check_workflow_only_waive(scenario: Scenario) -> None:
+    """Refuse an `agent_expect` whose `expect_any_code` does nothing: every code of the
+    scenario is in `WORKFLOW_ONLY_CODES`, which code already skips on the agent, and the
+    replacement is empty or holds only such codes."""
+    codes = scenario.expect_any_code
+    if (
+        "expect_any_code" in scenario.agent_expect
+        and codes
+        and WORKFLOW_ONLY_CODES.issuperset(codes)
+        and WORKFLOW_ONLY_CODES.issuperset(scenario.agent_expect["expect_any_code"] or [])
+    ):
+        raise InputError(
+            f"Scenario {scenario.name}: agent_expect sets expect_any_code, but {codes} are "
+            "workflow-only codes, which code already skips on the agent"
+        )
 
 
 def _check_tool_names(scenario: Scenario) -> None:

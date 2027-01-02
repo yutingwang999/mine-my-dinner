@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from minemydinner.evaluation.planning import (
     KEPT_TABLES,
+    InputError,
     RunOutcome,
     Scenario,
     UnsafeDatabase,
@@ -5284,3 +5285,89 @@ def test_favourites_are_skipped_when_make_plan_asks_first(monkeypatch, eval_db):
     assert outcome.turn == "plan" and outcome.planning_run_id is None
     assert outcome.as_expected, outcome.failures
     assert outcome.skipped_checks.count("favourites") == 1
+
+
+# ---- codes only the workflow writes (`WORKFLOW_ONLY_CODES`) ----
+
+
+def _codes_judgement(engine, titles=("a",), **keys):
+    inputs = JudgeInputs(
+        facts=TurnFacts(), plan=_plan(titles), passed=True, first_passed=True, model_calls=1,
+        reply="", first_plan=None, check_plan_flag=True, diner_checks=(), run_request={},
+        run_events=(), engine=engine,
+        agent_turn=AgentTurn(()) if engine == "agent" else None, setup_note=None,
+    )
+    return judge_turn(_scenario(**keys), inputs)
+
+
+def test_agent_skips_workflow_only_keys():
+    judged = _codes_judgement("agent", expect_any_code=["not_in_library"])
+    assert not any("not_in_library" in failure for failure in judged.failures)
+    assert judged.skipped.count("expect_any_code") == 1
+
+
+def test_agent_skips_workflow_only_keys_in_any_of():
+    keys = {"expect_any_of": [{"expect_any_code": ["removed"], "expect_counts": {"dishes": 3}}]}
+    three = _codes_judgement("agent", titles=("a", "b", "c"), **keys)
+    assert three.failures == [] and three.skipped == ["expect_any_code"]
+    [failure] = _codes_judgement("agent", titles=("a", "b"), **keys).failures
+    assert "counts" in failure and "removed" not in failure
+
+
+def test_workflow_keeps_workflow_only_keys():
+    judged = _codes_judgement("workflow", expect_any_code=["not_in_library"])
+    assert any("none of ['not_in_library']" in failure for failure in judged.failures)
+    assert judged.skipped == []
+
+
+def test_agent_keeps_shared_codes_in_mixed_list():
+    judged = _codes_judgement("agent", expect_any_code=["not_in_library", "no_cookware"])
+    assert any("none of ['no_cookware']" in failure for failure in judged.failures)
+    assert judged.skipped == ["expect_any_code"]
+
+
+def test_agent_expect_refuses_workflow_only_key(tmp_path):
+    path = _agent_scenarios_file(
+        tmp_path, expect_any_code=["not_in_library"],
+        agent_expect={"expect_any_code": None}, agent_why="why",
+    )
+    with pytest.raises(InputError, match="expect_any_code"):
+        load_scenarios(path)
+    # A mixed list keeps a code the agent is judged on, so its waive does something.
+    path = _agent_scenarios_file(
+        tmp_path, expect_any_code=["wish_unmet", "unfilled"],
+        agent_expect={"expect_any_code": None}, agent_why="why",
+    )
+    assert load_scenarios(path)
+
+
+def test_agent_expect_may_replace_workflow_only_codes(tmp_path):
+    path = _agent_scenarios_file(
+        tmp_path, expect_any_code=["not_in_library"],
+        agent_expect={"expect_any_code": ["no_cookware"]}, agent_why="why",
+    )
+    [scenario] = load_scenarios(path)
+    assert for_engine(scenario, "agent").expect_any_code == ["no_cookware"]
+    path = _agent_scenarios_file(
+        tmp_path, expect_any_code=["not_in_library"],
+        agent_expect={"expect_any_code": ["unfilled"]}, agent_why="why",
+    )
+    with pytest.raises(InputError, match="expect_any_code"):
+        load_scenarios(path)
+
+
+def test_agent_drops_an_any_of_entry_left_with_no_key():
+    keys = {
+        "expect_any_of": [{"expect_any_code": ["removed"]}, {"expect_counts": {"dishes": 3}}]
+    }
+    assert _codes_judgement("agent", titles=("a", "b", "c"), **keys).failures == []
+    [failure] = _codes_judgement("agent", titles=("a", "b"), **keys).failures
+    assert "no entry of expect_any_of met" in failure
+
+
+def test_agent_skips_any_of_with_every_entry_dropped():
+    keys = {"expect_any_of": [{"expect_any_code": ["removed"]}]}
+    judged = _codes_judgement("agent", **keys)
+    assert judged.failures == []
+    assert judged.skipped == ["expect_any_code", "expect_any_of"]
+

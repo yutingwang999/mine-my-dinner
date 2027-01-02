@@ -184,11 +184,12 @@ Skipped on agent revisions, because the agent records nothing that corresponds:
 - "not in the library" said for a library dish (read from the workflow's change record);
 - the recorded unmet wish (`expect_wish_unmet` is still judged, from the card and the code-written sentences, and on a revision also from the tools: a turn that called `change_plan`, got only `unchanged` results with a non-empty `refused`, and made no card with any change or rule tool (no `changed` result) counts as the wish said; re-judging a saved run reads this from its saved tool results; a wish worded only in the agent's own reply is not detected otherwise);
 - the frame and reading parts of the allowed changes (the scenario's own keys decide);
-- the stated counts, when no plan or change result reports them.
+- the stated counts, when no plan or change result reports them;
+- the codes of `expect_any_code` that only the workflow writes (`not_in_library`, `not_done`, `breaks_rule`, `unfilled`, `removed`), at the top level and in `expect_any_of` entries, on every agent turn: the codes left are judged, a list left empty is not checked, and `expect_any_code` is recorded as skipped. An `expect_any_of` entry left with no key is dropped; with every entry dropped, `expect_any_of` is not checked and is recorded as skipped. Loading refuses an `agent_expect` that only removes these codes (the scenario's own codes are all among them, and its replacement names no other).
 
 On any agent turn that made no planner run (a revision, an answer, or a `make_plan` that returned `needs_answers`), the favourites keys (`expect_favourites`, `expect_favourites_left_out`) are not judged and are recorded as skipped (`favourites`).
 
-`expect_request_kept` reads the planner run's parsed request on a plan turn and the thread's current request otherwise. With no request on the thread it is skipped, not failed, also inside `expect_any_of` entries. A plan turn whose `make_plan` returned `needs_answers` makes no planner run, so it has no request to read and the key is skipped there too, even when the thread holds a request. Of the skips, `summary.json` records only `stated counts`, `expect_request_kept` and `favourites` by name (`skipped_checks`).
+`expect_request_kept` reads the planner run's parsed request on a plan turn and the thread's current request otherwise. With no request on the thread it is skipped, not failed, also inside `expect_any_of` entries. A plan turn whose `make_plan` returned `needs_answers` makes no planner run, so it has no request to read and the key is skipped there too, even when the thread holds a request. Of the skips, `summary.json` records only `stated counts`, `expect_request_kept`, `expect_any_code`, `expect_any_of` and `favourites` by name (`skipped_checks`).
 
 Scenario keys for the agent engine (also defined in the header of `scenarios_revise.yaml`):
 
