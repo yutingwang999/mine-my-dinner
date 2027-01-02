@@ -1,5 +1,6 @@
 import json
 
+import pytest
 import yaml
 
 from minemydinner.evaluation.agent_turn import AgentTurn, ToolUse
@@ -187,3 +188,69 @@ def test_rejudge_counts_a_refusal_that_made_no_card_as_the_wish_unmet_said():
     workflow = _entry("workflow")
     [judged] = rejudge([workflow], [scenario], TITLES, []).rejudged
     assert any("unmet wish" in failure for failure in judged.failures)
+
+
+def _talk(*users):
+    """A transcript with these user messages."""
+    return [{"user": user, "assistant": [], "titles": [], "asked": []} for user in users]
+
+
+@pytest.mark.parametrize(
+    ("request_text", "follow_up", "why"),
+    [
+        ("a", "c", "follow_up differs from the run"),
+        ("b", "", "request differs from the run"),
+        # The first message is the request, so it does not count as the follow-up.
+        ("a", "a", "follow_up differs from the run"),
+    ],
+)
+def test_rejudge_refuses_changed_inputs(request_text, follow_up, why):
+    entry = {**_entry(), "transcript": _talk("a", "b")}
+    scenario = Scenario(**{**BASE, "request": request_text, "follow_up": follow_up})
+
+    report = rejudge([entry], [scenario], TITLES, [])
+
+    assert report.rejudged == []
+    assert report.not_rejudged == {"swap": why}
+
+
+@pytest.mark.parametrize(
+    ("users", "follow_up"),
+    [
+        (("a", "b"), "b"),
+        # A button or an edit turn may sit between the request and the follow-up.
+        (("a", "[button]", "b"), "b"),
+        (("a", "b"), ""),
+    ],
+)
+def test_rejudge_keeps_matching_inputs(users, follow_up):
+    entry = {**_entry(), "transcript": _talk(*users)}
+    scenario = Scenario(**{**BASE, "request": "a", "follow_up": follow_up})
+
+    report = rejudge([entry], [scenario], TITLES, [])
+
+    assert [item.name for item in report.rejudged] == ["swap"]
+    assert report.not_rejudged == {}
+
+
+@pytest.mark.parametrize("transcript", [None, []])
+def test_rejudge_without_transcript_is_not_refused(transcript):
+    entry = _entry()
+    if transcript is not None:
+        entry["transcript"] = transcript
+
+    report = rejudge([entry], [Scenario(**BASE)], TITLES, [])
+
+    assert [item.name for item in report.rejudged] == ["swap"]
+    assert report.not_rejudged == {}
+
+
+def test_rejudge_keeps_a_run_whose_follow_up_was_never_sent():
+    # The first turn stopped or raised, or the setup failed: nothing says the inputs changed.
+    entry = {**_entry(), "transcript": _talk("a")}
+    scenario = Scenario(**{**BASE, "request": "a", "follow_up": "b"})
+
+    report = rejudge([entry], [scenario], TITLES, [])
+
+    assert [item.name for item in report.rejudged] == ["swap"]
+    assert report.not_rejudged == {}

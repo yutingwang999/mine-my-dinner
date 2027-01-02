@@ -39,6 +39,20 @@ class RejudgeReport:
     not_rejudged: dict[str, str]
 
 
+def input_mismatch(entry: dict, scenario: Scenario) -> str | None:
+    """Why the run's messages are not the scenario's, or None. No user texts: None."""
+    users = [turn["user"] for turn in entry.get("transcript") or [] if "user" in turn]
+    if not users:
+        return None
+    if users[0] != scenario.request:
+        return "request differs from the run"
+    # A button or an edit turn may sit between the request and the follow-up. With no later
+    # message the follow-up was never sent, which says nothing about its text.
+    if scenario.follow_up and users[1:] and scenario.follow_up not in users[1:]:
+        return "follow_up differs from the run"
+    return None
+
+
 def rejudge(
     entries: list[dict],
     scenarios: Sequence[Scenario],
@@ -56,6 +70,8 @@ def rejudge(
             not_rejudged[name] = "no judge inputs"
         elif name not in by_name:
             not_rejudged[name] = "not in the scenario file"
+        elif why := input_mismatch(entry, by_name[name]):
+            not_rejudged[name] = why
         else:
             if "paused_on_card" not in data:
                 # A run saved before this was recorded: read as the live run reads it.
