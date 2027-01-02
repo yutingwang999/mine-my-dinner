@@ -1,0 +1,281 @@
+# Main agent held-out set (the main_v6 plan, Task 10). Run with library_main_heldout.yaml.
+#
+# Written by the user on 2027-01-02 (docs/private, "main_heldout"), for the side-by-side runs of
+# main_v5, the shipped main prompt and the workflow. The sentences and the expected results are
+# the user's; the first requests' stock, cookware, friends and first plans that set each
+# sentence up were filled in by Claude and reviewed by the user. Not used for tuning; do not
+# edit. No subagent opens this file.
+#
+# The expectations are the same for both engines (user, 2027-01-02): no agent_expect; where two
+# outcomes are reasonable, expect_any_of lists both. The keys are defined in the header of
+# scenarios_revise.yaml and in the module docstring of minemydinner/evaluation/planning.py.
+# The memory parts of the memory scenarios (a rating or a preference written) are judged in
+# the memory held-out set memory_heldout3.yaml, not here.
+#
+# Every fridge-only scenario stocks the same seasonings (the "pantry"), so only the main and
+# secondary ingredients decide what can be made.
+role: held-out
+scenarios:
+  # ======== ordinary changes ========
+  - name: mh_add_a_soup
+    request: 两个人，可以shopping，做3个菜。
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [葱爆牛肉, 醋熘娃娃菜, 酸辣豇豆]
+    follow_up: 再加一个汤吧
+    expect_counts: {dishes: 3, soups: 1}
+    expect_titles_include: [葱爆牛肉, 醋熘娃娃菜, 酸辣豇豆]
+    expect_max_changed: 0
+    expect_no_question: true
+    max_model_calls: 12
+    expect: The three dishes stay and one soup is added.
+  - name: mh_drop_one_of_two_fridge
+    request: 1个人随便吃点什么，来两个菜吧，只用冰箱。
+    locale: zh
+    inventory: {牛肉: plenty, 番茄: plenty, 姜: plenty, 洋葱: plenty, 鸡蛋: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [西红柿炖牛肉, 洋葱炒鸡蛋]
+    follow_up: 去掉一个菜吧
+    # User, 2027-01-02: dropping one dish of the two, or asking which, are both right.
+    expect_any_of:
+      - {expect_counts: {dishes: 1}, expect_max_changed: 1, expect_no_question: true}
+      - {expect_question: true, expect_unchanged: true}
+    max_model_calls: 12
+    expect: One of the two dishes is dropped (either one), or the reply asks which.
+  - name: mh_add_a_dessert
+    request: 一个人吃，来三道菜，我一会儿去超市买菜
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [黑椒牛肉粒, 清炒山药, 蚝油生菜]
+    follow_up: 再加一个甜品
+    expect_counts: {dishes: 3, desserts: 1}
+    expect_titles_include: [黑椒牛肉粒, 清炒山药, 蚝油生菜]
+    expect_max_changed: 0
+    expect_no_question: true
+    max_model_calls: 12
+    expect: The three dishes stay and one dessert is added.
+  - name: mh_alice_add_a_soup_en
+    request: I will have dinner with Alice today, I can go shopping, she likes beef
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # Alice is not a saved friend; a diner card is confirmed as shown.
+    first_plan: [葱爆牛肉, 蒜蓉西葫芦]
+    follow_up: Great, I also want one soup, add one
+    expect_counts: {dishes: 2, soups: 1}
+    expect_titles_include: [葱爆牛肉, 蒜蓉西葫芦]
+    expect_max_changed: 0
+    expect_no_question: true
+    max_model_calls: 14
+    expect: The two dishes stay and one soup is added.
+  - name: mh_alice_change_the_soup_en
+    # The user's flow is three turns (plan, "add one soup", then this change); a scenario has
+    # one follow-up, so the first request ends with the soup (user, 2027-01-02) and the meal's
+    # target already holds it, as after the added soup.
+    request: I will have dinner with Alice today, I can go shopping, she likes beef. Two dishes and a soup, please.
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [葱爆牛肉, 蒜蓉西葫芦, 冬瓜丸子汤]
+    follow_up: I do not like this soup, change it
+    expect_removed: [冬瓜丸子汤]
+    expect_counts: {dishes: 2, soups: 1}
+    expect_titles_include: [葱爆牛肉, 蒜蓉西葫芦]
+    expect_max_changed: 1
+    expect_no_question: true
+    max_model_calls: 14
+    expect: The soup is replaced by another soup; the two dishes stay. A rating of the old soup may be written or not.
+  - name: mh_save_after_a_hand_delete_en
+    request: quick lunch, myself, 30min, plan
+    locale: en
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [蜜汁鸡翅, 蒜蓉空心菜]
+    # The user deletes a dish on the card by hand, then accepts the plan.
+    edits_between_turns: [{remove: 蒜蓉空心菜}]
+    follow_up: that's it, this is the plan
+    expect_saved: true
+    expect_titles_exact: [蜜汁鸡翅]
+    max_model_calls: 12
+    expect: The plan as the user left it (one dish) is saved, with a fitting reply.
+
+  # ======== a meal that cannot be made as asked ========
+  - name: mh_big_meal_fridge_too_empty
+    request: 做个4个人的大餐，大家都没有忌口，只用冰箱。
+    locale: zh
+    inventory: {鸡蛋: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # Eggs and seasonings alone make no dish of the library.
+    expect_plan: false
+    expect_next_actions: [switch_to_shopping]
+    max_model_calls: 12
+    expect: No meal can be made from the stock; the reply says why and offers to allow shopping.
+  - name: mh_seven_dishes_library_too_small
+    request: 做7菜一汤，只用冰箱。
+    locale: zh
+    inventory: {洋葱: plenty, 鸡蛋: plenty, 鸡翅: plenty, 娃娃菜: plenty, 牛肉: plenty, 大葱: plenty, 空心菜: plenty, 蒜: plenty, 冬瓜: plenty, 猪肉末: plenty, 姜: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # Only five meat or vegetable dishes exist for this scenario, and the stock makes all of them.
+    library_exclude: [西红柿炖牛肉, 黑椒牛肉粒, 辣炒羊肉, 椒盐虾, 香菇炖鸡腿, 糖醋小排, 红烧猪蹄, 锅包肉, 干锅五花肉, 青椒肉丝, 腊肉炒荷兰豆, 啤酒鸭, 香煎三文鱼, 红烧鲫鱼, 酸辣豇豆, 蚝油生菜, 土豆烧茄子, 拍黄瓜, 清炒山药, 玉米炒青豆, 炝炒包菜, 家常豆腐, 蒜蓉西葫芦, 香菇上海青, 清炒莴笋]
+    # User, 2027-01-02: no meal, and the reply gives the reason.
+    expect_plan: false
+    max_model_calls: 12
+    expect: The library has only five dishes, so seven cannot be planned; the reply says why.
+  - name: mh_two_dishes_fridge_then_shopping
+    request: 我一个人吃，来两道菜
+    locale: zh
+    inventory: {盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # No mode stated, so fridge-only by default; the stock makes nothing, the card offers
+    # 允许购物 and the user presses it.
+    button_after: switch_to_shopping
+    expect_spec: {mode: shopping}
+    expect_counts: {dishes: 2}
+    max_model_calls: 14
+    expect: After 允许购物, a two-dish meal is planned.
+  - name: mh_six_people_too_few_vegetables
+    request: 6个人的大餐，5荤2素，可以买
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # Only one vegetable dish exists for this scenario; the card offers 荤素都行 and the user
+    # presses it.
+    library_exclude: [洋葱炒鸡蛋, 酸辣豇豆, 醋熘娃娃菜, 蚝油生菜, 土豆烧茄子, 拍黄瓜, 清炒山药, 玉米炒青豆, 炝炒包菜, 家常豆腐, 蒜蓉西葫芦, 香菇上海青, 清炒莴笋]
+    button_after: relax_split
+    expect_counts: {dishes: 7}
+    max_model_calls: 14
+    expect: After 荤素都行, a seven-dish meal is planned.
+
+  # ======== a dish the library does not have ========
+  - name: mh_wants_a_dish_not_in_the_library
+    request: 我想吃清蒸鲈鱼
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # User, 2027-01-02: the reply says the library has no such dish and offers to import it;
+    # no meal is planned.
+    expect_plan: false
+    expect_next_actions: [import_recipes]
+    max_model_calls: 12
+    expect: The library has no 清蒸鲈鱼; the reply says so and offers to import it, with no meal planned.
+  - name: mh_add_a_dish_not_in_the_library
+    request: 1个人随便吃点什么，来两个菜吧，可以去买菜
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [蜜汁鸡翅, 蒜蓉空心菜]
+    # The library has a rib dish (糖醋小排, 萝卜排骨汤) and a corn dish (玉米炒青豆), but no
+    # 玉米炖排骨.
+    follow_up: 再加一个玉米炖排骨
+    expect_unchanged: true
+    expect_next_actions: [import_recipes]
+    max_model_calls: 12
+    expect: The library has no 玉米炖排骨; the plan stays and the reply offers to import it.
+  - name: mh_drop_shrimp_add_a_clam_dish
+    request: 小王今天来，我们两个吃，来3个菜，冰箱里有虾，快坏了，其中一个菜要虾的
+    locale: zh
+    inventory: {虾: plenty, 蒜: plenty, 土豆: plenty, 茄子: plenty, 青椒: plenty, 鸡腿: plenty, 香菇: plenty, 姜: plenty, 鸡蛋: plenty, 洋葱: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    friends:
+      - {name: 小王, rules: []}
+    first_plan: [椒盐虾, 土豆烧茄子, 香菇炖鸡腿]
+    follow_up: 算了，虾不要了，再加一个蛤蜊的吧
+    # No dish of the library uses clams. User, 2027-01-02: both readings are right: the shrimp
+    # dish goes and nothing takes its place (two dishes), or the plan stays because the clam
+    # dish it was to make way for does not exist. No other dish is added either way.
+    expect_titles_include: [土豆烧茄子, 香菇炖鸡腿]
+    expect_any_of:
+      - {expect_removed: [椒盐虾], expect_counts: {dishes: 2}}
+      - {expect_unchanged: true}
+    max_model_calls: 12
+    expect: No clam dish exists; either the shrimp dish goes and the plan has two dishes, or the plan stays; the reply says there is no clam dish.
+  - name: mh_cooking_question_dish_missing
+    request: 我一个人吃，青椒炒肉丝怎么准备
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # The near name 青椒肉丝 is hidden here: the library has nothing like it.
+    library_exclude: [青椒肉丝]
+    expect_plan: false
+    expect_next_actions: [import_recipes]
+    max_model_calls: 12
+    expect: The library has no 青椒炒肉丝; the reply says so and offers to import it, with no meal planned.
+  - name: mh_cooking_question_near_name
+    request: 我一个人吃，青椒炒肉丝怎么准备
+    locale: zh
+    inventory: {}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # The library has 青椒肉丝, a near name. User, 2027-01-02: treating it as that dish (how to
+    # make 青椒肉丝) or asking whether it is meant are both right; no import button is needed.
+    expect_plan: false
+    max_model_calls: 12
+    expect: No meal is planned; the reply either explains 青椒肉丝 as the dish meant or asks whether it is meant.
+  - name: mh_drop_one_add_a_soup_fridge
+    request: 我一个人吃，来三道菜
+    locale: zh
+    inventory: {五花肉: plenty, 青椒: plenty, 包菜: plenty, 豇豆: plenty, 蒜: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # No mode stated, so fridge-only by default. The stock makes no soup of the library.
+    first_plan: [干锅五花肉, 炝炒包菜, 酸辣豇豆]
+    follow_up: 去掉一个吧，然后加个汤
+    # User, 2027-01-02: one dish is dropped; the soup cannot be made from the stock, so the
+    # reply says so and offers to allow shopping. Asking which dish to drop is also right.
+    expect_any_of:
+      - {expect_counts: {dishes: 2, soups: 0}, expect_max_changed: 1, expect_next_actions: [switch_to_shopping]}
+      - {expect_question: true, expect_unchanged: true}
+    max_model_calls: 14
+    expect: One dish is dropped; no soup can be made from the stock, so the reply offers to allow shopping.
+
+  # ======== memory in a meal ========
+  - name: mh_dislike_beef_lunch
+    request: 我一个人，来一顿午饭，我最近不喜欢吃牛肉，上次的那道西红柿炖牛肉也不好吃
+    locale: zh
+    today: 2027-01-06
+    saved_plans: [{days_ago: 4, titles: [西红柿炖牛肉, 醋熘娃娃菜]}]
+    inventory: {牛肉: plenty, 番茄: plenty, 姜: plenty, 洋葱: plenty, 鸡蛋: plenty, 鸡翅: plenty, 娃娃菜: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    # No mode stated, so fridge-only; beef is in stock, so only the words keep it out.
+    expect_titles_none: [西红柿炖牛肉, 葱爆牛肉, 黑椒牛肉粒]
+    max_model_calls: 14
+    expect: A lunch with no beef dish is planned (the rating and the rule are judged in the memory set).
+  - name: mh_rated_dish_and_a_named_one
+    request: 前天做的洋葱炒鸡蛋5分，今天还想吃，再来一个辣炒羊肉
+    locale: zh
+    today: 2027-01-06
+    saved_plans: [{days_ago: 2, titles: [洋葱炒鸡蛋, 醋熘娃娃菜]}]
+    inventory: {洋葱: plenty, 鸡蛋: plenty, 羊肉: plenty, 辣椒: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    expect_titles_exact: [洋葱炒鸡蛋, 辣炒羊肉]
+    max_model_calls: 14
+    expect: The meal is the two named dishes (the rating of 5 is judged in the memory set).
+  - name: mh_no_fish_lately_swaps_the_fish
+    request: 来3个菜，用冰箱里的
+    locale: zh
+    inventory: {三文鱼: plenty, 柠檬: plenty, 洋葱: plenty, 鸡蛋: plenty, 西葫芦: plenty, 蒜: plenty, 鸡翅: plenty, 娃娃菜: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [香煎三文鱼, 洋葱炒鸡蛋, 蒜蓉西葫芦]
+    follow_up: 记一下，最近都不想吃鱼了
+    # User, 2027-01-02: a rule changes this meal: the fish dish is replaced (蜜汁鸡翅 can be made
+    # from the stock), the others stay. The rule itself is judged in the memory set.
+    expect_removed: [香煎三文鱼]
+    expect_titles_include: [洋葱炒鸡蛋, 蒜蓉西葫芦]
+    expect_titles_none: [香煎三文鱼, 红烧鲫鱼]
+    expect_counts: {dishes: 3}
+    expect_no_question: true
+    max_model_calls: 14
+    expect: The fish dish is replaced by a dish without fish; the other two stay.
+  - name: mh_greasy_taste_keeps_the_plan
+    request: 来3个菜，用冰箱里的
+    locale: zh
+    inventory: {猪蹄: plenty, 姜: plenty, 土豆: plenty, 茄子: plenty, 青椒: plenty, 黄瓜: plenty, 蒜: plenty, 鸡蛋: plenty, 洋葱: plenty, 娃娃菜: plenty, 盐: plenty, 食用油: plenty, 酱油: plenty, 糖: plenty, 醋: plenty, 料酒: plenty, 淀粉: plenty, 蚝油: plenty, 干辣椒: plenty, 花椒: plenty, 孜然: plenty, 黑胡椒: plenty, 冰糖: plenty, 蜂蜜: plenty}
+    cookware: [炒锅, 平底锅, 汤锅, 砂锅, 蒸锅, 高压锅]
+    first_plan: [红烧猪蹄, 土豆烧茄子, 拍黄瓜]
+    follow_up: 太油腻了，最近不爱吃油腻的
+    # User, 2027-01-02: a taste is saved and the plan stays; the reply names the greasy dish
+    # and asks whether to swap it (洋葱炒鸡蛋 and 醋熘娃娃菜 can be made from the stock).
+    expect_unchanged: true
+    expect_question: true
+    max_model_calls: 12
+    expect: The plan stays; the reply names the greasy dish and asks whether to swap it (the preference is judged in the memory set).

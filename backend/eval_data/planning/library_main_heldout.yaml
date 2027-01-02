@@ -1,0 +1,471 @@
+# Fictional evaluation library for the main agent held-out set (scenarios_main_heldout.yaml,
+# the main_v6 plan, Task 10). Not real recipes. New dishes, so the set does not lean on the
+# regression libraries; two titles are shared on purpose: 洋葱炒鸡蛋 (a user sentence names it)
+# and 青椒肉丝 (the near name of 青椒炒肉丝, which the library does not have). Also absent on
+# purpose: 清蒸鲈鱼, 玉米炖排骨 and any clam (蛤蜊) dish. Frozen once the held-out set is
+# committed.
+dishes:
+  # ---- meat dishes ----
+  - title: 西红柿炖牛肉
+    dish_type: meat dish
+    time_min: 60
+    time_source: stated
+    servings: 3
+    cookware: [砂锅]
+    lines:
+      - {name: 牛肉, role: main}
+      - {name: 番茄, role: main}
+      - {name: 姜, role: secondary}
+      - {name: 盐, role: seasoning}
+      - {name: 糖, role: seasoning}
+  - title: 葱爆牛肉
+    dish_type: meat dish
+    time_min: 15
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 牛肉, role: main}
+      - {name: 大葱, role: main}
+      - {name: 酱油, role: seasoning}
+      - {name: 淀粉, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 黑椒牛肉粒
+    dish_type: meat dish
+    time_min: 20
+    time_source: estimated
+    servings: 2
+    cookware: [平底锅]
+    lines:
+      - {name: 牛肉, role: main}
+      - {name: 洋葱, role: secondary}
+      - {name: 黑胡椒, role: seasoning}
+      - {name: 蚝油, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 辣炒羊肉
+    dish_type: meat dish
+    time_min: 15
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 羊肉, role: main}
+      - {name: 辣椒, role: main}
+      - {name: 干辣椒, role: seasoning}
+      - {name: 孜然, role: seasoning}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 椒盐虾
+    dish_type: meat dish
+    time_min: 20
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 虾, role: main}
+      - {name: 蒜, role: secondary}
+      - {name: 花椒, role: seasoning}
+      - {name: 盐, role: seasoning}
+      - {name: 淀粉, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 蜜汁鸡翅
+    dish_type: meat dish
+    time_min: 30
+    time_source: stated
+    servings: 2
+    cookware: [平底锅]
+    lines:
+      - {name: 鸡翅, role: main}
+      - {name: 蜂蜜, role: seasoning}
+      - {name: 酱油, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 香菇炖鸡腿
+    dish_type: meat dish
+    time_min: 45
+    time_source: estimated
+    servings: 3
+    cookware: [砂锅]
+    lines:
+      - {name: 鸡腿, role: main}
+      - {name: 香菇, role: main}
+      - {name: 姜, role: secondary}
+      - {name: 酱油, role: seasoning}
+      - {name: 料酒, role: seasoning}
+  - title: 糖醋小排
+    dish_type: meat dish
+    time_min: 50
+    time_source: stated
+    servings: 3
+    cookware: [炒锅]
+    lines:
+      - {name: 排骨, role: main}
+      - {name: 姜, role: secondary}
+      - {name: 糖, role: seasoning}
+      - {name: 醋, role: seasoning}
+      - {name: 酱油, role: seasoning}
+  - title: 红烧猪蹄
+    dish_type: meat dish
+    time_min: 90
+    time_source: stated
+    servings: 4
+    cookware: [高压锅]
+    lines:
+      - {name: 猪蹄, role: main}
+      - {name: 姜, role: secondary}
+      - {name: 冰糖, role: seasoning}
+      - {name: 酱油, role: seasoning}
+      - {name: 料酒, role: seasoning}
+  - title: 锅包肉
+    dish_type: meat dish
+    time_min: 40
+    time_source: stated
+    servings: 3
+    cookware: [炒锅]
+    lines:
+      - {name: 里脊肉, role: main}
+      - {name: 淀粉, role: secondary}
+      - {name: 糖, role: seasoning}
+      - {name: 醋, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 干锅五花肉
+    dish_type: meat dish
+    time_min: 30
+    time_source: estimated
+    servings: 3
+    cookware: [炒锅]
+    lines:
+      - {name: 五花肉, role: main}
+      - {name: 青椒, role: secondary}
+      - {name: 干辣椒, role: seasoning}
+      - {name: 酱油, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 青椒肉丝
+    dish_type: meat dish
+    time_min: 20
+    time_source: estimated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 猪肉, role: main}
+      - {name: 青椒, role: main}
+      - {name: 酱油, role: seasoning}
+      - {name: 淀粉, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 腊肉炒荷兰豆
+    dish_type: meat dish
+    time_min: 15
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 腊肉, role: main}
+      - {name: 荷兰豆, role: main}
+      - {name: 蒜, role: secondary}
+      - {name: 食用油, role: seasoning}
+  - title: 啤酒鸭
+    dish_type: meat dish
+    time_min: 60
+    time_source: estimated
+    servings: 3
+    cookware: [砂锅]
+    lines:
+      - {name: 鸭肉, role: main}
+      - {name: 姜, role: secondary}
+      - {name: 酱油, role: seasoning}
+      - {name: 冰糖, role: seasoning}
+  - title: 香煎三文鱼
+    dish_type: meat dish
+    time_min: 20
+    time_source: stated
+    servings: 2
+    cookware: [平底锅]
+    lines:
+      - {name: 三文鱼, role: main}
+      - {name: 柠檬, role: secondary}
+      - {name: 黑胡椒, role: seasoning}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 红烧鲫鱼
+    dish_type: meat dish
+    time_min: 35
+    time_source: stated
+    servings: 3
+    cookware: [炒锅]
+    lines:
+      - {name: 鲫鱼, role: main}
+      - {name: 姜, role: secondary}
+      - {name: 酱油, role: seasoning}
+      - {name: 料酒, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  # ---- vegetable dishes ----
+  - title: 洋葱炒鸡蛋
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 洋葱, role: main}
+      - {name: 鸡蛋, role: main}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 蒜蓉空心菜
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 空心菜, role: main}
+      - {name: 蒜, role: secondary}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 酸辣豇豆
+    dish_type: vegetable dish
+    time_min: 15
+    time_source: estimated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 豇豆, role: main}
+      - {name: 干辣椒, role: seasoning}
+      - {name: 醋, role: seasoning}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 醋熘娃娃菜
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 娃娃菜, role: main}
+      - {name: 醋, role: seasoning}
+      - {name: 糖, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 蚝油生菜
+    dish_type: vegetable dish
+    time_min: 8
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 生菜, role: main}
+      - {name: 蒜, role: secondary}
+      - {name: 蚝油, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 土豆烧茄子
+    dish_type: vegetable dish
+    time_min: 30
+    time_source: estimated
+    servings: 3
+    cookware: [炒锅]
+    lines:
+      - {name: 土豆, role: main}
+      - {name: 茄子, role: main}
+      - {name: 青椒, role: secondary}
+      - {name: 酱油, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 拍黄瓜
+    dish_type: vegetable dish
+    time_min: 5
+    time_source: stated
+    servings: 2
+    cookware: []
+    lines:
+      - {name: 黄瓜, role: main}
+      - {name: 蒜, role: secondary}
+      - {name: 醋, role: seasoning}
+      - {name: 盐, role: seasoning}
+  - title: 清炒山药
+    dish_type: vegetable dish
+    time_min: 15
+    time_source: estimated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 山药, role: main}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 玉米炒青豆
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 玉米, role: main}
+      - {name: 青豆, role: main}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 炝炒包菜
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 包菜, role: main}
+      - {name: 干辣椒, role: seasoning}
+      - {name: 醋, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 家常豆腐
+    dish_type: vegetable dish
+    time_min: 20
+    time_source: estimated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 老豆腐, role: main}
+      - {name: 青椒, role: secondary}
+      - {name: 酱油, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 蒜蓉西葫芦
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 西葫芦, role: main}
+      - {name: 蒜, role: secondary}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 香菇上海青
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 上海青, role: main}
+      - {name: 香菇, role: secondary}
+      - {name: 蚝油, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 清炒莴笋
+    dish_type: vegetable dish
+    time_min: 10
+    time_source: estimated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 莴笋, role: main}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  # ---- soups ----
+  - title: 冬瓜丸子汤
+    dish_type: soup
+    time_min: 30
+    time_source: stated
+    servings: 3
+    cookware: [汤锅]
+    lines:
+      - {name: 冬瓜, role: main}
+      - {name: 猪肉末, role: main}
+      - {name: 姜, role: secondary}
+      - {name: 盐, role: seasoning}
+  - title: 紫菜虾皮汤
+    dish_type: soup
+    time_min: 10
+    time_source: stated
+    servings: 2
+    cookware: [汤锅]
+    lines:
+      - {name: 紫菜, role: main}
+      - {name: 虾皮, role: main}
+      - {name: 盐, role: seasoning}
+  - title: 丝瓜蛋汤
+    dish_type: soup
+    time_min: 15
+    time_source: stated
+    servings: 2
+    cookware: [汤锅]
+    lines:
+      - {name: 丝瓜, role: main}
+      - {name: 鸡蛋, role: main}
+      - {name: 盐, role: seasoning}
+  - title: 萝卜排骨汤
+    dish_type: soup
+    time_min: 70
+    time_source: estimated
+    servings: 4
+    cookware: [砂锅]
+    lines:
+      - {name: 白萝卜, role: main}
+      - {name: 排骨, role: main}
+      - {name: 姜, role: secondary}
+      - {name: 盐, role: seasoning}
+  - title: 菌菇豆腐汤
+    dish_type: soup
+    time_min: 20
+    time_source: estimated
+    servings: 3
+    cookware: [汤锅]
+    lines:
+      - {name: 金针菇, role: main}
+      - {name: 嫩豆腐, role: main}
+      - {name: 盐, role: seasoning}
+  # ---- staple food ----
+  - title: 扬州炒饭
+    dish_type: staple food
+    time_min: 15
+    time_source: stated
+    servings: 2
+    cookware: [炒锅]
+    lines:
+      - {name: 大米, role: main}
+      - {name: 鸡蛋, role: secondary}
+      - {name: 火腿, role: secondary}
+      - {name: 盐, role: seasoning}
+      - {name: 食用油, role: seasoning}
+  - title: 阳春面
+    dish_type: staple food
+    time_min: 10
+    time_source: stated
+    servings: 1
+    cookware: [汤锅]
+    lines:
+      - {name: 面条, role: main}
+      - {name: 小葱, role: secondary}
+      - {name: 酱油, role: seasoning}
+  - title: 南瓜小米粥
+    dish_type: staple food
+    time_min: 40
+    time_source: estimated
+    servings: 3
+    cookware: [汤锅]
+    lines:
+      - {name: 南瓜, role: main}
+      - {name: 小米, role: main}
+  # ---- desserts ----
+  - title: 芒果布丁
+    dish_type: dessert
+    time_min: 20
+    time_source: estimated
+    servings: 2
+    cookware: [汤锅]
+    lines:
+      - {name: 芒果, role: main}
+      - {name: 牛奶, role: main}
+      - {name: 糖, role: seasoning}
+  - title: 香蕉松饼
+    dish_type: dessert
+    time_min: 20
+    time_source: stated
+    servings: 2
+    cookware: [平底锅]
+    lines:
+      - {name: 香蕉, role: main}
+      - {name: 面粉, role: main}
+      - {name: 鸡蛋, role: secondary}
+      - {name: 牛奶, role: secondary}
+  - title: 银耳红枣羹
+    dish_type: dessert
+    time_min: 40
+    time_source: estimated
+    servings: 3
+    cookware: [汤锅]
+    lines:
+      - {name: 银耳, role: main}
+      - {name: 红枣, role: main}
+      - {name: 冰糖, role: seasoning}
