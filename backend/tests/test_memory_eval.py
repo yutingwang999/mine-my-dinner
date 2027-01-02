@@ -1559,7 +1559,7 @@ def test_agent_conditions_record_main_prompt(tmp_path, session, seeded):
     client = agent_client(tmp_path, rollback_session_factory(session), model)
     conditions = run_conditions(DEV_CASES, "development", client, 3, "abc", engine="agent")
     assert conditions["engine"] == "agent"
-    assert MAIN_PROMPT_VERSION == "main_v7"
+    assert MAIN_PROMPT_VERSION == "main_v8"
     assert conditions["prompt_versions"] == {"main": MAIN_PROMPT_VERSION}
     text = (PROMPT_DIR / f"{MAIN_PROMPT_VERSION}.md").read_bytes().decode("utf-8")
     lf = hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
@@ -1657,7 +1657,7 @@ def test_main_runs_the_agent_engine(monkeypatch, tmp_path, session, seeded):
     [folder] = (tmp_path / "runs").iterdir()
     summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
     assert summary["conditions"]["engine"] == "agent"
-    assert summary["conditions"]["prompt_versions"] == {"main": "main_v7"}
+    assert summary["conditions"]["prompt_versions"] == {"main": "main_v8"}
     assert summary["runs"][0]["gate"]["cases"] == 0
     assert seen["with_embeddings"] is False
     assert summary["conditions"]["flags"] == {"with_embeddings": False}

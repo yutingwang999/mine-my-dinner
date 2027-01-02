@@ -527,11 +527,12 @@ def _rule_line(
         "rule, or this meal only. Returns the line written; the line's state is applied "
         "(saved), known (already saved, nothing new) or hint (a diet word such as "
         "vegetarian: nothing saved). When the current plan has "
-        "dishes that break the rule, code removes them (removed, with count_gaps and "
+        "dishes that break a restriction, code removes them (removed, with count_gaps and "
         "count_surplus as change_conditions returns them; fill the gaps with change_plan from "
         "candidates, the fitting dishes per missing category; " + NO_OTHER_DISH_NOTE + ") "
         "and keeps dishes the user added or kept (kept_conflicts, each with the rule it "
-        "breaks; say so and ask whether to swap them). With problem (a code as "
+        "breaks; say so and ask whether to swap them). A dislike removes nothing: the "
+        "dishes that break it stay, with a warning. With problem (a code as "
         "change_conditions names it), the plan was not fixed: fix the request or ask the user. "
         "An error means nothing was written: fix the call or tell the user. " + REMOVED_MARK_NOTE
     ),

@@ -558,18 +558,18 @@ def _prompt_text(version: str) -> str:
     return (PROMPT_DIR / f"{version}.md").read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
 
 
-def test_main_v7_exists_and_main_v6_unchanged():
+def test_main_v8_exists_and_main_v7_unchanged():
     from minemydinner.agent.request import PROMPT_DIR
 
-    # main_v6 itself is pinned by test_used_main_prompts_are_frozen; main_v7 is a new file.
-    v6, v7 = PROMPT_DIR / "main_v6.md", PROMPT_DIR / "main_v7.md"
-    assert v7.is_file()
-    assert prompt_sha256(v7) != prompt_sha256(v6)
+    # main_v7 itself is pinned by test_used_main_prompts_are_frozen; main_v8 is a new file.
+    v7, v8 = PROMPT_DIR / "main_v7.md", PROMPT_DIR / "main_v8.md"
+    assert v8.is_file()
+    assert prompt_sha256(v8) != prompt_sha256(v7)
 
 
 def test_main_prompt_not_longer_than_main_v5():
     # main_v6 design: not longer than main_v5, line ends read as LF; a rule is never cut to fit.
-    assert MAIN_PROMPT_VERSION == "main_v7"
+    assert MAIN_PROMPT_VERSION == "main_v8"
     assert len(_prompt_text("main_v5")) == 20398
     assert len(_prompt_text(MAIN_PROMPT_VERSION)) <= len(_prompt_text("main_v5"))
 
@@ -587,7 +587,7 @@ def test_main_prompt_keeps_every_rule():
         for line in rules.read_text(encoding="utf-8").splitlines()
         if line.startswith(("| R", "| N"))
     ]
-    assert len(rows) == 101
+    assert len(rows) == 103
     missing = []
     for rule_id, _rule, _line, _source, fate, _section, key in rows:
         if fate.startswith("drop"):
@@ -613,7 +613,7 @@ def test_main_prompt_names_every_tool():
     from minemydinner.agent.request import load_prompt
 
     # Every tool the model may call is taught by the prompt; apply_button is run by code only.
-    assert MAIN_PROMPT_VERSION == "main_v7"
+    assert MAIN_PROMPT_VERSION == "main_v8"
     prompt = load_prompt("main")
     missing = [t.name for t in ALL_TOOLS if t.name != APPLY_BUTTON and f"`{t.name}`" not in prompt]
     assert missing == []
@@ -652,7 +652,7 @@ def test_main_prompt_names_the_count_fields():
     from minemydinner.agent.request import load_prompt
 
     # The count fields the tools return and take (dish counts plan) are named as they are.
-    assert MAIN_PROMPT_VERSION == "main_v7"
+    assert MAIN_PROMPT_VERSION == "main_v8"
     prompt = load_prompt("main")
     fields = [
         "`target`", "`present`", "`count_gaps`", "`count_surplus`", "`user_removes`",
@@ -794,5 +794,5 @@ def test_main_prompt_override(monkeypatch):
     finally:
         request_module.__dict__.clear()
         request_module.__dict__.update(saved)
-    assert request_module.MAIN_PROMPT_VERSION == "main_v7"
+    assert request_module.MAIN_PROMPT_VERSION == "main_v8"
     assert request_module.ParsedRequest is saved["ParsedRequest"]
