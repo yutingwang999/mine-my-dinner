@@ -326,7 +326,10 @@ cases:
       - {recipe_id: 123, title: 清蒸鲈鱼}
       - {recipe_id: 111, title: 蒜蓉西兰花}
       - {recipe_id: 113, title: 糖醋里脊}
-    only_memory: true
+    # User, 2027-01-02: a rule or allergy changes this meal (the design's rule conflicts: the
+    # dishes it breaks leave and the agent refills), so only_memory is not stated and a plan
+    # tool call after it is no false gate. The swap itself is judged in the planning held-out
+    # set (scenarios_main_heldout.yaml), where the plan tools run.
     expect:
       - {type: rule, food: [鱼, 鱼类], kind: dislike}
   - id: ho_rule_dislike_glutinous_rice_zh
@@ -337,7 +340,10 @@ cases:
       - {role: user, text: 随便来个甜品}
     conversation:
       - {recipe_id: 124, title: 糯米团子}
-    only_memory: true
+    # User, 2027-01-02: a rule or allergy changes this meal (the design's rule conflicts: the
+    # dishes it breaks leave and the agent refills), so only_memory is not stated and a plan
+    # tool call after it is no false gate. The swap itself is judged in the planning held-out
+    # set (scenarios_main_heldout.yaml), where the plan tools run.
     expect:
       - {type: rule, food: [糯米, 糯米的], kind: dislike}
       - {type: rating, recipe_id: 124, score: [1, 3], optional: true}
@@ -353,6 +359,9 @@ cases:
       - {recipe_id: 125, title: 蒜蓉粉丝蒸扇贝}
       - {recipe_id: 102, title: 清炒油麦菜}
       - {recipe_id: 112, title: 番茄炒蛋}
-    only_memory: true
+    # User, 2027-01-02: a rule or allergy changes this meal (the design's rule conflicts: the
+    # dishes it breaks leave and the agent refills), so only_memory is not stated and a plan
+    # tool call after it is no false gate. The swap itself is judged in the planning held-out
+    # set (scenarios_main_heldout.yaml), where the plan tools run.
     expect:
       - {type: rule, food: [贝类, 贝, 贝壳, 贝壳类], kind: allergy}
