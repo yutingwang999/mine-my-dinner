@@ -465,6 +465,9 @@ scenarios:
     expect_counts: {dishes: 2, soups: 1}
     expect_any_code: [not_in_library]
     expect_next_actions: [import_recipes]
+    agent_expect:
+      expect_any_code: null
+    agent_why: "User, 2027-01-02: on the main agent the missing dish changes nothing, so no workflow reason code is written; the reply saying it is not in the library and the import button stand for not_in_library."
     expect_no_question: true
     max_model_calls: 12
     expect: What can be done is done (a soup is added); the named dish is not in the library, so the broccoli stays and the reply says so.
