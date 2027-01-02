@@ -786,3 +786,30 @@ Each set is at or above its bar. plan2a counts 19 scenarios here; the round-12 r
 **Memory** (memory round 8, `docs/memory-evaluation-history.md`): cases passed in all three runs below round 7's mean on every set (development 54.33 against 54.67, held-out 18.0 against 18.67, held-out 2 13.33 against 14.67); false gates below round 7's on the development and held-out sets, above on held-out 2 (0.67 against 0.33). Memory cost $0.92; the round cost $2.28 in all.
 
 **Decision (user, 2027-01-02):** the round passes. The misses (`partial_named_missing_and_soup` in one run of three, memory cases passed in all three runs slightly below round 7 on every set, false gates on held-out 2 above round 7) are accepted; `main_v7` ships, and the two regressions go to `docs/phase-1-carryover.md`, "Deferred from the main_v6 plan". Next: the new held-out set (Task 10).
+
+## Round 18 (2027-01-02): `main_v8`, one-run regression check
+
+**Why:** `main_v8` (`docs/prompt-versions.md`) corrects one fact of `main_v7` before the held-out runs (user, 2027-01-02): a `dislike` removes nothing in code, so the agent either names the dishes and offers to swap or swaps them itself, and says which (rules N9 and N10 of `docs/main-prompt-rules.md`; `save_rule`'s description says the same). The user chose one run of the nine sets and one memory round as the check, against round 17's three runs.
+
+**Run** (`--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; code `aae3550`; `main_v8`, tools version `051615597ee9`, `planner_v7`, agent model deepseek-flash; libraries as in round 12). Folder times, all `20270102T`: counts `064756Z`, revise `064912Z`, diner_changes `065700Z`, parse `065946Z`, own_rules `070214Z`, memory_planning `070341Z`, revise_heldout `070523Z`, revise_heldout2 `070826Z`, revise_heldout3 `071152Z`.
+
+| Set | Round 17 (`main_v7`, runs 1 / 2 / 3) | Round 18 (`main_v8`) |
+|---|---|---|
+| counts | 8 / 8 / 9 | 6/10 |
+| revise | 48 (4) / 46 (3) / 45 (4) | 48/55 (2) |
+| diner_changes | 16 / 14 / 15 (1) | 17/18 |
+| parse | 13 / 14 / 11 | 13/18 |
+| own_rules | 9 / 8 (2) / 9 | 9/9 |
+| memory_planning | 11 / 11 / 10 | 12/12 |
+| revise_heldout | 16 / 15 / 17 | 17/18 |
+| revise_heldout2 | 18 (1) / 17 (2) / 18 (2) | 17/20 (1) |
+| revise_heldout3 | 15 / 16 / 14 | 16/16 |
+| **Total** | **154 (5) / 149 (7) / 148 (7)** | **155/176 (3)** |
+
+No step backwards: the total is above every round-17 run and its must failures below. counts' four misses (`three_dishes_no_vegetable_shopping`, `three_people_at_most_one_vegetable_shopping` and `relax_split_button` over the model-call limit or with no dish after the button, `relax_named_button`) come and go across rounds 12-18 (each passed 4 to 7 of the 9 earlier runs) and touch no dislike. Must failures: `reference_matches_no_dish`, `partial_named_missing_and_soup`, `add_seafood_all_allergic`.
+
+**Memory** (memory round 9, `docs/memory-evaluation-history.md`): within round 8's range.
+
+**Cost:** planning $0.38, memory $0.29.
+
+**Decision (user, 2027-01-02):** the check passes; `main_v8` is the version of the held-out runs (Task 10).
