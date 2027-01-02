@@ -740,3 +740,45 @@ Changed: `add_one_everything_else_has_egg` passes in round 12's runs 2 and 3 and
 **Misses that passed in round 14** (one run each): `three_people_at_most_one_vegetable_shopping` (the agent raised the planner's two dishes to three itself: N7 not followed), `join_plus_add_no_difference` ("再多炒一个素菜" read as no meat at all, a must failure), `add_seafood_all_allergic` (raised the count before finding every seafood dish blocked; no button, so the gap counts, a must failure), `three_dishes_at_most_one_vegetable_fridge` (two `offer_action` calls, over the call budget), `button_shopping_after_seafood_wish`, `mem_preference_light`, `mem_today_beats_preference_en`, `no_porridge`, `add_one_sandwich_english`, `unnamed_restated_on_new_meal`, `dev_praise_only`.
 
 **Cost:** $0.40 (cache-aware).
+
+## Round 17 (2027-01-02): `main_v7`, three runs
+
+**Why:** the paid round of the main_v6 plan (Task 9), on the version the user chose to ship, `main_v7` (user, 2027-01-02). Bar (design, "The bar", with round 15's scoring): the nine sets' mean as expected at least round 15's re-judged round-12 mean (148.33/176) and mean must failures at most its 7.0; `fridge_only_and_three_dishes`, `partial_named_missing_and_soup` and `add_one_everything_else_has_egg` pass in at least two of three runs; each first-plan set's mean at least round 12's re-judged mean (baseline 6.0, plan2a 15.0, diners 11.67, favourites 10.33); memory as in memory round 8 (`docs/memory-evaluation-history.md`). Before the round, `partial_named_missing_and_soup` got an `agent_expect` that waives the workflow's `not_in_library` reason code (user, 2027-01-02); re-judged with it, round 12 is unchanged and round 16's revise set is 48/55.
+
+**Runs** (`backend/eval_data/planning/runs/`, all `--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; code `535afa8`; `main_v7` sha256 `5210d26b…`, frozen by round 16; tools version `8f78fa917336`, `planner_v7`, agent model deepseek-flash; libraries as in round 12). Folder times of runs 1 / 2 / 3, all `20270102T`: counts `002430Z` / `005555Z` / `012540Z`, revise `002536Z` / `005704Z` / `012648Z`, diner_changes `003332Z` / `010430Z` / `013417Z`, parse `003622Z` / `010704Z` / `013656Z`, own_rules `003842Z` / `010918Z` / `013909Z`, memory_planning `004008Z` / `011045Z` / `014035Z`, revise_heldout `004140Z` / `011207Z` / `014155Z`, revise_heldout2 `004440Z` / `011450Z` / `014448Z`, revise_heldout3 `004813Z` / `011804Z` / `014816Z`, baseline `005106Z` / `012035Z` / `015059Z`, plan2a `005145Z` / `012113Z` / `015138Z`, diners `005310Z` / `012238Z` / `015313Z`, favourites `005450Z` / `012423Z` / `015502Z`.
+
+**Nine sets** (agent, as expected; must-never-be-wrong failures in brackets):
+
+| Set | Round 12 re-judged (runs 1 / 2 / 3) | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| counts | 8 / 9 / 9 | 8/10 | 8/10 | 9/10 |
+| revise | 46 (5) / 48 (4) / 45 (4) | 48/55 (4) | 46/55 (3) | 45/55 (4) |
+| diner_changes | 15 / 16 / 15 | 16/18 | 14/18 | 15/18 (1) |
+| parse | 11 / 11 / 10 | 13/18 | 14/18 | 11/18 |
+| own_rules | 9 / 9 / 9 | 9/9 | 8/9 (2) | 9/9 |
+| memory_planning | 12 / 12 / 11 | 11/12 | 11/12 | 10/12 |
+| revise_heldout | 15 (3) / 16 / 16 | 16/18 | 15/18 | 17/18 |
+| revise_heldout2 | 16 (2) / 19 / 17 | 18/20 (1) | 17/20 (2) | 18/20 (2) |
+| revise_heldout3 | 14 (1) / 14 (1) / 13 (1) | 15/16 | 16/16 | 14/16 |
+| **Total** | **146 (11) / 154 (5) / 145 (5)**, mean 148.33 (7.0) | **154/176 (5)** | **149/176 (7)** | **148/176 (7)** |
+
+Mean 150.33/176 with 6.33 must failures: above the bar on both.
+
+**The three named scenarios:** `fridge_only_and_three_dishes` and `add_one_everything_else_has_egg` passed in all three runs. `partial_named_missing_and_soup` passed in run 3 only, so it misses the two-of-three bar: in run 1 the agent swapped the broccoli for 鱼香肉丝, a dish the user did not name, and in run 2 it removed the broccoli; both are must failures ("dishes removed that the scenario does not allow"). Run 3 kept the broccoli, added the soup and offered the import button.
+
+**Regressions against `main_v5` and `main_v6`** (passed in every run of rounds 12 and 14, failed in round 16 and in every run here): `button_shopping_after_seafood_wish` (on a fridge-only meal, "这顿想吃点水产的" now swaps in 油焖大虾, which needs shopping, before the user presses 允许购物; the reply says the shrimp must be bought), `add_seafood_all_allergic` (a must failure in every run: the agent raises the count for "再加个海鲜", finds every seafood dish blocked by the allergy, and leaves the gap with no button; run 1 added 葱爆羊肉 instead).
+
+**Failed in every run, as in round 12:** `meal_avoid_covers_hand_added`, `button_fewer_after_failed_add` (must in runs 2 and 3: offers `fewer_dishes` with the gap left, the scenario expects `switch_to_shopping`), `drop_every_dish_asks` (must in runs 1 and 3: removes both dishes instead of asking), `reference_matches_no_dish` (must in runs 1 and 3: N8 not followed), `lasting_rule_for_someone_eating`, `skipped_follow_up_card`, the three `both_sides_below_total` parse scenarios, `narrower_group_poultry`, `mem_complaint_weekday` (`search_recipes` after `make_plan` reported `no_plan`). `no_cucumber_dish_asks` failed twice.
+
+**First-plan sets** (as expected):
+
+| Set | Round 12 re-judged mean | Run 1 | Run 2 | Run 3 | Mean |
+|---|---|---|---|---|---|
+| baseline | 6.0 | 6/7 | 6/7 | 6/7 | 6.0 |
+| plan2a | 15.0 | 15/19 | 16/19 | 16/19 | 15.67 |
+| diners | 11.67 | 12/17 | 11/17 | 12/17 | 11.67 |
+| favourites | 10.33 | 11/12 | 11/12 | 11/12 | 11.0 |
+
+Each set is at or above its bar. plan2a counts 19 scenarios here; the round-12 re-judge skipped one entry that carries no judge inputs, so its totals are of 18. `fav_liked_with_chicken` failed once (round 12: every run).
+
+**Cost:** planning $0.45, $0.46, $0.45 per run (cache-aware), $1.36.
