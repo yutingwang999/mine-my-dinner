@@ -782,3 +782,5 @@ Mean 150.33/176 with 6.33 must failures: above the bar on both.
 Each set is at or above its bar. plan2a counts 19 scenarios here; the round-12 re-judge skipped one entry that carries no judge inputs, so its totals are of 18. `fav_liked_with_chicken` failed once (round 12: every run).
 
 **Cost:** planning $0.45, $0.46, $0.45 per run (cache-aware), $1.36.
+
+**Memory** (memory round 8, `docs/memory-evaluation-history.md`): cases passed in all three runs below round 7's mean on every set (development 54.33 against 54.67, held-out 18.0 against 18.67, held-out 2 13.33 against 14.67); false gates below round 7's on the development and held-out sets, above on held-out 2 (0.67 against 0.33). Memory cost $0.92; the round cost $2.28 in all.
