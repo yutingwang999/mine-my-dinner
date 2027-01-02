@@ -59,7 +59,8 @@ Counts per section (2027-01-02; every row recounted from the status tags):
 | Deferred from the agent change-scoring plan | 16 | 0 | 0 | 2 |
 | Deferred from the main agent tools decoupling plan | 19 | 0 | 0 | 18 |
 | Deferred from the main_v6 plan | 16 | 0 | 0 | 1 |
-| **Total** | **394** | **48** | **12** | **197** |
+| Deferred from the evaluation expectations check | 1 | 0 | 0 | 0 |
+| **Total** | **395** | **48** | **12** | **197** |
 
 ## Work Phase 0 explicitly handed to Phase 1 tasks
 
@@ -1852,3 +1853,9 @@ Deferred review findings of `docs/superpowers/plans/2027-01-01-phase-1-main-v6.m
   - Status (2027-01-02): done in the main_v6 plan, Task 7 (`REMOVED_MARK_NOTE`, `agent/main/candidates.py`, its own sentence at the end of each description that lists candidates).
 
 </details>
+
+## Deferred from the evaluation expectations check
+
+Deferred findings of the evaluation expectations check (branch `feat/phase-1-eval-expectations`) go here, each with a status tag.
+
+- `Open` **Five workflow sets the agent has never run, kept unseen for it (user, 2027-01-02) (→ before any of them is used as an agent held-out set).** `scenarios_heldout` (14), `scenarios_heldout_core` (22), `scenarios_diner_heldout` (18), `scenarios_reader_heldout` (12) and `scenarios_parse_heldout` (11), 77 scenarios of the user's sentences, were gates of the workflow plans 2b to 3b-3b and have never run on the agent engine, so for the agent they are still unseen. The expectations check leaves them out so they stay so. Before one is used to measure the agent, check only whether its expectations encode the workflow's way (for example `expect_headcount` and the reader's `expect_saved`, written for workflow prompts), without tuning on its results.
