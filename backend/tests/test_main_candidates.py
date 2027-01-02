@@ -7,10 +7,12 @@ from datetime import datetime, timezone
 from minemydinner.agent.main.candidates import (
     CANDIDATE_LIMIT,
     refill_candidates,
+    refill_marks,
     surplus_dishes,
 )
 from minemydinner.agent.main.conditions import condition_change
 from minemydinner.agent.main.counts import MealTarget
+from minemydinner.agent.main.tools_conditions import refill_payload
 from minemydinner.models import MealPlan, MealPlanItem, Rating
 from minemydinner.planning.search import search_recipes
 from tests.planningfakes import L, ctx_for, make_recipe, rule, self_diner, stock
@@ -62,7 +64,7 @@ def test_candidates_free_dishes_gap_searches_both_sides(session, seeded):  # noq
     found = candidates(session, {"dishes": 2, "meat_dishes": 1})
     assert set(found) == {"dishes", "meat_dishes"}
     assert sorted(titles(found["dishes"])) == ["清炒白菜", "炒牛肉"]
-    # One dish can stand under both categories; main_v5 says to add it once.
+    # One dish can stand under both categories; the main prompt says to add it once.
     assert titles(found["meat_dishes"]) == ["炒牛肉"]
 
 
@@ -152,7 +154,8 @@ def test_candidates_carry_rating_and_missing_in_shopping_mode(session, seeded): 
     session.add(Rating(recipe_id=dish.id, score=4))
     session.flush()
     found = candidates(session, {"meat_dishes": 1}, spec={**SPEC, "mode": "shopping"})
-    assert found["meat_dishes"].model_dump()["dishes"] == [
+    # As the tool payload carries it: no `removed` key for a dish not removed earlier.
+    assert refill_payload(found, [])["candidates"]["meat_dishes"]["dishes"] == [
         {
             "id": dish.id,
             "title": "炒牛肉",
@@ -246,3 +249,139 @@ def test_candidates_prefer_use_ranks_first(session, seeded):  # noqa: F811
     meat_dish(session, "炒牛肉")
     found = candidates(session, {"meat_dishes": 1}, spec={**SPEC, "prefer_use": ["土豆"]})
     assert titles(found["meat_dishes"]) == ["土豆牛肉", "炒牛肉"]
+
+
+def _card(ids=(), log=(), new_meal=False) -> dict:
+    card = {"recipes": [{"id": i} for i in ids], "edit": {"log": list(log)}}
+    return {**card, "new_meal": True} if new_meal else card
+
+
+def _entry(action, recipe_id, at, by=None) -> dict:
+    entry = {"action": action, "recipe_id": recipe_id, "at": at}
+    return {**entry, "by": by} if by is not None else entry
+
+
+def _state(versions, turn_before_plan=None) -> dict:
+    turn_before = None if turn_before_plan is None else {"current_plan": turn_before_plan}
+    return {"current_plan": versions[-1], "plan_versions": versions, "turn_before": turn_before}
+
+
+def marked(session, gaps, marks, exclude_ids=()):
+    ctx = ctx_for(session, self_diner(session).id)
+    return refill_candidates(session, None, ctx, SPEC, {}, gaps, exclude_ids, marks=marks)
+
+
+def test_candidate_removed_this_turn_is_marked_and_last(session, seeded):  # noqa: F811
+    stock(session, "小白菜", level="plenty")
+    # Newest first is the search's tie-break: unmarked, 白粥 would come first.
+    rice = make_recipe(session, "菜饭", "staple food", [L("小白菜", "main")])
+    congee = make_recipe(session, "白粥", "staple food", [L("小白菜", "main")])
+    assert titles(marked(session, {"staples": 1}, {})["staples"]) == ["白粥", "菜饭"]
+    values = _state([_card([], new_meal=True)], turn_before_plan=_card([congee.id]))
+    marks = refill_marks(values)
+    assert marks == {congee.id: "this_turn"}
+    found = marked(session, {"staples": 1}, marks)
+    assert [(c.id, c.removed) for c in found["staples"].dishes] == [
+        (rice.id, None),
+        (congee.id, "this_turn"),
+    ]
+    # The key is in the payload only when set.
+    payload = refill_payload(found, [])["candidates"]["staples"]["dishes"]
+    assert "removed" not in payload[0]
+    assert payload[1]["removed"] == "this_turn"
+
+
+def test_candidate_user_removed_is_marked(session, seeded):  # noqa: F811
+    stock(session, "牛肉", level="plenty")
+    dish = meat_dish(session, "炒牛肉")
+    removal = _entry("remove", dish.id, "t1", by="user")
+    values = _state([_card([dish.id], new_meal=True), _card([], [removal])])
+    marks = refill_marks(values)
+    assert marks == {dish.id: "by_user"}
+    found = marked(session, {"meat_dishes": 1}, marks)
+    assert [(c.id, c.removed) for c in found["meat_dishes"].dishes] == [(dish.id, "by_user")]
+    by_agent = _entry("remove", dish.id, "t1", by="agent")
+    values = _state([_card([dish.id], new_meal=True), _card([], [by_agent])])
+    assert refill_marks(values) == {}
+
+
+def test_hand_removed_dish_marked_by_user():
+    # A hand edit's log entry has no `by`: the user's.
+    versions = [_card([12], new_meal=True), _card([], [_entry("remove", 12, "t1")])]
+    assert refill_marks(_state(versions)) == {12: "by_user"}
+    # The edited card is both the current plan and the newest version: counted once.
+    assert refill_marks({**_state(versions), "current_plan": versions[-1]}) == {12: "by_user"}
+
+
+def test_readded_dish_mark_follows_latest_removal():
+    versions = [
+        _card([12, 13], new_meal=True),
+        _card([13], [_entry("remove", 12, "t1", by="user")]),
+        _card([13, 12], [_entry("add", 12, "t2")]),
+        _card([13], [_entry("remove", 12, "t3", by="agent")]),
+    ]
+    values = _state(versions, turn_before_plan=versions[2])
+    assert refill_marks(values) == {12: "this_turn"}
+    # Added back and not removed since: no mark.
+    assert refill_marks(_state(versions[:3])) == {}
+
+
+def test_user_removed_reset_by_new_meal():
+    versions = [
+        _card([12]),
+        _card([], [_entry("remove", 12, "t1", by="user")]),
+        _card([14], new_meal=True),
+    ]
+    assert refill_marks(_state(versions)) == {}
+    # No turn_before at all: nothing is this turn's.
+    assert refill_marks({"current_plan": versions[-1], "plan_versions": versions}) == {}
+
+
+def test_dish_removed_by_this_call_still_excluded(env, session, beef, veg):  # noqa: F811
+    values = plan_state(env, [beef, veg])
+    other = meat_dish(session, "土豆烧牛肉")
+    out = condition_change(
+        session,
+        {**values, "turn_before": {"current_plan": values["current_plan"]}},
+        reading=reading(meal_avoid=["小白菜"]),
+        target=MealTarget(dishes=2, soups=0, from_defaults=False),
+        locale="en",
+    )
+    assert [d.recipe_id for d in out.removed] == [veg.id]
+    # The removed dish is marked this turn, but this call's removals stay excluded.
+    found = [(c.id, c.removed) for c in out.candidates["dishes"].dishes]
+    assert found == [(other.id, None)]
+    found = marked(session, {"dishes": 1}, {veg.id: "this_turn"}, exclude_ids=[beef.id, veg.id])
+    assert [c.id for c in found["dishes"].dishes] == [other.id]
+
+
+def test_new_meal_this_turn_gives_no_this_turn_marks():
+    old = _card([12, 13], new_meal=True)
+    fresh = _card([14, 15], new_meal=True)
+    turn_before = {"current_plan": old, "plan_versions": [old]}
+    values = {"current_plan": fresh, "plan_versions": [old, fresh], "turn_before": turn_before}
+    # The old meal's dishes were not removed: a new meal replaced them.
+    assert refill_marks(values) == {}
+    # A dish of the new meal removed later in this turn is still this turn's.
+    dropped = _card([15], [_entry("remove", 14, "t1", by="agent")])
+    values = {**values, "current_plan": dropped, "plan_versions": [old, fresh, dropped]}
+    assert refill_marks(values) == {14: "this_turn"}
+
+
+def test_restored_dish_loses_by_user_mark():
+    model = _card([12, 13], new_meal=True)
+    # A hand removal, then Restore: the manual version keeps its log, the current plan is the
+    # model's card again (empty log), holding the dish.
+    manual = _card(
+        [13], [_entry("remove", 12, "t1"), {"action": "restore", "recipe_id": None, "at": "t2"}]
+    )
+    values = {"current_plan": model | {"new_meal": False}, "plan_versions": [model, manual]}
+    assert refill_marks(values) == {}
+    # A rebuild card that holds the dish again cancels it too.
+    rebuilt = _card([12, 13])
+    values = {"current_plan": rebuilt, "plan_versions": [model, manual, rebuilt]}
+    assert refill_marks(values) == {}
+    # Dropped again without a log entry (a rebuild): no user removal since it came back.
+    gone = _card([13])
+    values = {"current_plan": gone, "plan_versions": [model, manual, rebuilt, gone]}
+    assert refill_marks(values) == {}

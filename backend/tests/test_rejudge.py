@@ -167,3 +167,23 @@ def test_rejudge_applies_gap_check():
     report = rejudge([entry], [Scenario(**CHANGED)], TITLES, [])
     assert report.rejudged == [Rejudged("swap", "agent", True, True, [])]
     assert "paused_on_card" not in inputs
+
+
+def test_rejudge_counts_a_refusal_that_made_no_card_as_the_wish_unmet_said():
+    # A run saved before the fact read refusals: its facts say nothing was said.
+    entry = _entry()
+    inputs = entry["judge_inputs"]
+    refused = [{"id": 1, "title": "番茄炒蛋", "reason": "not_in_stock", "missing": ["鸡蛋"]}]
+    result = {"status": "unchanged", "refused": refused}
+    inputs["agent_turn"] = [{"name": "change_plan", "result": result, "message": 3}]
+    assert inputs["facts"]["wish_unmet_said"] is False
+    scenario = Scenario(**{**CHANGED, "expect_wish_unmet": True})
+
+    report = rejudge([entry], [scenario], TITLES, [])
+
+    [judged] = report.rejudged
+    assert not any("unmet wish" in failure for failure in judged.failures)
+    # A workflow entry keeps its saved fact.
+    workflow = _entry("workflow")
+    [judged] = rejudge([workflow], [scenario], TITLES, []).rejudged
+    assert any("unmet wish" in failure for failure in judged.failures)

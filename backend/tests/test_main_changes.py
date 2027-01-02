@@ -12,6 +12,7 @@ from tests.planningfakes import L, make_recipe, rule, self_diner, stock
 from tests.recipefakes import by_zh, seeded  # noqa: F401
 from minemydinner.agent.diners import SettledDiners
 from minemydinner.agent.main import turn
+from minemydinner.agent.main.candidates import refill_marks
 from minemydinner.agent.main.tools import ALL_TOOLS
 from minemydinner.agent.request import ACTION_MESSAGES
 from tests.test_main_conditions import beef, conditions_call, greens, plan_state  # noqa: F401
@@ -532,7 +533,7 @@ def test_change_card_actions_leave_out_conflicts(env, session, veg, meat):
     card = out["current_plan"]
     assert card["plan_kept"] is True and card["spec"]["mode"] == "fridge_only"
     # Only the missing dish's count rule (H4) offers buttons; no shopping switch.
-    assert card["next_actions"] == ["fewer_dishes", "import_recipes"]
+    assert card["next_actions"] == ["fewer_dishes"]
     # An open conflict of a dish kept from before (H2) offers no button either.
     rule(session, self_diner(session).id, "dietary restriction", ingredient="小白菜")
     out = say(env, "add the stew", [change(add=[meat.id]), AIMessage("Added.")])
@@ -949,4 +950,40 @@ def test_every_refusal_names_the_dish(env, beef, meat, veg, greens):
         {"id": 99999, "title": None, "reason": "not_in_plan"},
         {"id": meat.id, "title": "土豆炖肉", "reason": "already_in_plan"},
         {"id": greens.id, "title": "蒜蓉白菜", "reason": "past_target", "category": "dishes"},
+    ]
+
+
+def test_named_readd_not_blocked(env, beef, meat, veg):
+    plan_state(env, [beef, meat, veg])
+    out = say(env, "去掉牛肉", [change(user_removes=[beef.id]), AIMessage("Dropped.")])
+    assert refill_marks(out) == {beef.id: "by_user"}
+    counts = calls(call("change_counts", {"changes": [{"op": "set", "dishes": 3}]}))
+    say(env, "还是三个菜吧", [counts, AIMessage("Which one?")])
+    out = say(env, "把牛肉加回来", [change(add=[beef.id]), AIMessage("Added back.")])
+    payload = result(out, "change_plan")
+    assert payload["status"] == "changed" and payload["refused"] == []
+    assert beef.id in ids(out["current_plan"])
+
+
+def test_change_log_marks_user_removals(env, beef, meat, veg):
+    plan_state(env, [beef, meat, veg])
+    out = say(env, "去掉牛肉", [change(user_removes=[beef.id]), AIMessage("Dropped.")])
+    assert [(e["action"], e["recipe_id"], e["by"]) for e in out["current_plan"]["edit"]["log"]] == [
+        ("remove", beef.id, "user")
+    ]
+    out = say(env, "the stew is off", [change(remove=[meat.id]), AIMessage("Dropped.")])
+    assert [(e["action"], e["recipe_id"], e["by"]) for e in out["current_plan"]["edit"]["log"]] == [
+        ("remove", meat.id, "agent")
+    ]
+    env.graph.update_state(
+        env.config, {"current_plan": {**out["current_plan"], "locked": [veg.id]}}
+    )
+    message = "please drop the cabbage"
+    out = say(
+        env,
+        message,
+        [change(remove=[veg.id], quote="drop the cabbage"), AIMessage("Dropped.")],
+    )
+    assert [(e["action"], e["recipe_id"], e["by"]) for e in out["current_plan"]["edit"]["log"]] == [
+        ("remove", veg.id, "user")
     ]

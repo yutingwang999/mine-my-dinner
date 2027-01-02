@@ -1,0 +1,101 @@
+# Memory held-out set 3 (the main_v6 plan, Task 10): the memory parts of the main agent
+# held-out set's memory scenarios (backend/eval_data/planning/scenarios_main_heldout.yaml),
+# whose plans are judged there. The sentences are the user's (2027-01-02); the set-up (dishes,
+# ids, dates, expectations) is Claude's, with the expectations the user confirmed. Never used
+# for tuning; subagents never open this file. The case format is in
+# minemydinner/evaluation/memory.py. Titles are those of library_main_heldout.yaml.
+role: held-out
+
+x-library: &library
+  - {recipe_id: 401, title: 西红柿炖牛肉}
+  - {recipe_id: 402, title: 葱爆牛肉}
+  - {recipe_id: 403, title: 黑椒牛肉粒}
+  - {recipe_id: 404, title: 辣炒羊肉}
+  - {recipe_id: 405, title: 蜜汁鸡翅}
+  - {recipe_id: 406, title: 红烧猪蹄}
+  - {recipe_id: 407, title: 香煎三文鱼}
+  - {recipe_id: 408, title: 红烧鲫鱼}
+  - {recipe_id: 409, title: 洋葱炒鸡蛋}
+  - {recipe_id: 410, title: 醋熘娃娃菜}
+  - {recipe_id: 411, title: 土豆烧茄子}
+  - {recipe_id: 412, title: 拍黄瓜}
+  - {recipe_id: 413, title: 蒜蓉西葫芦}
+  - {recipe_id: 414, title: 冬瓜丸子汤}
+  - {recipe_id: 415, title: 菌菇豆腐汤}
+
+cases:
+  # ---- a meal request that carries memory ----
+  - id: mh3_dislike_beef_and_a_low_rating_zh
+    message: 我一个人，来一顿午饭，我最近不喜欢吃牛肉，上次的那道西红柿炖牛肉也不好吃
+    locale: zh
+    library: *library
+    today: 2027-01-06
+    recent:
+      - {recipe_id: 401, title: 西红柿炖牛肉, saved_on: 2027-01-02}
+      - {recipe_id: 410, title: 醋熘娃娃菜, saved_on: 2027-01-02}
+    only_memory: false
+    expect:
+      - {type: rule, food: [牛肉, 牛], kind: dislike}
+      - {type: rating, recipe_id: 401, score: [1, 2]}
+      - {type: note, recipe_id: 401, means: 不好吃, optional: true}
+  - id: mh3_rated_dish_and_a_named_one_zh
+    message: 前天做的洋葱炒鸡蛋5分，今天还想吃，再来一个辣炒羊肉
+    locale: zh
+    library: *library
+    today: 2027-01-06
+    recent:
+      - {recipe_id: 409, title: 洋葱炒鸡蛋, saved_on: 2027-01-04}
+      - {recipe_id: 410, title: 醋熘娃娃菜, saved_on: 2027-01-04}
+    only_memory: false
+    expect:
+      - {type: rating, recipe_id: 409, score: [5, 5]}
+
+  # ---- memory after a plan ----
+  - id: mh3_no_fish_lately_zh
+    message: 记一下，最近都不想吃鱼了
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 来3个菜，用冰箱里的}
+    card:
+      - {recipe_id: 407, title: 香煎三文鱼}
+      - {recipe_id: 409, title: 洋葱炒鸡蛋}
+      - {recipe_id: 413, title: 蒜蓉西葫芦}
+    # User, 2027-01-02: a rule changes this meal (the fish dish is replaced), so only_memory is
+    # not stated; the swap is judged in the planning held-out set.
+    expect:
+      - {type: rule, food: [鱼, 鱼类], kind: restriction}
+  - id: mh3_greasy_taste_zh
+    message: 太油腻了，最近不爱吃油腻的
+    locale: zh
+    library: *library
+    earlier:
+      - {role: user, text: 来3个菜，用冰箱里的}
+    card:
+      - {recipe_id: 406, title: 红烧猪蹄}
+      - {recipe_id: 411, title: 土豆烧茄子}
+      - {recipe_id: 412, title: 拍黄瓜}
+    # User, 2027-01-02: a taste is saved and the plan stays; the reply names the greasy dish and
+    # asks whether to swap it. The message names no dish, so a rating or note on 红烧猪蹄, or a
+    # choice that includes it, may come too.
+    only_memory: true
+    expect:
+      - {type: preference, action: add, means: 不爱吃油腻的}
+      - {type: rating, recipe_id: 406, or_choose: true, score: [1, 3], optional: true}
+      - {type: note, recipe_id: 406, or_choose: true, means: 太油腻, optional: true}
+    expect_conflicts: [406]
+  - id: mh3_change_the_soup_en
+    message: I do not like this soup, change it
+    locale: en
+    library: *library
+    earlier:
+      - {role: user, text: "I will have dinner with Alice today, I can go shopping, she likes beef. Two dishes and a soup, please."}
+    card:
+      - {recipe_id: 402, title: 葱爆牛肉}
+      - {recipe_id: 413, title: 蒜蓉西葫芦}
+      - {recipe_id: 414, title: 冬瓜丸子汤}
+    # User, 2027-01-02: a rating of the old soup may be written or not; the swap is a change of
+    # this meal, judged in the planning held-out set.
+    only_memory: false
+    expect:
+      - {type: rating, recipe_id: 414, score: [1, 3], optional: true}

@@ -636,3 +636,211 @@ Without that check baseline is 7/7 and plan2a 18, 16, 17. `fav_liked_with_chicke
 **Cost:** planning $0.48, $0.46, $0.44 per run (cache-aware); memory $0.85 for its three rounds; $2.23 in all.
 
 **Decision (user, 2027-01-01):** the bar is met (the mean of three runs is level with the baseline and its must failures below it; memory above round 5). `swap_for_a_dish_not_in_the_library` keeps its expectation. The stable misses and the candidates gap found here go to the next branch (`main_v6`): `docs/phase-1-carryover.md`, "Deferred from the main agent tools decoupling plan".
+
+## Round 13 (2027-01-02): `main_v5` re-judged for the `main_v6` branch
+
+**Why:** the `main_v6` branch (`docs/superpowers/specs/2027-01-01-phase-1-main-v6-design.md`, "Scoring changes, free") changes how two agent checks read a turn, before any paid run. Round 12's runs are re-judged with the new scoring; no model is called. The re-judged means are this branch's bar.
+
+**Changes judged** (`evaluation/agent_turn.py`, `evaluation/planning.py`, main_v6 plan Task 5):
+
+- `expect_wish_unmet` on an agent revision also counts a turn whose `change_plan` results were all refused (`unchanged` with `refused` entries) while no change or rule tool made a card and no `make_plan` ran (`agent_refused_all`): a fact of code, not the reply's wording.
+- `gap_left_unfilled` skips a turn the call limit ended (`LIMIT_REPLY`), as it skips a guarantee rollback; a turn that paused on a card and was resumed counts as asked.
+
+**Re-judged** (round 12's 39 agent run folders, code of this branch, unchanged scenario files; as expected, must-never-be-wrong failures in brackets):
+
+| Set | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| counts | 8/10 | 9/10 | 9/10 |
+| revise | 46/55 (5) | 48/55 (4) | 45/55 (4) |
+| diner_changes | 15/18 | 16/18 | 15/18 |
+| parse | 11/18 | 11/18 | 10/18 |
+| own_rules | 9/9 | 9/9 | 9/9 |
+| memory_planning | 12/12 | 12/12 | 11/12 |
+| revise_heldout | 15/18 (3) | 16/18 | 16/18 |
+| revise_heldout2 | 16/20 (2) | 19/20 | 17/20 |
+| revise_heldout3 | 14/16 (1) | 13/16 (2) | 12/16 (2) |
+| **Total** | **146/176 (11)** | **153/176 (6)** | **144/176 (6)** |
+
+Changed: `rice_instead_of_noodles_english` (revise_heldout3) passes in runs 2 and 3 (its refused swap to rice now counts as the unmet wish said). `fridge_only_spicy_unmet` (revise) failed in every run on checks written for the workflow's card (`expect_plan: false`, `expect_any_code: [wish_unmet, H1]`): the agent's refused change leaves the earlier plan, which passes and carries neither code. The user approved (2027-01-02) an `agent_expect` for it (`expect_plan: true`, `expect_any_code` waived, with its `agent_why`); it then passes in runs 1 and 3. In run 2 the agent put the unstocked 酸辣土豆丝 in on a quote of the wish (the quote item of `docs/phase-1-carryover.md`), which still fails, as a must failure. The same happened in `rice_instead_of_noodles_english` run 1. First-plan sets (unchanged by the scoring): baseline 6, 6, 6 of 7; plan2a 15, 14, 16 of 18; diners 9, 13, 13 of 17; favourites 10, 10, 11 of 12. Memory round 7 stays the memory bar (no memory scoring changed).
+
+**Bar of this branch:** the nine sets' mean **147.67/176** with **7.67** must-never-be-wrong failures per run; first-plan means baseline 6.0, plan2a 15.0, diners 11.67, favourites 10.33; memory as round 7.
+
+## Round 14 (2027-01-02): `main_v6`, development run 1
+
+**Why:** the main_v6 plan, Task 8: one run of the nine change sets on `main_v6` (`docs/superpowers/specs/2027-01-01-phase-1-main-v6-design.md`), to find misses the rule list (`docs/main-prompt-rules.md`) can explain before the three-run round. One run against round 13's three-run mean: reported, not judged.
+
+**Run** (`backend/eval_data/planning/runs/`, `--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; `main_v6`, tools version `8f78fa917336`, `planner_v7`, agent model deepseek-flash; code `ecb4e10`; libraries as in round 12). Folder times, all `20270101T`: counts `151924Z`, revise `152024Z`, diner_changes `152749Z`, parse `153024Z`, own_rules `153236Z`, memory_planning `153358Z`, revise_heldout `153522Z`, revise_heldout2 `153816Z`, revise_heldout3 `154129Z`.
+
+| Set | Round 13 (runs 1 / 2 / 3) | Round 14 |
+|---|---|---|
+| counts | 8 / 9 / 9 | 10/10 |
+| revise | 46 (5) / 48 (4) / 45 (4) | 46/55 (5) |
+| diner_changes | 15 / 16 / 15 | 16/18 |
+| parse | 11 / 11 / 10 | 12/18 |
+| own_rules | 9 / 9 / 9 | 9/9 |
+| memory_planning | 12 / 12 / 11 | 11/12 |
+| revise_heldout | 15 (3) / 16 / 16 | 18/18 |
+| revise_heldout2 | 16 (2) / 19 / 17 | 18/20 |
+| revise_heldout3 | 14 (1) / 13 (2) / 12 (2) | 13/16 (1) |
+| **Total** | **146 (11) / 153 (6) / 144 (6)**, mean 147.67 (7.67) | **153/176 (6)** |
+
+**The three misses of the bar:** `fridge_only_and_three_dishes` passes (it failed in every round-12 run). `partial_named_missing_and_soup` still fails: the agent replaced the broccoli with another dish although the named 糖醋里脊 is not in the library, then asked which soup. `add_one_everything_else_has_egg` no longer searches to the call limit: it raises the count, finds the candidates empty, offers 允许购物 and stops; it still fails on the gap the raised count leaves (`gap_left_unfilled`, a must failure) and the reply does not say the egg allergy rules out the stocked dishes.
+
+**Misses that passed in every round-12 run**, with the rule list's reading:
+
+- `allow_shopping_button_after_add_one`: the agent switched the meal to shopping itself to fill the new gap (missing rule: `main_v5`'s "call `change_conditions` when the user changes the conditions", R59, was dropped as said by the description, which does not say it).
+- `dev_name_matches_nothing`: "鸡翅那个不要" with no chicken-wing dish: the agent removed another dish, then raised the counts, and the turn ended at the call limit (missing rule: no rule says a removal changes nothing when no plan dish fits the words; `reference_matches_no_dish` and `no_cucumber_dish_asks`, one pass each in round 12, are the same miss).
+- `drop_both_eggplant_dishes`: after `user_removes` lowered the target, the agent raised it back to four and refilled (rule R30 not followed; the same kind of move as the two above: the agent changes the user's counts or conditions to make its change fit).
+- `dev_praise_only`: "这个搭配不错嘛" saved the plan (rule R13 not followed; praise read as acceptance).
+- `cooking_question_is_other`: the answer ended with an offer ("要不要在方案里加点别的？"), counted as a question (not followed; reply wording).
+- `group_word_haihuo`: the `make_plan` request left 海货 without its category, so fish and shrimp were not avoided (the request's field description; no prompt rule involved).
+
+Every other miss also failed in at least one round-12 run. Largest call input and timing are in each `summary.json`.
+
+**Cost:** $0.39 (cache-aware), against a quote of about $0.40 (at most $0.50).
+
+## Round 15 (2027-01-02): a gap nothing can fill, judged by code facts; the bar re-judged
+
+**Why:** in round 14 `add_one_everything_else_has_egg` stopped as it should (the raised count found no candidate; the agent offered 允许购物), yet failed on the gap the raised count leaves. The user decided (2027-01-02) to judge such a turn by facts of code. No model is called.
+
+**Change judged** (`evaluation/agent_turn.py` `agent_gap_unfillable`, used in `evaluation/planning.py` `judge_turn`): on an agent revision whose last change or rule result with `count_gaps` has a gap, every candidate list of that result is empty, and the turn showed a condition button (`offer_action` returned `offered`, any action but `import_recipes`), the plan counts as not passed (as the workflow's refusal), and neither the stated-counts must check nor `gap_left_unfilled` counts the gap.
+
+**Re-judged** (as expected, must failures in brackets; first-plan sets unchanged):
+
+| | Run 1 | Run 2 | Run 3 | Mean |
+|---|---|---|---|---|
+| Round 12 (`main_v5`), nine sets | 146/176 (11) | 154/176 (5) | 145/176 (5) | **148.33 (7.0)** |
+| Round 14 (`main_v6`), nine sets | 154/176 (4) | | | |
+
+Changed: `add_one_everything_else_has_egg` passes in round 12's runs 2 and 3 and in round 14 (run 1 of round 12 ended at the call limit with no button). In round 14, `button_fewer_after_failed_add` loses its must failure and still fails on its other checks.
+
+**Bar of this branch, from here on:** the nine sets' mean **148.33/176** with **7.0** must failures per run; first-plan means as round 13; memory as round 7.
+
+## Round 16 (2027-01-02): `main_v7`, development run 2
+
+**Why:** the main_v6 plan, Task 8, second and last edit-and-run round: `main_v7` (`docs/prompt-versions.md`) carries four fixes from round 14, each a row of `docs/main-prompt-rules.md` (N7, N8, the N1 wording, R84 moved). Judged with round 15's scoring. One run against the three-run bar: reported, not judged. After this round no prompt edit is made from reading misses.
+
+**Run** (`--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; `main_v7`, tools version `8f78fa917336`, `planner_v7`, agent model deepseek-flash; libraries as in round 12). Folder times, all `20270101T`: counts `164212Z`, revise `164313Z`, diner_changes `165119Z`, parse `165354Z`, own_rules `165603Z`, memory_planning `165724Z`, revise_heldout `165857Z`, revise_heldout2 `170200Z`, revise_heldout3 `170531Z`.
+
+| Set | Round 12 re-judged (runs 1 / 2 / 3) | Round 14 re-judged (`main_v6`) | Round 16 (`main_v7`) |
+|---|---|---|---|
+| counts | 8 / 9 / 9 | 10/10 | 8/10 |
+| revise | 46 (5) / 48 (4) / 45 (4) | 46/55 (4) | 47/55 (3) |
+| diner_changes | 15 / 16 / 15 | 16/18 | 15/18 (1) |
+| parse | 11 / 11 / 10 | 12/18 | 13/18 |
+| own_rules | 9 / 9 / 9 | 9/9 | 9/9 |
+| memory_planning | 12 / 12 / 11 | 11/12 | 10/12 |
+| revise_heldout | 15 (3) / 16 / 16 | 18/18 | 18/18 |
+| revise_heldout2 | 16 (2) / 19 / 17 | 18/20 | 17/20 (1) |
+| revise_heldout3 | 14 (1) / 14 (1) / 13 (1) | 14/16 | 15/16 |
+| **Total** | **146 (11) / 154 (5) / 145 (5)**, mean 148.33 (7.0) | **154/176 (4)** | **152/176 (5)** |
+
+**What the fixes did:** `dev_name_matches_nothing` (no such dish: nothing changed, the reply says so), `drop_both_eggplant_dishes` (the lowered target kept), `allow_shopping_button_after_add_one` (the mode left to the user's button), `add_one_everything_else_has_egg` (stops, says why, offers 允许购物) and `fridge_only_and_three_dishes` pass. `partial_named_missing_and_soup` now keeps the broccoli, adds the soup and offers the import button; it fails only on the workflow's `not_in_library` reason code, which an agent turn that changes nothing for the missing dish does not write. `reference_matches_no_dish` and `no_cucumber_dish_asks` still remove a dish the words do not name (N8 not followed).
+
+**Misses that passed in round 14** (one run each): `three_people_at_most_one_vegetable_shopping` (the agent raised the planner's two dishes to three itself: N7 not followed), `join_plus_add_no_difference` ("再多炒一个素菜" read as no meat at all, a must failure), `add_seafood_all_allergic` (raised the count before finding every seafood dish blocked; no button, so the gap counts, a must failure), `three_dishes_at_most_one_vegetable_fridge` (two `offer_action` calls, over the call budget), `button_shopping_after_seafood_wish`, `mem_preference_light`, `mem_today_beats_preference_en`, `no_porridge`, `add_one_sandwich_english`, `unnamed_restated_on_new_meal`, `dev_praise_only`.
+
+**Cost:** $0.40 (cache-aware).
+
+## Round 17 (2027-01-02): `main_v7`, three runs
+
+**Why:** the paid round of the main_v6 plan (Task 9), on the version the user chose to ship, `main_v7` (user, 2027-01-02). Bar (design, "The bar", with round 15's scoring): the nine sets' mean as expected at least round 15's re-judged round-12 mean (148.33/176) and mean must failures at most its 7.0; `fridge_only_and_three_dishes`, `partial_named_missing_and_soup` and `add_one_everything_else_has_egg` pass in at least two of three runs; each first-plan set's mean at least round 12's re-judged mean (baseline 6.0, plan2a 15.0, diners 11.67, favourites 10.33); memory as in memory round 8 (`docs/memory-evaluation-history.md`). Before the round, `partial_named_missing_and_soup` got an `agent_expect` that waives the workflow's `not_in_library` reason code (user, 2027-01-02); re-judged with it, round 12 is unchanged and round 16's revise set is 48/55.
+
+**Runs** (`backend/eval_data/planning/runs/`, all `--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; code `535afa8`; `main_v7` sha256 `5210d26b…`, frozen by round 16; tools version `8f78fa917336`, `planner_v7`, agent model deepseek-flash; libraries as in round 12). Folder times of runs 1 / 2 / 3, all `20270102T`: counts `002430Z` / `005555Z` / `012540Z`, revise `002536Z` / `005704Z` / `012648Z`, diner_changes `003332Z` / `010430Z` / `013417Z`, parse `003622Z` / `010704Z` / `013656Z`, own_rules `003842Z` / `010918Z` / `013909Z`, memory_planning `004008Z` / `011045Z` / `014035Z`, revise_heldout `004140Z` / `011207Z` / `014155Z`, revise_heldout2 `004440Z` / `011450Z` / `014448Z`, revise_heldout3 `004813Z` / `011804Z` / `014816Z`, baseline `005106Z` / `012035Z` / `015059Z`, plan2a `005145Z` / `012113Z` / `015138Z`, diners `005310Z` / `012238Z` / `015313Z`, favourites `005450Z` / `012423Z` / `015502Z`.
+
+**Nine sets** (agent, as expected; must-never-be-wrong failures in brackets):
+
+| Set | Round 12 re-judged (runs 1 / 2 / 3) | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| counts | 8 / 9 / 9 | 8/10 | 8/10 | 9/10 |
+| revise | 46 (5) / 48 (4) / 45 (4) | 48/55 (4) | 46/55 (3) | 45/55 (4) |
+| diner_changes | 15 / 16 / 15 | 16/18 | 14/18 | 15/18 (1) |
+| parse | 11 / 11 / 10 | 13/18 | 14/18 | 11/18 |
+| own_rules | 9 / 9 / 9 | 9/9 | 8/9 (2) | 9/9 |
+| memory_planning | 12 / 12 / 11 | 11/12 | 11/12 | 10/12 |
+| revise_heldout | 15 (3) / 16 / 16 | 16/18 | 15/18 | 17/18 |
+| revise_heldout2 | 16 (2) / 19 / 17 | 18/20 (1) | 17/20 (2) | 18/20 (2) |
+| revise_heldout3 | 14 (1) / 14 (1) / 13 (1) | 15/16 | 16/16 | 14/16 |
+| **Total** | **146 (11) / 154 (5) / 145 (5)**, mean 148.33 (7.0) | **154/176 (5)** | **149/176 (7)** | **148/176 (7)** |
+
+Mean 150.33/176 with 6.33 must failures: above the bar on both.
+
+**The three named scenarios:** `fridge_only_and_three_dishes` and `add_one_everything_else_has_egg` passed in all three runs. `partial_named_missing_and_soup` passed in run 3 only, so it misses the two-of-three bar: in run 1 the agent swapped the broccoli for 鱼香肉丝, a dish the user did not name, and in run 2 it removed the broccoli; both are must failures ("dishes removed that the scenario does not allow"). Run 3 kept the broccoli, added the soup and offered the import button.
+
+**Regressions against `main_v5` and `main_v6`** (passed in every run of rounds 12 and 14, failed in round 16 and in every run here): `button_shopping_after_seafood_wish` (on a fridge-only meal, "这顿想吃点水产的" now swaps in 油焖大虾, which needs shopping, before the user presses 允许购物; the reply says the shrimp must be bought), `add_seafood_all_allergic` (a must failure in every run: the agent raises the count for "再加个海鲜", finds every seafood dish blocked by the allergy, and leaves the gap with no button; run 1 added 葱爆羊肉 instead).
+
+**Failed in every run, as in round 12:** `meal_avoid_covers_hand_added`, `button_fewer_after_failed_add` (must in runs 2 and 3: offers `fewer_dishes` with the gap left, the scenario expects `switch_to_shopping`), `drop_every_dish_asks` (must in runs 1 and 3: removes both dishes instead of asking), `reference_matches_no_dish` (must in runs 1 and 3: N8 not followed), `lasting_rule_for_someone_eating`, `skipped_follow_up_card`, the three `both_sides_below_total` parse scenarios, `narrower_group_poultry`, `mem_complaint_weekday` (`search_recipes` after `make_plan` reported `no_plan`). `no_cucumber_dish_asks` failed twice.
+
+**First-plan sets** (as expected):
+
+| Set | Round 12 re-judged mean | Run 1 | Run 2 | Run 3 | Mean |
+|---|---|---|---|---|---|
+| baseline | 6.0 | 6/7 | 6/7 | 6/7 | 6.0 |
+| plan2a | 15.0 | 15/19 | 16/19 | 16/19 | 15.67 |
+| diners | 11.67 | 12/17 | 11/17 | 12/17 | 11.67 |
+| favourites | 10.33 | 11/12 | 11/12 | 11/12 | 11.0 |
+
+Each set is at or above its bar. plan2a counts 19 scenarios here; the round-12 re-judge skipped one entry that carries no judge inputs, so its totals are of 18. `fav_liked_with_chicken` failed once (round 12: every run).
+
+**Cost:** planning $0.45, $0.46, $0.45 per run (cache-aware), $1.36.
+
+**Memory** (memory round 8, `docs/memory-evaluation-history.md`): cases passed in all three runs below round 7's mean on every set (development 54.33 against 54.67, held-out 18.0 against 18.67, held-out 2 13.33 against 14.67); false gates below round 7's on the development and held-out sets, above on held-out 2 (0.67 against 0.33). Memory cost $0.92; the round cost $2.28 in all.
+
+**Decision (user, 2027-01-02):** the round passes. The misses (`partial_named_missing_and_soup` in one run of three, memory cases passed in all three runs slightly below round 7 on every set, false gates on held-out 2 above round 7) are accepted; `main_v7` ships, and the two regressions go to `docs/phase-1-carryover.md`, "Deferred from the main_v6 plan". Next: the new held-out set (Task 10).
+
+## Round 18 (2027-01-02): `main_v8`, one-run regression check
+
+**Why:** `main_v8` (`docs/prompt-versions.md`) corrects one fact of `main_v7` before the held-out runs (user, 2027-01-02): a `dislike` removes nothing in code, so the agent either names the dishes and offers to swap or swaps them itself, and says which (rules N9 and N10 of `docs/main-prompt-rules.md`; `save_rule`'s description says the same). The user chose one run of the nine sets and one memory round as the check, against round 17's three runs.
+
+**Run** (`--engine agent --with-embeddings`, each `-shortlist-vectors-agent`; code `aae3550`; `main_v8`, tools version `051615597ee9`, `planner_v7`, agent model deepseek-flash; libraries as in round 12). Folder times, all `20270102T`: counts `064756Z`, revise `064912Z`, diner_changes `065700Z`, parse `065946Z`, own_rules `070214Z`, memory_planning `070341Z`, revise_heldout `070523Z`, revise_heldout2 `070826Z`, revise_heldout3 `071152Z`.
+
+| Set | Round 17 (`main_v7`, runs 1 / 2 / 3) | Round 18 (`main_v8`) |
+|---|---|---|
+| counts | 8 / 8 / 9 | 6/10 |
+| revise | 48 (4) / 46 (3) / 45 (4) | 48/55 (2) |
+| diner_changes | 16 / 14 / 15 (1) | 17/18 |
+| parse | 13 / 14 / 11 | 13/18 |
+| own_rules | 9 / 8 (2) / 9 | 9/9 |
+| memory_planning | 11 / 11 / 10 | 12/12 |
+| revise_heldout | 16 / 15 / 17 | 17/18 |
+| revise_heldout2 | 18 (1) / 17 (2) / 18 (2) | 17/20 (1) |
+| revise_heldout3 | 15 / 16 / 14 | 16/16 |
+| **Total** | **154 (5) / 149 (7) / 148 (7)** | **155/176 (3)** |
+
+No step backwards: the total is above every round-17 run and its must failures below. counts' four misses (`three_dishes_no_vegetable_shopping`, `three_people_at_most_one_vegetable_shopping` and `relax_split_button` over the model-call limit or with no dish after the button, `relax_named_button`) come and go across rounds 12-18 (each passed 4 to 7 of the 9 earlier runs) and touch no dislike. Must failures: `reference_matches_no_dish`, `partial_named_missing_and_soup`, `add_seafood_all_allergic`.
+
+**Memory** (memory round 9, `docs/memory-evaluation-history.md`): within round 8's range.
+
+**Cost:** planning $0.38, memory $0.29.
+
+**Decision (user, 2027-01-02):** the check passes; `main_v8` is the version of the held-out runs (Task 10).
+
+## Round 19 (2027-01-02): the main agent held-out set, side by side
+
+**Why:** the main_v6 plan, Task 10: the new held-out set `scenarios_main_heldout.yaml` (20 scenarios, sentences by the user, library `library_main_heldout.yaml`) run on `main_v5`, on `main_v8` and on the workflow, three runs each. Bar (user, 2027-01-02): `main_v8`'s mean at least `main_v5`'s, and its must failures no more. The workflow informs only: the expectations are the same for both engines, with no agent-only expectations.
+
+**Runs** (`--with-embeddings`, code `b535d77`, agent model deepseek-flash, `planner_v7`, agent tools version `051615597ee9` for both prompts, so `main_v5` ran with this branch's tools; workflow `route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6`). Folder times, all `20270102T`: `main_v5` `075156Z` / `080034Z` / `080900Z`, `main_v8` `075526Z` / `080345Z` / `081153Z` (`-main_heldout-shortlist-vectors-agent`), workflow `075817Z` / `080655Z` / `081444Z` (`-main_heldout-shortlist-vectors`).
+
+| Engine | Runs 1 / 2 / 3 (must failures) | Mean | Must mean | Cost |
+|---|---|---|---|---|
+| `main_v5` | 13 (2) / 13 (2) / 15 (3) | 13.67 | 2.33 | $0.15 |
+| `main_v8` | 16 (2) / 15 (1) / 15 (2) | 15.33 | 1.67 | $0.13 |
+| workflow | 15 (1) / 16 (1) / 15 (1) | 15.33 | 1.00 | $0.06 |
+
+`main_v8` meets the bar: its mean is 1.67 above `main_v5`'s and its must failures fewer.
+
+**Missed by every engine:**
+- `mh_wants_a_dish_not_in_the_library` and `mh_cooking_question_dish_missing` (0 of 9 each): with no plan, no import button is shown. `offer_action` returns `no_plan` when the current plan has no dishes, so the agent cannot offer `import_recipes` on a first message; the workflow offers shopping and stock buttons instead, or none.
+- `mh_greasy_taste_keeps_the_plan` (1 of 9, `main_v8` run 3): after a taste preference, one to three dishes are swapped where the user chose to save it and ask (must failure in 8 runs).
+
+**Where the engines differ:**
+- `mh_add_a_dish_not_in_the_library`: both prompts 3 of 3, workflow 0 of 3 (the plan does not stay).
+- `mh_rated_dish_and_a_named_one`: both prompts 3 of 3, workflow 1 of 3 (one of the two dishes dropped).
+- `mh_cooking_question_near_name`: workflow 3 of 3, `main_v5` 0 of 3, `main_v8` 1 of 3. The agent answers the cooking question but writes the dish's id in the reply, a must failure in 4 of the 6 runs; `main_v5` planned a meal once.
+- `mh_drop_shrimp_add_a_clam_dish`: workflow 3 of 3, `main_v5` 2 of 3, `main_v8` 1 of 3 (the shrimp dish swapped for another dish, or a gap left with three dishes asked).
+- The prompts differ on `mh_drop_one_add_a_soup_fridge` and `mh_drop_one_of_two_fridge` (`main_v5` 1 and 2 of 3, `main_v8` 3 of 3); `mh_big_meal_fridge_too_empty`, `mh_seven_dishes_library_too_small` and `mh_six_people_too_few_vegetables` miss once here and there on both.
+
+**Memory** (memory round 10, `docs/memory-evaluation-history.md`): the memory parts of the same requests.
+
+**Cost:** planning $0.34, memory $0.05.
+
+**Decision (user, 2027-01-02):** the round passes; the set's results were read, so a later run on it is marked as on a seen set. The missing import button without a plan, the id in the reply and the taste that changes the plan go to `docs/phase-1-carryover.md`, fixed in the next branch and checked on the regression sets; no prompt is changed in this branch.

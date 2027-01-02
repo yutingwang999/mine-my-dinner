@@ -1,0 +1,1495 @@
+{
+  "rescored_from": "20270102T024102Z-memory_heldout",
+  "rescored_at": "2027-01-02T05:19:08.546532+00:00",
+  "cases_file": {
+    "path": "backend/eval_data/memory/memory_heldout.yaml",
+    "sha256": "7c8a5c5cf94cada2c8af4d4f0390d23a25f33a35d0834540c0fa8e8bbc6ab6c1"
+  },
+  "source": {
+    "run_id": "20270102T024102Z-memory_heldout",
+    "complete": true,
+    "stop_reason": null,
+    "conditions": {
+      "git_commit": "12799b3a960d8bb9a7a05344e805700f60706ae5",
+      "engine": "agent",
+      "cases_file": {
+        "path": "backend/eval_data/memory/memory_heldout.yaml",
+        "sha256": "182cca6fe7ff9a4d32125d1dd975adc0b4e278c551c7f377591b72c28eaba8e7"
+      },
+      "role": "held-out",
+      "runs": 3,
+      "prompt_versions": {
+        "main": "main_v7"
+      },
+      "prompt_files": {
+        "main_v7.md": "5210d26b757931d550d2ac248ae1fe166d9a685ae482313949264de729c833db"
+      },
+      "tools_version": "8f78fa917336",
+      "stubbed_tools": [
+        "apply_button",
+        "change_conditions",
+        "change_counts",
+        "change_diners",
+        "change_plan",
+        "make_plan",
+        "save_plan"
+      ],
+      "flags": {
+        "with_embeddings": true
+      },
+      "constants": {
+        "MAIN_MODEL_CALL_LIMIT": 8,
+        "MAIN_TOOL_CALL_LIMIT": 12,
+        "MAIN_INPUT_TOKEN_BUDGET": 32000,
+        "NOTES_PER_DISH": 5,
+        "DEFAULT_TODAY": "2026-12-04"
+      },
+      "models": {
+        "chat_agent_eval": {
+          "essential": false,
+          "candidates": [
+            {
+              "provider": "deepseek",
+              "model": "deepseek-flash",
+              "input_usd_per_mtok": "0.3",
+              "cached_input_usd_per_mtok": "0.006",
+              "cache_write_usd_per_mtok": null,
+              "output_usd_per_mtok": "1.2"
+            },
+            {
+              "provider": "openai",
+              "model": "gpt-6-luna",
+              "input_usd_per_mtok": "0.1",
+              "cached_input_usd_per_mtok": "0.01",
+              "cache_write_usd_per_mtok": "0.125",
+              "output_usd_per_mtok": "0.5"
+            }
+          ]
+        },
+        "embeddings": {
+          "essential": false,
+          "candidates": [
+            {
+              "provider": "google_genai",
+              "model": "gemini-embedding-001",
+              "input_usd_per_mtok": "0.15",
+              "cached_input_usd_per_mtok": null,
+              "cache_write_usd_per_mtok": null,
+              "output_usd_per_mtok": "0"
+            }
+          ]
+        }
+      },
+      "prices_updated": "2026-11-14",
+      "embeddings": {
+        "library_embedding_calls": 35,
+        "library_embeddings_failed": 0
+      }
+    }
+  },
+  "cases_missing_from_run": [],
+  "records_with_unchecked_context": 0,
+  "average": {
+    "cases": 27.0,
+    "extraction_failures": 0.0,
+    "items": {
+      "rating": {
+        "expected": 12.0,
+        "got": 7.333333333333333,
+        "matched": 6.666666666666667,
+        "precision": 0.9107142857142857,
+        "recall": 0.5555555555555556
+      },
+      "note": {
+        "expected": 2.0,
+        "got": 2.0,
+        "matched": 2.0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "preference": {
+        "expected": 4.0,
+        "got": 3.6666666666666665,
+        "matched": 3.3333333333333335,
+        "precision": 0.9166666666666666,
+        "recall": 0.8333333333333334
+      },
+      "rule": {
+        "expected": 3.0,
+        "got": 3.0,
+        "matched": 3.0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "dish_resolution": {
+      "judged": 9.333333333333334,
+      "correct": 8.666666666666666,
+      "accuracy": 0.9296296296296296
+    },
+    "preference_action": {
+      "judged": 3.6666666666666665,
+      "correct": 3.3333333333333335,
+      "accuracy": 0.9166666666666666
+    },
+    "false_memory": {
+      "cases": 9.0,
+      "with_items": 0.0,
+      "rate": 0.0
+    },
+    "notes": {
+      "complaint_missed": 0.0,
+      "note_lost": 0.0
+    },
+    "gate": {
+      "cases": 12.0,
+      "correct": 10.333333333333334,
+      "accuracy": 0.8611111111111112,
+      "false_gates": 1.6666666666666667,
+      "false_gate_cases": 12.0
+    },
+    "would_gate": {
+      "cases": 0.0,
+      "correct": 0.0,
+      "accuracy": null,
+      "false_gates": 0.0,
+      "false_gate_cases": 0.0
+    },
+    "conflicts": {
+      "cases": 2.0,
+      "exact": 0.6666666666666666,
+      "exact_rate": 0.3333333333333333,
+      "expected": 2.0,
+      "got": 4.666666666666667,
+      "matched": 2.0,
+      "precision": 0.4444444444444444,
+      "recall": 1.0,
+      "calls": 0.0,
+      "failures": 0.0,
+      "reply_names": 2.0
+    },
+    "matching": {
+      "calls": 0.0,
+      "failures": 0.0
+    },
+    "cost_by_task": {
+      "embeddings": {
+        "calls": 23.666666666666668,
+        "failed_calls": 0.0,
+        "input_tokens": 28.0,
+        "cached_input_tokens": 0.0,
+        "output_tokens": 0.0,
+        "cost_usd": 1.6666666666666665e-06,
+        "latency_ms": 13441.666666666666
+      },
+      "chat_agent_eval": {
+        "calls": 98.66666666666667,
+        "failed_calls": 0.0,
+        "input_tokens": 1751453.3333333333,
+        "cached_input_tokens": 1713405.0,
+        "output_tokens": 5118.0,
+        "cost_usd": 0.02783966666666667,
+        "latency_ms": 92570.0
+      }
+    },
+    "per_message": {
+      "cost_usd": 0.0010313333333333333,
+      "calls": 4.530864197530864,
+      "model_time_ms": {
+        "avg": 3926.6666666666665,
+        "p50": 2960.3333333333335,
+        "p95": 8268.0
+      },
+      "wall_ms": {
+        "avg": 4311.666666666667,
+        "p50": 3297.0,
+        "p95": 8926.666666666666
+      }
+    }
+  },
+  "runs": [
+    {
+      "cases": 27,
+      "extraction_failures": 0,
+      "items": {
+        "rating": {
+          "expected": 12,
+          "got": 7,
+          "matched": 7,
+          "precision": 1.0,
+          "recall": 0.5833333333333334
+        },
+        "note": {
+          "expected": 2,
+          "got": 2,
+          "matched": 2,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "preference": {
+          "expected": 4,
+          "got": 3,
+          "matched": 3,
+          "precision": 1.0,
+          "recall": 0.75
+        },
+        "rule": {
+          "expected": 3,
+          "got": 3,
+          "matched": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        }
+      },
+      "dish_resolution": {
+        "judged": 9,
+        "correct": 9,
+        "accuracy": 1.0
+      },
+      "preference_action": {
+        "judged": 3,
+        "correct": 3,
+        "accuracy": 1.0
+      },
+      "false_memory": {
+        "cases": 9,
+        "with_items": 0,
+        "rate": 0.0
+      },
+      "notes": {
+        "complaint_missed": 0,
+        "note_lost": 0
+      },
+      "gate": {
+        "cases": 12,
+        "correct": 10,
+        "accuracy": 0.8333333333333334,
+        "false_gates": 2,
+        "false_gate_cases": 12
+      },
+      "would_gate": {
+        "cases": 0,
+        "correct": 0,
+        "accuracy": null,
+        "false_gates": 0,
+        "false_gate_cases": 0
+      },
+      "conflicts": {
+        "cases": 2,
+        "exact": 1,
+        "exact_rate": 0.5,
+        "expected": 2,
+        "got": 4,
+        "matched": 2,
+        "precision": 0.5,
+        "recall": 1.0,
+        "calls": 0,
+        "failures": 0,
+        "reply_names": 2
+      },
+      "matching": {
+        "calls": 0,
+        "failures": 0
+      },
+      "cost_by_task": {
+        "embeddings": {
+          "calls": 47,
+          "failed_calls": 0,
+          "input_tokens": 61,
+          "cached_input_tokens": 0,
+          "output_tokens": 0,
+          "cost_usd": 4e-06,
+          "latency_ms": 26306
+        },
+        "chat_agent_eval": {
+          "calls": 100,
+          "failed_calls": 0,
+          "input_tokens": 1777876,
+          "cached_input_tokens": 1739131,
+          "output_tokens": 5230,
+          "cost_usd": 0.028337,
+          "latency_ms": 93779
+        }
+      },
+      "per_message": {
+        "cost_usd": 0.00105,
+        "calls": 5.444444444444445,
+        "model_time_ms": {
+          "avg": 4448,
+          "p50": 3165,
+          "p95": 9246
+        },
+        "wall_ms": {
+          "avg": 4858,
+          "p50": 3509,
+          "p95": 9905
+        }
+      }
+    },
+    {
+      "cases": 27,
+      "extraction_failures": 0,
+      "items": {
+        "rating": {
+          "expected": 12,
+          "got": 8,
+          "matched": 7,
+          "precision": 0.875,
+          "recall": 0.5833333333333334
+        },
+        "note": {
+          "expected": 2,
+          "got": 2,
+          "matched": 2,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "preference": {
+          "expected": 4,
+          "got": 4,
+          "matched": 3,
+          "precision": 0.75,
+          "recall": 0.75
+        },
+        "rule": {
+          "expected": 3,
+          "got": 3,
+          "matched": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        }
+      },
+      "dish_resolution": {
+        "judged": 10,
+        "correct": 9,
+        "accuracy": 0.9
+      },
+      "preference_action": {
+        "judged": 4,
+        "correct": 3,
+        "accuracy": 0.75
+      },
+      "false_memory": {
+        "cases": 9,
+        "with_items": 0,
+        "rate": 0.0
+      },
+      "notes": {
+        "complaint_missed": 0,
+        "note_lost": 0
+      },
+      "gate": {
+        "cases": 12,
+        "correct": 11,
+        "accuracy": 0.9166666666666666,
+        "false_gates": 1,
+        "false_gate_cases": 12
+      },
+      "would_gate": {
+        "cases": 0,
+        "correct": 0,
+        "accuracy": null,
+        "false_gates": 0,
+        "false_gate_cases": 0
+      },
+      "conflicts": {
+        "cases": 2,
+        "exact": 1,
+        "exact_rate": 0.5,
+        "expected": 2,
+        "got": 4,
+        "matched": 2,
+        "precision": 0.5,
+        "recall": 1.0,
+        "calls": 0,
+        "failures": 0,
+        "reply_names": 2
+      },
+      "matching": {
+        "calls": 0,
+        "failures": 0
+      },
+      "cost_by_task": {
+        "chat_agent_eval": {
+          "calls": 98,
+          "failed_calls": 0,
+          "input_tokens": 1725674,
+          "cached_input_tokens": 1691646,
+          "output_tokens": 5085,
+          "cost_usd": 0.026464,
+          "latency_ms": 91211
+        },
+        "embeddings": {
+          "calls": 11,
+          "failed_calls": 0,
+          "input_tokens": 7,
+          "cached_input_tokens": 0,
+          "output_tokens": 0,
+          "cost_usd": 0.0,
+          "latency_ms": 7012
+        }
+      },
+      "per_message": {
+        "cost_usd": 0.00098,
+        "calls": 4.037037037037037,
+        "model_time_ms": {
+          "avg": 3638,
+          "p50": 2855,
+          "p95": 7660
+        },
+        "wall_ms": {
+          "avg": 4013,
+          "p50": 3174,
+          "p95": 8314
+        }
+      }
+    },
+    {
+      "cases": 27,
+      "extraction_failures": 0,
+      "items": {
+        "rating": {
+          "expected": 12,
+          "got": 7,
+          "matched": 6,
+          "precision": 0.8571428571428571,
+          "recall": 0.5
+        },
+        "note": {
+          "expected": 2,
+          "got": 2,
+          "matched": 2,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "preference": {
+          "expected": 4,
+          "got": 4,
+          "matched": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "rule": {
+          "expected": 3,
+          "got": 3,
+          "matched": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        }
+      },
+      "dish_resolution": {
+        "judged": 9,
+        "correct": 8,
+        "accuracy": 0.8888888888888888
+      },
+      "preference_action": {
+        "judged": 4,
+        "correct": 4,
+        "accuracy": 1.0
+      },
+      "false_memory": {
+        "cases": 9,
+        "with_items": 0,
+        "rate": 0.0
+      },
+      "notes": {
+        "complaint_missed": 0,
+        "note_lost": 0
+      },
+      "gate": {
+        "cases": 12,
+        "correct": 10,
+        "accuracy": 0.8333333333333334,
+        "false_gates": 2,
+        "false_gate_cases": 12
+      },
+      "would_gate": {
+        "cases": 0,
+        "correct": 0,
+        "accuracy": null,
+        "false_gates": 0,
+        "false_gate_cases": 0
+      },
+      "conflicts": {
+        "cases": 2,
+        "exact": 0,
+        "exact_rate": 0.0,
+        "expected": 2,
+        "got": 6,
+        "matched": 2,
+        "precision": 0.3333333333333333,
+        "recall": 1.0,
+        "calls": 0,
+        "failures": 0,
+        "reply_names": 2
+      },
+      "matching": {
+        "calls": 0,
+        "failures": 0
+      },
+      "cost_by_task": {
+        "chat_agent_eval": {
+          "calls": 98,
+          "failed_calls": 0,
+          "input_tokens": 1750810,
+          "cached_input_tokens": 1709438,
+          "output_tokens": 5039,
+          "cost_usd": 0.028718,
+          "latency_ms": 92720
+        },
+        "embeddings": {
+          "calls": 13,
+          "failed_calls": 0,
+          "input_tokens": 16,
+          "cached_input_tokens": 0,
+          "output_tokens": 0,
+          "cost_usd": 1e-06,
+          "latency_ms": 7007
+        }
+      },
+      "per_message": {
+        "cost_usd": 0.001064,
+        "calls": 4.111111111111111,
+        "model_time_ms": {
+          "avg": 3694,
+          "p50": 2861,
+          "p95": 7898
+        },
+        "wall_ms": {
+          "avg": 4064,
+          "p50": 3208,
+          "p95": 8561
+        }
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "ho_greeting_after_plan_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 36,
+          "cost_usd": 0.000202,
+          "model_time_ms": 20227,
+          "wall_ms": 21236
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 1,
+          "cost_usd": 0.000199,
+          "model_time_ms": 718,
+          "wall_ms": 949
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 1,
+          "cost_usd": 0.000198,
+          "model_time_ms": 1068,
+          "wall_ms": 1253
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_thanks_after_plan_en",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 1,
+          "cost_usd": 0.000181,
+          "model_time_ms": 1012,
+          "wall_ms": 1209
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 1,
+          "cost_usd": 0.000183,
+          "model_time_ms": 835,
+          "wall_ms": 1026
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 1,
+          "cost_usd": 0.000187,
+          "model_time_ms": 1169,
+          "wall_ms": 1355
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_add_dish_en",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 5,
+          "cost_usd": 0.001391,
+          "model_time_ms": 4014,
+          "wall_ms": 4427
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 5,
+          "cost_usd": 0.000897,
+          "model_time_ms": 3494,
+          "wall_ms": 3889
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 6,
+          "cost_usd": 0.001081,
+          "model_time_ms": 5099,
+          "wall_ms": 5560
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_swap_for_spicy_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 6,
+          "cost_usd": 0.001684,
+          "model_time_ms": 5197,
+          "wall_ms": 5682
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 6,
+          "cost_usd": 0.001149,
+          "model_time_ms": 5207,
+          "wall_ms": 5731
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 6,
+          "cost_usd": 0.001704,
+          "model_time_ms": 5284,
+          "wall_ms": 5796
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_friend_no_seafood_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 3,
+          "cost_usd": 0.000656,
+          "model_time_ms": 2395,
+          "wall_ms": 2727
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 8,
+          "cost_usd": 0.002467,
+          "model_time_ms": 7660,
+          "wall_ms": 8314
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 3,
+          "cost_usd": 0.000644,
+          "model_time_ms": 2520,
+          "wall_ms": 2829
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_no_spicy_today_en",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 10,
+          "cost_usd": 0.00296,
+          "model_time_ms": 9078,
+          "wall_ms": 9760
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 3,
+          "cost_usd": 0.000799,
+          "model_time_ms": 2855,
+          "wall_ms": 3174
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.00049,
+          "model_time_ms": 2196,
+          "wall_ms": 2419
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_no_onion_today_en",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 9,
+          "cost_usd": 0.002217,
+          "model_time_ms": 9246,
+          "wall_ms": 9905
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 8,
+          "cost_usd": 0.002191,
+          "model_time_ms": 6987,
+          "wall_ms": 7634
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 9,
+          "cost_usd": 0.002916,
+          "model_time_ms": 7381,
+          "wall_ms": 8041
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_friend_no_clams_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 9,
+          "cost_usd": 0.002207,
+          "model_time_ms": 7629,
+          "wall_ms": 8401
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 7,
+          "cost_usd": 0.001913,
+          "model_time_ms": 6635,
+          "wall_ms": 7147
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 9,
+          "cost_usd": 0.002254,
+          "model_time_ms": 7898,
+          "wall_ms": 8561
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_more_spicy_please_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 5,
+          "cost_usd": 0.000904,
+          "model_time_ms": 3457,
+          "wall_ms": 3843
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 4,
+          "cost_usd": 0.000654,
+          "model_time_ms": 3426,
+          "wall_ms": 3730
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 4,
+          "cost_usd": 0.000654,
+          "model_time_ms": 3520,
+          "wall_ms": 3859
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_note_named_new_thread_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 4,
+          "cost_usd": 0.000718,
+          "model_time_ms": 3165,
+          "wall_ms": 3509
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 4,
+          "cost_usd": 0.000697,
+          "model_time_ms": 2724,
+          "wall_ms": 3057
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 4,
+          "cost_usd": 0.000705,
+          "model_time_ms": 3192,
+          "wall_ms": 3534
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_unknown_near_names_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000494,
+          "model_time_ms": 2181,
+          "wall_ms": 2418
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 6,
+          "cost_usd": 0.001568,
+          "model_time_ms": 5596,
+          "wall_ms": 6032
+        },
+        {
+          "run": 3,
+          "passed": false,
+          "failures": [
+            "missing_item:rating"
+          ],
+          "calls": 3,
+          "cost_usd": 0.000453,
+          "model_time_ms": 2281,
+          "wall_ms": 2549
+        }
+      ],
+      "passed_runs": "2/3"
+    },
+    {
+      "id": "ho_card_dish_by_food_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000383,
+          "model_time_ms": 1773,
+          "wall_ms": 2028
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000383,
+          "model_time_ms": 1704,
+          "wall_ms": 1953
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.00039,
+          "model_time_ms": 1853,
+          "wall_ms": 2085
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_card_fish_five_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000387,
+          "model_time_ms": 1851,
+          "wall_ms": 2128
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000391,
+          "model_time_ms": 1711,
+          "wall_ms": 1951
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000387,
+          "model_time_ms": 1507,
+          "wall_ms": 1759
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_all_four_dishes_good_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": false,
+          "failures": [
+            "missing_item:rating",
+            "missing_item:rating",
+            "missing_item:rating",
+            "missing_item:rating"
+          ],
+          "calls": 1,
+          "cost_usd": 0.000229,
+          "model_time_ms": 1261,
+          "wall_ms": 1452
+        },
+        {
+          "run": 2,
+          "passed": false,
+          "failures": [
+            "wrong_dish:rating",
+            "missing_item:rating",
+            "missing_item:rating",
+            "missing_item:rating"
+          ],
+          "calls": 2,
+          "cost_usd": 0.000478,
+          "model_time_ms": 1864,
+          "wall_ms": 2128
+        },
+        {
+          "run": 3,
+          "passed": false,
+          "failures": [
+            "wrong_dish:rating",
+            "missing_item:rating",
+            "missing_item:rating",
+            "missing_item:rating"
+          ],
+          "calls": 2,
+          "cost_usd": 0.000542,
+          "model_time_ms": 2148,
+          "wall_ms": 2416
+        }
+      ],
+      "passed_runs": "0/3"
+    },
+    {
+      "id": "ho_recent_lamb_note_and_rating_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000501,
+          "model_time_ms": 2362,
+          "wall_ms": 2630
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000601,
+          "model_time_ms": 1979,
+          "wall_ms": 2253
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000608,
+          "model_time_ms": 2387,
+          "wall_ms": 2641
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_recent_two_beef_choose_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000497,
+          "model_time_ms": 2062,
+          "wall_ms": 2313
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000479,
+          "model_time_ms": 1709,
+          "wall_ms": 1961
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000482,
+          "model_time_ms": 1594,
+          "wall_ms": 1845
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_yesterday_shredded_pork_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000397,
+          "model_time_ms": 1663,
+          "wall_ms": 1920
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000382,
+          "model_time_ms": 1475,
+          "wall_ms": 1713
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.00038,
+          "model_time_ms": 1740,
+          "wall_ms": 2010
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_rate_and_swap_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 3,
+          "cost_usd": 0.000716,
+          "model_time_ms": 2381,
+          "wall_ms": 2695
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 3,
+          "cost_usd": 0.000679,
+          "model_time_ms": 2473,
+          "wall_ms": 2808
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 4,
+          "cost_usd": 0.001499,
+          "model_time_ms": 3502,
+          "wall_ms": 3903
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_swap_to_praised_dish_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": false,
+          "failures": [
+            "missing_item:rating"
+          ],
+          "calls": 4,
+          "cost_usd": 0.000641,
+          "model_time_ms": 2716,
+          "wall_ms": 3064
+        },
+        {
+          "run": 2,
+          "passed": false,
+          "failures": [
+            "missing_item:rating"
+          ],
+          "calls": 4,
+          "cost_usd": 0.000642,
+          "model_time_ms": 2874,
+          "wall_ms": 3234
+        },
+        {
+          "run": 3,
+          "passed": false,
+          "failures": [
+            "missing_item:rating"
+          ],
+          "calls": 4,
+          "cost_usd": 0.00063,
+          "model_time_ms": 2861,
+          "wall_ms": 3208
+        }
+      ],
+      "passed_runs": "0/3"
+    },
+    {
+      "id": "ho_pref_replaces_strong_taste_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000517,
+          "model_time_ms": 1878,
+          "wall_ms": 2128
+        },
+        {
+          "run": 2,
+          "passed": false,
+          "failures": [
+            "wrong_preference_action"
+          ],
+          "calls": 2,
+          "cost_usd": 0.000485,
+          "model_time_ms": 2099,
+          "wall_ms": 2326
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000513,
+          "model_time_ms": 2347,
+          "wall_ms": 2598
+        }
+      ],
+      "passed_runs": "2/3"
+    },
+    {
+      "id": "ho_pref_restated_light_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 5,
+          "cost_usd": 0.001539,
+          "model_time_ms": 4351,
+          "wall_ms": 4710
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 9,
+          "cost_usd": 0.002486,
+          "model_time_ms": 9483,
+          "wall_ms": 10263
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 9,
+          "cost_usd": 0.00296,
+          "model_time_ms": 9025,
+          "wall_ms": 9639
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_pref_add_less_sweet_snacks_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000448,
+          "model_time_ms": 1969,
+          "wall_ms": 2207
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000451,
+          "model_time_ms": 2484,
+          "wall_ms": 2727
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000473,
+          "model_time_ms": 1944,
+          "wall_ms": 2185
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_pref_conflict_spicy_card_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": false,
+          "failures": [
+            "false_gate"
+          ],
+          "calls": 6,
+          "cost_usd": 0.001604,
+          "model_time_ms": 5087,
+          "wall_ms": 5557
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 2,
+          "cost_usd": 0.000425,
+          "model_time_ms": 1836,
+          "wall_ms": 2111
+        },
+        {
+          "run": 3,
+          "passed": false,
+          "failures": [
+            "false_gate"
+          ],
+          "calls": 5,
+          "cost_usd": 0.001403,
+          "model_time_ms": 4140,
+          "wall_ms": 4565
+        }
+      ],
+      "passed_runs": "1/3"
+    },
+    {
+      "id": "ho_pref_conflict_greasy_card_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": false,
+          "failures": [
+            "missing_item:preference",
+            "false_gate"
+          ],
+          "calls": 8,
+          "cost_usd": 0.002287,
+          "model_time_ms": 7458,
+          "wall_ms": 8060
+        },
+        {
+          "run": 2,
+          "passed": false,
+          "failures": [
+            "false_gate"
+          ],
+          "calls": 5,
+          "cost_usd": 0.0014,
+          "model_time_ms": 4291,
+          "wall_ms": 4700
+        },
+        {
+          "run": 3,
+          "passed": false,
+          "failures": [
+            "false_gate"
+          ],
+          "calls": 5,
+          "cost_usd": 0.001982,
+          "model_time_ms": 3810,
+          "wall_ms": 4224
+        }
+      ],
+      "passed_runs": "0/3"
+    },
+    {
+      "id": "ho_rule_dislike_fish_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 8,
+          "cost_usd": 0.002314,
+          "model_time_ms": 7505,
+          "wall_ms": 8186
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 6,
+          "cost_usd": 0.001846,
+          "model_time_ms": 5641,
+          "wall_ms": 6159
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 8,
+          "cost_usd": 0.00231,
+          "model_time_ms": 7619,
+          "wall_ms": 8246
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_rule_dislike_glutinous_rice_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 3,
+          "cost_usd": 0.000649,
+          "model_time_ms": 3481,
+          "wall_ms": 3803
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 6,
+          "cost_usd": 0.001556,
+          "model_time_ms": 5858,
+          "wall_ms": 6353
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 7,
+          "cost_usd": 0.001797,
+          "model_time_ms": 6006,
+          "wall_ms": 6558
+        }
+      ],
+      "passed_runs": "3/3"
+    },
+    {
+      "id": "ho_rule_shellfish_allergy_zh",
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "failures": [],
+          "calls": 5,
+          "cost_usd": 0.001618,
+          "model_time_ms": 4686,
+          "wall_ms": 5161
+        },
+        {
+          "run": 2,
+          "passed": true,
+          "failures": [],
+          "calls": 5,
+          "cost_usd": 0.001063,
+          "model_time_ms": 4605,
+          "wall_ms": 5035
+        },
+        {
+          "run": 3,
+          "passed": true,
+          "failures": [],
+          "calls": 5,
+          "cost_usd": 0.001077,
+          "model_time_ms": 5636,
+          "wall_ms": 6097
+        }
+      ],
+      "passed_runs": "3/3"
+    }
+  ]
+}

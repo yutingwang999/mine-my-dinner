@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
+from minemydinner.agent.main.tools_action import OFFER_ACTION
 from minemydinner.agent.main.tools_button import APPLY_BUTTON
 from minemydinner.agent.main.tools_change import CHANGE_PLAN
 from minemydinner.agent.main.tools_conditions import CHANGE_CONDITIONS
@@ -20,7 +21,7 @@ from minemydinner.agent.main.tools_diners import CHANGE_DINERS
 from minemydinner.agent.main.tools_memory import OFFER_ALLERGY, SAVE_RULE
 from minemydinner.agent.main.tools_plan import MAKE_PLAN
 from minemydinner.agent.main.tools_read import SEARCH_RECIPES
-from minemydinner.agent.main.turn import GUARANTEE_REPLY
+from minemydinner.agent.main.turn import GUARANTEE_REPLY, LIMIT_REPLY
 
 # A tool the agent no longer has (now `change_plan` with `confirm`): saved runs that are
 # judged again still name it.
@@ -40,6 +41,10 @@ CHANGE_TOOLS = frozenset(
 RULE_TOOL_NAMES = frozenset({SAVE_RULE, OFFER_ALLERGY})
 
 _QUESTION_MARKS = ("？", "?")
+# The condition buttons of `offer_action` (every action but `import_recipes`).
+CONDITION_BUTTONS = frozenset(
+    {"switch_to_shopping", "drop_time_limit", "relax_split", "fewer_dishes", "relax_named"}
+)
 
 
 @dataclass(frozen=True)
@@ -143,13 +148,68 @@ def agent_count_failures(turn: AgentTurn) -> list[str] | None:
     return None
 
 
+def agent_refused_all(turn: AgentTurn) -> bool:
+    """Whether every change the turn asked for was refused and none made a card: it called
+    `change_plan` at least once, every `change_plan` result is `unchanged` with a non-empty
+    `refused`, no change or rule tool's result is `changed`, and it called no `make_plan`. The
+    tool result then told the agent why, and the plan the user sees is the earlier one, so the
+    wish counts as not met and said (a fact of code; the reply's wording is not read). Only a
+    `changed` status counts as a card: an `apply_button` result that planned anew reports
+    another status and is not counted, since a button turn starts with that injected call."""
+    if set(turn.called()) & PLAN_TOOLS:
+        return False
+    changes = [use.result for use in turn.uses if use.name == CHANGE_PLAN]
+    if not changes:
+        return False
+    if any(
+        use.name in CHANGE_TOOLS | RULE_TOOL_NAMES
+        and (use.result or {}).get("status") == "changed"
+        for use in turn.uses
+    ):
+        return False
+    return all(
+        result is not None and result.get("status") == "unchanged" and result.get("refused")
+        for result in changes
+    )
+
+
+def agent_gap_unfillable(turn: AgentTurn) -> bool:
+    """A gap nothing can fill, with the way out offered (user, 2027-01-02: judged by facts of
+    code): the last change or rule result that shows `count_gaps` has a gap, every candidate
+    list it carries is empty, and the turn showed a condition button (`offer_action` returned
+    `offered`). The plan then does not meet the counts, as the workflow's refusal does not, and
+    the stop is said by the button, so neither the stated-counts check nor the gap check
+    counts it. A turn that called `make_plan` is not read."""
+    if set(turn.called()) & PLAN_TOOLS:
+        return False
+    if not any(
+        use.name == OFFER_ACTION
+        and (use.result or {}).get("status") == "offered"
+        and use.result.get("action") in CONDITION_BUTTONS
+        for use in turn.uses
+    ):
+        return False
+    for use in reversed(turn.uses):
+        result = use.result or {}
+        if use.name not in CHANGE_TOOLS | RULE_TOOL_NAMES or "count_gaps" not in result:
+            continue
+        if not any(result["count_gaps"].values()):
+            return False
+        candidates = result.get("candidates") or {}
+        lists = [(entry or {}).get("dishes") for entry in candidates.values()]
+        return bool(lists) and not any(lists)
+    return False
+
+
 def agent_gap_failures(turn: AgentTurn, reply: str, asked_by_card: bool) -> list[str]:
     """A plan the turn left short without asking: the last change or rule result that shows
-    `count_gaps` has a gap, and the turn neither paused on a card (`asked_by_card`) nor asked
-    in `reply`. Gaps against a default target count. A turn that called `make_plan` is not
-    checked. Nor is a turn whose plan the guarantee check put back (its reply is the fixed
-    one): its results describe a plan the user never got. Not a must failure."""
-    if set(turn.called()) & PLAN_TOOLS or reply in GUARANTEE_REPLY.values():
+    `count_gaps` has a gap, and the turn neither paused on a card at any point, resumed or not
+    (`asked_by_card`), nor asked in `reply`. Gaps against a default target count. A turn that
+    called `make_plan` is not checked. Nor is a turn whose plan the guarantee check put back,
+    or one a limit ended (its reply is the fixed one): their results describe a plan the user
+    never got, or a midway state. Not a must failure."""
+    fixed = (*GUARANTEE_REPLY.values(), *LIMIT_REPLY.values())
+    if set(turn.called()) & PLAN_TOOLS or reply in fixed:
         return []
     if asked_by_card or any(mark in reply for mark in _QUESTION_MARKS):
         return []

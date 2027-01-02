@@ -12,7 +12,7 @@ from minemydinner.agent.edits import Add, Remove, Restore, apply_edit, recheck
 from minemydinner.agent.follow_up import FollowUpReading
 from minemydinner.agent.main import turn
 from minemydinner.agent.default_table import BUILTIN_TABLE
-from minemydinner.agent.main.conditions import condition_change
+from minemydinner.agent.main.conditions import button_actions, condition_change
 from minemydinner.agent.main.counts import (
     MealTarget,
     SetCounts,
@@ -26,6 +26,7 @@ from minemydinner.agent.plan_card import meal_constraints
 from minemydinner.agent.saving_flow import save_newest
 from minemydinner.models import Diner, Inventory
 from minemydinner.planning.context import load_planning_context
+from minemydinner.planning.validate import Finding
 from tests.agentfakes import final_proposal
 from tests.planningfakes import L, make_recipe, rule, self_diner, stock
 from tests.recipefakes import by_zh, seeded  # noqa: F401
@@ -854,3 +855,16 @@ def test_change_plan_removing_every_dish_offers_no_buttons(env, beef):
     out = say(env, "去掉青椒炒牛肉", [remove, AIMessage("Ok.")])
     assert out["current_plan"]["recipes"] == []
     assert out["current_plan"]["next_actions"] == []
+
+
+def agent_buttons(*codes: str) -> list[str]:
+    card = {"recipes": [{"id": 1}], "spec": {"mode": "shopping", "dishes": 2}}
+    return button_actions(card, [Finding(code=code) for code in codes])
+
+
+def test_agent_card_no_import_link_from_h4():
+    assert agent_buttons("H4") == ["fewer_dishes"]
+
+
+def test_agent_card_keeps_import_link_with_h7():
+    assert "import_recipes" in agent_buttons("H4", "H7")

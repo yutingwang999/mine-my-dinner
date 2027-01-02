@@ -37,6 +37,7 @@ from minemydinner.agent.graph import live_plan, reply_card
 from minemydinner.agent.main.candidates import (
     CategoryCandidates,
     refill_candidates,
+    refill_marks,
     surplus_dishes,
 )
 from minemydinner.agent.main.context import EVERY_DINER_CODE, conflict_code, rule_text
@@ -188,11 +189,14 @@ def button_actions(card: dict, violations: list[Finding]) -> list[str]:
     """The next actions of a card the agent changed, from its validation: only what a button
     can act on. A card with no dishes offers none: the agent asks or refills, and a button
     has nothing to revise. A locked dish's open conflict (H2) would offer shopping or fewer
-    dishes, which cannot resolve it, and no button adds a dish to the library (H5)."""
+    dishes, which cannot resolve it, and no button adds a dish to the library (H5). The import
+    link stays only for a named dish the plan lacks (H7): a category short of dishes (H4)
+    leaves offering it to the agent."""
     if not card.get("recipes"):
         return []
     codes = [v.code for v in violations if v.code not in _NO_BUTTON_CODES]
-    return next_actions(card["spec"], [], list(dict.fromkeys(codes)))
+    actions = next_actions(card["spec"], [], list(dict.fromkeys(codes)))
+    return [a for a in actions if a != "import_recipes" or "H7" in codes]
 
 
 def _same_people(before: dict, after: dict) -> bool:
@@ -412,7 +416,14 @@ def condition_change(
         view=view,
         # `ids` holds the dishes left and the ones removed.
         candidates=refill_candidates(
-            session, client, ctx, card["spec"], new_request, view["count_gaps"], ids
+            session,
+            client,
+            ctx,
+            card["spec"],
+            new_request,
+            view["count_gaps"],
+            ids,
+            marks=refill_marks(values),
         ),
         surplus_dishes=surplus_dishes(card, view["count_surplus"]),
         must_unmet=sorted(must_unmet_names(result.violations)),

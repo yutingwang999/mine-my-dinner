@@ -10,7 +10,10 @@ A dish the agent brings in keeps the meal's stated conditions (decoupling design
 missing stock on a fridge-only meal, stated or default, or a firm time over the limit refuses
 it, unless the user's own words name it. Every refused entry names the dish and its facts.
 A change that applies is a new model version of the plan (not `edited`), with the request the
-plan was built from, `plan_kept` (a button on it revises this plan) and its next actions."""
+plan was built from, `plan_kept` (a button on it revises this plan) and its next actions.
+Each entry of its edit log says `by` whom: `user` for a removal the user asked for (in
+`user_removes`, or a locked dish removed with the user's words), else `agent`. Hand edits
+(`agent/edits.py`) log no `by`: theirs are the user's (`refill_marks`)."""
 
 from dataclasses import dataclass, field
 
@@ -35,6 +38,7 @@ from minemydinner.agent.graph import reply_card
 from minemydinner.agent.main.candidates import (
     CategoryCandidates,
     refill_candidates,
+    refill_marks,
     surplus_dishes,
 )
 from minemydinner.agent.main.conditions import button_actions
@@ -257,7 +261,9 @@ def apply_agent_change(
     for recipe_id in removals:
         if removable(recipe_id):
             ids.remove(recipe_id)
-            log.append({"action": "remove", "recipe_id": recipe_id, "at": now_iso()})
+            # A locked dish leaves only with the user's words (`removable`).
+            by = "user" if recipe_id in change.user_removes or recipe_id in locked else "agent"
+            log.append({"action": "remove", "recipe_id": recipe_id, "at": now_iso(), "by": by})
             if recipe_id in change.user_removes:
                 table = table or load_default_table(session)
                 hand = HandRemove(dish_type=types[recipe_id])
@@ -295,8 +301,8 @@ def apply_agent_change(
         running = after
         added.append(pair.in_)
         log += [
-            {"action": "remove", "recipe_id": pair.out, "at": now_iso()},
-            {"action": "add", "recipe_id": pair.in_, "at": now_iso()},
+            {"action": "remove", "recipe_id": pair.out, "at": now_iso(), "by": "agent"},
+            {"action": "add", "recipe_id": pair.in_, "at": now_iso(), "by": "agent"},
         ]
     for recipe_id in change.add:
         if not (addable(recipe_id) and fits(recipe_id)):
@@ -311,7 +317,7 @@ def apply_agent_change(
         running = after
         ids.append(recipe_id)
         added.append(recipe_id)
-        log.append({"action": "add", "recipe_id": recipe_id, "at": now_iso()})
+        log.append({"action": "add", "recipe_id": recipe_id, "at": now_iso(), "by": "agent"})
 
     plan_view = count_view(old_target, plan["spec"], [r["dish_type"] for r in plan["recipes"]])
     if ids == [r["id"] for r in plan["recipes"]]:
@@ -327,6 +333,7 @@ def apply_agent_change(
                 values.get("plan_request") or {},
                 plan_view["count_gaps"],
                 ids,
+                marks=refill_marks(values),
             ),
             surplus_dishes=surplus_dishes(plan, plan_view["count_surplus"]),
         )
@@ -403,6 +410,8 @@ def apply_agent_change(
             view["count_gaps"],
             # The dishes of the new card and the ones this change removed.
             [*dict.fromkeys([*(r["id"] for r in plan["recipes"]), *live])],
+            # The marks before this change: its own removals are excluded above.
+            marks=refill_marks(values),
         ),
         surplus_dishes=surplus_dishes(card, view["count_surplus"]),
     )

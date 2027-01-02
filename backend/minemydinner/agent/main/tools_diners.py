@@ -21,7 +21,7 @@ from minemydinner.agent.edits import locked_ids
 from minemydinner.agent.graph import PERSISTENT_KEYS, live_plan
 from minemydinner.agent.labels import current_table
 from minemydinner.agent.main import schemas
-from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE
+from minemydinner.agent.main.candidates import NO_OTHER_DISH_NOTE, REMOVED_MARK_NOTE
 from minemydinner.agent.main.conditions import ConditionChange, condition_change
 from minemydinner.agent.main.counts import (
     HeadcountChange,
@@ -137,7 +137,7 @@ def _remake_advised(plan: dict, change: ConditionChange) -> bool:
         "no_plan. not_on_allergen_list (only when there are any): stated allergies that are "
         "not on the fixed allergen list; they are avoided as foods instead. "
         "meal_avoid_not_used (only when there is any): foods of people.meal_avoid, which this "
-        "tool does not use; what this meal leaves out goes to change_conditions."
+        "tool does not use; what this meal leaves out goes to change_conditions. " + REMOVED_MARK_NOTE
     ),
 )
 def change_diners_tool(people: schemas.ParsedRequest, runtime: ToolRuntime[MainDeps]) -> Command:

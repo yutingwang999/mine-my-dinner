@@ -3476,8 +3476,9 @@ def _stub_drive(monkeypatch, factory, graph, turns):
         sent.append(text)
         graph.values["messages"].append(HumanMessage(text))
         step = steps.pop(0)
-        if transcript is not None and getattr(step, "asked", None):
-            transcript.append({"user": text, "asked": step.asked})
+        if transcript is not None:
+            # One entry for every step, as `_drive` adds one for every turn.
+            transcript.append({"user": text, "asked": list(getattr(step, "asked", []))})
         if getattr(step, "takes_cards", False):
             return step(config["configurable"]["thread_id"], recorder, cards)
         return step(config["configurable"]["thread_id"], recorder)
@@ -4911,6 +4912,34 @@ def test_tools_not_called_and_search_after_no_plan(monkeypatch, eval_db):
     assert "search_recipes called after make_plan reported no_plan" in searched.failures
 
 
+def test_unfillable_gap_with_a_button_is_a_stop(monkeypatch, eval_db):
+    # User, 2027-01-02: a raised count nothing can fill, with a condition button offered, is
+    # judged as the workflow's refusal: the plan does not pass, and neither the stated-counts
+    # must nor the gap check counts it.
+    empty = {"status": "changed", "target": {"dishes": 3}, "target_from_defaults": False,
+             "present": {"dishes": 2}, "count_gaps": {"dishes": 1}, "count_surplus": {},
+             "candidates": {"dishes": {"dishes": [], "left_out": {"not_in_stock": 4}}}}
+    offered = {"status": "offered", "action": "switch_to_shopping"}
+    stop = {"follow_up": "再加一道吧", "expect_route": "revise", "expect_plan": False}
+    graph = AgentStubGraph()
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_counts", empty), ("offer_action", offered)],
+                    "冰箱里没有能再加的菜了，可以点按钮改成买菜。", after=FIRST),
+    ], **stop)
+    assert outcome.as_expected, outcome.failures
+    assert outcome.must_failures == []
+    # Without the button the gap is left unfilled, and the counts are not met.
+    graph = AgentStubGraph()
+    silent = _agent_outcome(monkeypatch, eval_db, graph, [
+        _agent_plan_turn(graph),
+        _agent_turn(graph, [("change_counts", empty)], "没有能再加的菜了。", after=FIRST),
+    ], **stop)
+    assert "plan passed=True, expected False" in silent.failures
+    assert "gap_left_unfilled: {'dishes': 1}" in silent.failures
+    assert silent.must_failures
+
+
 def test_stated_counts_on_an_agent_change(monkeypatch, eval_db):
     short = {**_REMOVED, "target": {"dishes": 3}, "target_from_defaults": False,
              "present": {"dishes": 2}, "count_gaps": {"dishes": 1}, "count_surplus": {}}
@@ -5034,6 +5063,55 @@ def test_an_agent_turn_that_paused_on_a_card_is_not_a_gap_miss(monkeypatch, eval
     miss = "gap_left_unfilled: {'dishes': 1}"
     assert (miss in outcome.failures) is not asked
     assert miss not in outcome.must_failures
+
+
+def test_stub_drive_last_entry_is_judged_turn(monkeypatch, eval_db):
+    # The first turn paused on a card and the judged one did not: the last entry is the
+    # judged turn's, so it is not read as paused.
+    graph = AgentStubGraph()
+    first = _agent_plan_turn(graph)
+    first.asked = ["diners"]
+    short = {**_REMOVED, "count_gaps": {"dishes": 1}, "target_from_defaults": True}
+    change = _agent_turn(graph, [("change_plan", short)], "去掉了红烧茄子。", after=KEPT)
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [first, change], **_REVISE)
+    assert [entry["asked"] for entry in outcome.transcript] == [["diners"], []]
+    assert outcome.judge_inputs["paused_on_card"] is False
+    assert "gap_left_unfilled: {'dishes': 1}" in outcome.failures
+
+
+def test_gap_check_skips_resumed_card_turn():
+    # A turn that paused on a card, was resumed and went on to its end counts as paused.
+    graph = CardGraph({"kind": "confirm_conflicts", "conflicts": []})
+    transcript: list = []
+    note = planning_module._drive(graph, lambda: nullcontext(None), {}, _scenario(), "换一个",
+                                  [], [], transcript=transcript)
+    assert note == "" and graph.resumed
+    assert planning_module.last_turn_paused(transcript)
+
+
+_REFUSED_ALL = {
+    "status": "unchanged",
+    "refused": [{"id": 24, "title": "酸辣土豆丝", "reason": "not_in_stock", "missing": ["干辣椒"]}],
+}
+
+
+def test_the_refusal_fact_is_for_agent_revisions_only():
+    refused = AgentTurn((ToolUse("change_plan", _REFUSED_ALL, 1),))
+    assert planning_module.agent_wish_unmet_said(False, "revision", refused)
+    assert not planning_module.agent_wish_unmet_said(False, "revision", None)
+    assert not planning_module.agent_wish_unmet_said(False, "plan", refused)
+    assert planning_module.agent_wish_unmet_said(True, "plan", None)
+
+
+@pytest.mark.parametrize("result", [_REFUSED_ALL, {"status": "unchanged", "refused": []}])
+def test_an_agent_refusal_that_made_no_card_is_the_wish_unmet_said(monkeypatch, eval_db, result):
+    graph = AgentStubGraph()
+    refused = _agent_turn(graph, [("change_plan", result)], "土豆丝缺干辣椒，做不了。")
+    outcome = _agent_outcome(monkeypatch, eval_db, graph, [_agent_plan_turn(graph), refused],
+                             follow_up="换个辣的", expect_route="revise", expect_wish_unmet=True)
+    said = bool(result["refused"])
+    assert outcome.judge_inputs["facts"]["wish_unmet_said"] is said
+    assert (not any("wish" in f for f in outcome.failures)) is said
 
 
 def test_a_turn_the_transcript_cannot_read_still_gets_its_entry(monkeypatch):

@@ -4,10 +4,12 @@ design, Scope 3).
 For each category the plan lacks, the dishes of the library that fit the meal (the diners'
 rules, this meal's avoidances, the stock mode, the time limit, the owned cookware, the recently
 cooked dishes to leave out, the ingredients every dish must use) with what the agent needs to
-choose, or why none fit; for a surplus, the dishes that could go. Code only
-reports: it adds and removes no dish because of these."""
+choose, or why none fit; for a surplus, the dishes that could go. A candidate removed
+earlier carries how (`refill_marks`) and is listed after the others. Code only reports: it
+adds and removes no dish because of these."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -31,6 +33,11 @@ NO_OTHER_DISH_NOTE = (
     "left_out no_other_dish: every dish of the type is already on the plan or was removed, or "
     "the library has none; nothing else excluded them"
 )
+# What a candidate's `removed` mark means, as its own sentence after the candidates.
+REMOVED_MARK_NOTE = (
+    "A candidate marked removed left the plan earlier: by_user, the user removed it in this "
+    "meal; this_turn, it was removed in this turn."
+)
 
 
 class Candidate(BaseModel):
@@ -40,6 +47,9 @@ class Candidate(BaseModel):
     time_min: int | None
     missing: list[str]
     rating: int | None
+    # How the dish left the plan earlier (`refill_marks`); None: it did not. The tool payload
+    # carries the key only when set (`refill_payload`).
+    removed: Literal["by_user", "this_turn"] | None = None
 
 
 class CategoryCandidates(BaseModel):
@@ -125,6 +135,57 @@ def _left_out(
     return counts
 
 
+def _ids(card: Mapping | None) -> set[int]:
+    return {r["id"] for r in (card or {}).get("recipes") or []}
+
+
+def refill_marks(values: Mapping) -> dict[int, str]:
+    """For each dish removed earlier, its mark from its latest removal: `by_user` when that
+    removal was the user's, else `this_turn` when the dish left the plan in this turn.
+
+    The user's removals are the `remove` entries of the edit logs with `by` `user` or no `by`
+    (a hand edit's), in the `plan_versions` after the newest card with `new_meal` and in the
+    current plan. Each entry counts once by its action, `recipe_id` and `at`: an edited card
+    is both the current plan and the newest version, and a hand edit's log carries the earlier
+    entries of its manual version (the action too, so a remove and an add at the same moment
+    both count). A later removal by the agent replaces a user's removal; a later card that
+    holds the dish again (an add, a restore, a rebuild) cancels it.
+
+    In this turn: on the plan the turn began with (`turn_before`), or on the newest card with
+    `new_meal` this turn added, and not on the current plan; no `turn_before`, none. A new
+    meal's card drops the old meal's dishes without removing them. Facts only: the agent
+    decides what the marks mean."""
+    versions = list(values.get("plan_versions") or [])
+    start = next(
+        (i for i in range(len(versions) - 1, -1, -1) if versions[i].get("new_meal")), -1
+    )
+    current = values.get("current_plan")
+    cards = [*versions[start + 1 :], *([current] if current else [])]
+    seen: set[tuple] = set()
+    by_user: dict[int, bool] = {}
+    for card in cards:
+        for entry in (card.get("edit") or {}).get("log") or []:
+            key = (entry.get("action"), entry.get("recipe_id"), entry.get("at"))
+            if key in seen or entry.get("recipe_id") is None:
+                continue
+            seen.add(key)
+            if entry.get("action") == "remove":
+                by_user[entry["recipe_id"]] = entry.get("by", "user") == "user"
+        # A card's dishes follow its log: a dish on it came back after any removal above.
+        for recipe_id in _ids(card):
+            by_user.pop(recipe_id, None)
+    turn_before = values.get("turn_before") or {}
+    before = turn_before.get("current_plan")
+    if turn_before.get("plan_versions") is not None:
+        added = versions[len(turn_before["plan_versions"]) :]
+        before = next((c for c in reversed(added) if c.get("new_meal")), before)
+    this_turn = _ids(before) - _ids(current)
+    marks = {recipe_id: "by_user" for recipe_id, user in by_user.items() if user}
+    for recipe_id in this_turn:
+        marks.setdefault(recipe_id, "this_turn")
+    return marks
+
+
 def refill_candidates(
     session: Session,
     client: LLMClient | None,
@@ -133,12 +194,16 @@ def refill_candidates(
     request: dict,
     gaps: dict[str, int],
     exclude_ids: Sequence[int],
+    marks: Mapping[int, str] | None = None,
 ) -> dict[str, CategoryCandidates]:
     """Up to `CANDIDATE_LIMIT` fitting dishes per category the plan lacks, in the search's
     order. The request's query only ranks: a dish it does not reach is ranked last, never
     dropped. The request's recent days and the spec's `all_use` filter, and its `must_use` and
     `prefer_use` rank, as in the shortlist. `exclude_ids`: the plan's dishes and the ones this
-    change removed."""
+    change removed, never listed. `marks` (`refill_marks`): a dish removed earlier is listed
+    with its mark in `removed`, after the unmarked dishes of its category (each group in the
+    search's order), before the `CANDIDATE_LIMIT` cut."""
+    marks = marks or {}
     fridge_only = stated_mode(spec) == "fridge_only"
     max_time = spec.get("time_limit_min")
     recent_days = request.get("exclude_recent_days")
@@ -170,10 +235,13 @@ def refill_candidates(
                 time_min=hit.time_min,
                 missing=hit.missing,
                 rating=hit.rating,
+                removed=marks.get(hit.id),
             )
             for hit in hits
             if not hit.missing_cookware
-        ][:CANDIDATE_LIMIT]
+        ]
+        # Stable: each group keeps the search's order.
+        dishes = sorted(dishes, key=lambda dish: dish.removed is not None)[:CANDIDATE_LIMIT]
         left_out = (
             {}
             if dishes
