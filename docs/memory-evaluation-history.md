@@ -211,3 +211,12 @@ The first rounds on the agent engine (`--engine agent`, main agent plan 2b, `doc
 - **The two dislike cases:** `ho_rule_dislike_fish_zh` swapped the fish in all three runs (one reply said a dislike removes nothing by itself); `ho_rule_dislike_glutinous_rice_zh` kept the dish and asked twice, and once said it had swapped it for 杨枝甘露, a dish the library does not have: the stubbed plan tools return only `done`, so the agent had no result to name (`docs/phase-1-carryover.md`, the item on limit-ended memory turns).
 - **Cost:** $0.29.
 - **Decision (user, 2027-01-02):** within round 8's range; with chat-agent round 18, the check passes.
+
+### Round 10: the memory held-out set 3, side by side (2027-01-02)
+
+- **Why:** the main_v6 plan, Task 10: `memory_heldout3.yaml` (5 cases), the memory parts of the planning held-out set's requests (chat-agent round 19), on `main_v5`, `main_v8` and the extraction engine.
+- **Runs** (`--runs 3`, code `b535d77`; agent `--with-embeddings`, tools version `051615597ee9`, model `deepseek-flash`; extraction `memory_v3`, `match_v1`, `conflict_v1`): `20270102T081641Z` (`main_v5`), `081809Z` (`main_v8`), `081953Z` (extraction), each `-memory_heldout3`.
+- **Cases passed in all three runs:** `main_v5` 4 of 5 (runs 4 / 4 / 4), `main_v8` 3 of 5 (5 / 4 / 3), extraction 4 of 5 (5 / 5 / 4).
+- **Misses:** `mh3_greasy_taste_zh` gates falsely on the agent, the plan changed after a taste (`main_v5` 3 of 3 runs, `main_v8` 2 of 3); extraction got its conflict ids wrong once. `mh3_dislike_beef_and_a_low_rating_zh` on `main_v8` run 3 saved the rating but no rule: the reply planned "without beef" for this meal only. False memory 0, `complaint_missed` and `note_lost` 0 on every engine.
+- **Cost:** $0.02 per agent prompt, under $0.01 for extraction.
+- **Decision (user, 2027-01-02):** passes with chat-agent round 19; each run's mean is 4.0 on both prompts, and the beef miss is one run of five cases. The taste case goes to `docs/phase-1-carryover.md` with the expectations check.

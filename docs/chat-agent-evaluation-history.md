@@ -813,3 +813,34 @@ No step backwards: the total is above every round-17 run and its must failures b
 **Cost:** planning $0.38, memory $0.29.
 
 **Decision (user, 2027-01-02):** the check passes; `main_v8` is the version of the held-out runs (Task 10).
+
+## Round 19 (2027-01-02): the main agent held-out set, side by side
+
+**Why:** the main_v6 plan, Task 10: the new held-out set `scenarios_main_heldout.yaml` (20 scenarios, sentences by the user, library `library_main_heldout.yaml`) run on `main_v5`, on `main_v8` and on the workflow, three runs each. Bar (user, 2027-01-02): `main_v8`'s mean at least `main_v5`'s, and its must failures no more. The workflow informs only: the expectations are the same for both engines, with no agent-only expectations.
+
+**Runs** (`--with-embeddings`, code `b535d77`, agent model deepseek-flash, `planner_v7`, agent tools version `051615597ee9` for both prompts, so `main_v5` ran with this branch's tools; workflow `route_v6+parse_v10+planner_v5+follow_up_v12+pick_v6`). Folder times, all `20270102T`: `main_v5` `075156Z` / `080034Z` / `080900Z`, `main_v8` `075526Z` / `080345Z` / `081153Z` (`-main_heldout-shortlist-vectors-agent`), workflow `075817Z` / `080655Z` / `081444Z` (`-main_heldout-shortlist-vectors`).
+
+| Engine | Runs 1 / 2 / 3 (must failures) | Mean | Must mean | Cost |
+|---|---|---|---|---|
+| `main_v5` | 13 (2) / 13 (2) / 15 (3) | 13.67 | 2.33 | $0.15 |
+| `main_v8` | 16 (2) / 15 (1) / 15 (2) | 15.33 | 1.67 | $0.13 |
+| workflow | 15 (1) / 16 (1) / 15 (1) | 15.33 | 1.00 | $0.06 |
+
+`main_v8` meets the bar: its mean is 1.67 above `main_v5`'s and its must failures fewer.
+
+**Missed by every engine:**
+- `mh_wants_a_dish_not_in_the_library` and `mh_cooking_question_dish_missing` (0 of 9 each): with no plan, no import button is shown. `offer_action` returns `no_plan` when the current plan has no dishes, so the agent cannot offer `import_recipes` on a first message; the workflow offers shopping and stock buttons instead, or none.
+- `mh_greasy_taste_keeps_the_plan` (1 of 9, `main_v8` run 3): after a taste preference, one to three dishes are swapped where the user chose to save it and ask (must failure in 8 runs).
+
+**Where the engines differ:**
+- `mh_add_a_dish_not_in_the_library`: both prompts 3 of 3, workflow 0 of 3 (the plan does not stay).
+- `mh_rated_dish_and_a_named_one`: both prompts 3 of 3, workflow 1 of 3 (one of the two dishes dropped).
+- `mh_cooking_question_near_name`: workflow 3 of 3, `main_v5` 0 of 3, `main_v8` 1 of 3. The agent answers how to cook 青椒肉丝 but writes its id (`id 12`) in the reply, a must failure in 4 of the 6 runs; `main_v5` planned a meal once.
+- `mh_drop_shrimp_add_a_clam_dish`: workflow 3 of 3, `main_v5` 2 of 3, `main_v8` 1 of 3 (the shrimp dish swapped for another dish, or a gap left with three dishes asked).
+- The prompts differ on `mh_drop_one_add_a_soup_fridge` and `mh_drop_one_of_two_fridge` (`main_v5` 1 and 2 of 3, `main_v8` 3 of 3); `mh_big_meal_fridge_too_empty`, `mh_seven_dishes_library_too_small` and `mh_six_people_too_few_vegetables` miss once here and there on both.
+
+**Memory** (memory round 10, `docs/memory-evaluation-history.md`): the memory parts of the same requests.
+
+**Cost:** planning $0.34, memory $0.05.
+
+**Decision (user, 2027-01-02):** the round passes; the set's results were read, so a later run on it is marked as on a seen set. The missing import button without a plan, the id in the reply and the taste that changes the plan go to `docs/phase-1-carryover.md`, fixed in the next branch and checked on the regression sets; no prompt is changed in this branch.
