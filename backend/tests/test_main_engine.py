@@ -529,7 +529,8 @@ def test_used_main_prompts_are_frozen():
     # 20261207T114419Z-dev; main_v5 by chat agent evaluation round 12 (the
     # runs/20270101T04*-agent folders); main_v6 by round 14 (the runs/20270101T15*-agent
     # folders); main_v7 by round 16 (the runs/20270101T16*-agent and 20270101T17*-agent
-    # folders).
+    # folders); main_v8 by round 18 (the runs/20270102T06*-agent and 20270102T07*-agent
+    # folders) and round 19.
     frozen = {
         "main_v1": "e44580cb90adb1bed6ca33742369e898867508de6154803fc2bfe7df158fa312",
         "main_v2": "d72cf9751e8b7f8a0f7d403e30a7757c917810b5ecdd0c8e8bbb4bd03033dd7c",
@@ -538,6 +539,7 @@ def test_used_main_prompts_are_frozen():
         "main_v5": "ffe80e9272f3c11d816db9c3967ea31682de0ce844121356a0232729740221a5",
         "main_v6": "069b2c3480e10c8a2e66fe6c084dbee9ba306f814644664329f1d0640bb6d37f",
         "main_v7": "5210d26b757931d550d2ac248ae1fe166d9a685ae482313949264de729c833db",
+        "main_v8": "2783e6a59c9e6ce39864f3a6343d41ab6ec1b941240da157a3f913d5398c9ee4",
     }
     for version, digest in frozen.items():
         assert prompt_sha256(PROMPT_DIR / f"{version}.md") == digest, version

@@ -835,7 +835,7 @@ No step backwards: the total is above every round-17 run and its must failures b
 **Where the engines differ:**
 - `mh_add_a_dish_not_in_the_library`: both prompts 3 of 3, workflow 0 of 3 (the plan does not stay).
 - `mh_rated_dish_and_a_named_one`: both prompts 3 of 3, workflow 1 of 3 (one of the two dishes dropped).
-- `mh_cooking_question_near_name`: workflow 3 of 3, `main_v5` 0 of 3, `main_v8` 1 of 3. The agent answers how to cook 青椒肉丝 but writes its id (`id 12`) in the reply, a must failure in 4 of the 6 runs; `main_v5` planned a meal once.
+- `mh_cooking_question_near_name`: workflow 3 of 3, `main_v5` 0 of 3, `main_v8` 1 of 3. The agent answers the cooking question but writes the dish's id in the reply, a must failure in 4 of the 6 runs; `main_v5` planned a meal once.
 - `mh_drop_shrimp_add_a_clam_dish`: workflow 3 of 3, `main_v5` 2 of 3, `main_v8` 1 of 3 (the shrimp dish swapped for another dish, or a gap left with three dishes asked).
 - The prompts differ on `mh_drop_one_add_a_soup_fridge` and `mh_drop_one_of_two_fridge` (`main_v5` 1 and 2 of 3, `main_v8` 3 of 3); `mh_big_meal_fridge_too_empty`, `mh_seven_dishes_library_too_small` and `mh_six_people_too_few_vegetables` miss once here and there on both.
 
